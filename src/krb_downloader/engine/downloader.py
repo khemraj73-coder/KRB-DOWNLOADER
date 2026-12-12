@@ -222,6 +222,9 @@ class HttpDownloader:
     def download(self, url: str, directory: Path | str, filename: str | None = None,
                  conflict: str = "rename", headers: dict[str, str] | None = None,
                  resume: bool = True, sha256: str | None = None) -> Path:
+        if (not isinstance(url, str) or len(url) > 8192
+                or any(ord(char) < 32 or ord(char) == 127 for char in url)):
+            raise DownloadError("Invalid download URL.")
         try:
             parsed_url = urllib.parse.urlsplit(url)
             _port = parsed_url.port
