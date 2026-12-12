@@ -10,7 +10,7 @@ import sys
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 
 try:
     import customtkinter as ctk
