@@ -201,8 +201,13 @@ class HttpDownloader:
                 raise ValueError("conflict must be ask, rename, overwrite, or skip")
         part = target.with_name(target.name + ".part")
         state_path = target.with_name(target.name + ".state.json")
-        identity = {key: info.get(key) for key in ("url", "size", "etag", "last_modified")}
-        identity["segments"] = self.segments
+        identity = {
+            "url_hash": hashlib.sha256(info["url"].encode("utf-8")).hexdigest(),
+            "size": info.get("size"),
+            "etag": info.get("etag"),
+            "last_modified": info.get("last_modified"),
+            "segments": self.segments,
+        }
         state = {}
         if resume and part.exists() and state_path.exists():
             try:
