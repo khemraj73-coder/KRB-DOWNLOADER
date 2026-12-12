@@ -16,6 +16,7 @@ class Handler(BaseHTTPRequestHandler):
     retry_remaining = 0
     drop_remaining = 0
     cross_origin_target = None
+    etag_value = '"fixture-v1"'
 
     def do_GET(self):
         USER_AGENTS.append(self.headers.get("User-Agent", ""))
@@ -52,24 +53,34 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header("Content-Length", "0")
                 self.end_headers()
                 return
-        if self.path == "/no-range":
-            body = PAYLOAD
+        payload = {
+            "/empty": b"",
+            "/tiny": b"x",
+        }.get(self.path, PAYLOAD)
+        value = self.headers.get("Range")
+        if self.path in {"/no-range", "/unknown-size"} or (
+            self.path == "/ignore-after-probe" and value != "bytes=0-0"
+        ):
+            body = payload
             self.send_response(200)
         else:
-            start, end = 0, len(PAYLOAD) - 1
-            value = self.headers.get("Range")
+            start, end = 0, len(payload) - 1
             if value:
                 RANGE_REQUESTS.append(value)
                 start, end = map(int, value.removeprefix("bytes=").split("-"))
-                end = min(end, len(PAYLOAD) - 1)
+                end = min(end, len(payload) - 1)
                 self.send_response(206)
-                self.send_header("Content-Range", f"bytes {start}-{end}/{len(PAYLOAD)}")
+                if self.path == "/wrong-range" and value != "bytes=0-0":
+                    self.send_header("Content-Range", f"bytes 0-{len(payload) - 1}/{len(payload)}")
+                else:
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{len(payload)}")
             else:
                 self.send_response(200)
-            body = PAYLOAD[start:end + 1]
-        self.send_header("Content-Length", str(len(body)))
+            body = payload[start:end + 1]
+        if self.path != "/unknown-size":
+            self.send_header("Content-Length", str(len(body)))
         self.send_header("Accept-Ranges", "bytes")
-        self.send_header("ETag", '"fixture-v1"')
+        self.send_header("ETag", Handler.etag_value)
         self.send_header("Content-Disposition", 'attachment; filename="fixture.bin"')
         self.end_headers()
         if self.path == "/drop-once" and len(body) > 1:
@@ -94,6 +105,7 @@ def server():
     USER_AGENTS.clear()
     CUSTOM_HEADERS_SEEN.clear()
     Handler.cross_origin_target = None
+    Handler.etag_value = '"fixture-v1"'
     Handler.retry_remaining = 0
     Handler.drop_remaining = 0
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
