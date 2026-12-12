@@ -136,3 +136,7 @@ def test_resume_state_never_persists_raw_url_or_headers(server, tmp_path):
     assert state["url_hash"]
     assert state["headers_hash"]
     assert state["segment_offsets"]
+
+def test_proxy_credentials_are_not_accepted():
+    with pytest.raises(ValueError, match="credentials"):
+        HttpDownloader(proxies={"http": "http://user:secret@proxy.example.test:8080"})
