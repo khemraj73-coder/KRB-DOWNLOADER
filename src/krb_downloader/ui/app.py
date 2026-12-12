@@ -189,10 +189,18 @@ class DownloaderApp(ctk.CTk):
 
         def start() -> None:
             origin = origin_entry.get().strip()
-            parsed = urlsplit(origin)
-            if (parsed.scheme not in {"chrome-extension", "moz-extension"}
-                    or not parsed.netloc or parsed.path or parsed.query or parsed.fragment):
-                messagebox.showerror(self.tr("app_title"), self.tr("invalid_url"), parent=dialog)
+            try:
+                parsed = urlsplit(origin)
+            except ValueError:
+                parsed = None
+            valid_host = bool(parsed and (
+                re.fullmatch(r"[a-p]{32}", parsed.netloc)
+                if parsed.scheme == "chrome-extension"
+                else re.fullmatch(r"[A-Za-z0-9._{}-]+", parsed.netloc)
+                if parsed.scheme == "moz-extension" else None
+            ))
+            if (parsed is None or not valid_host or parsed.path or parsed.query or parsed.fragment):
+                messagebox.showerror(self.tr("app_title"), self.tr("invalid_origin"), parent=dialog)
                 return
             token = secrets.token_urlsafe(36)
             try:
