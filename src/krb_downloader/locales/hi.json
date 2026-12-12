@@ -26,5 +26,9 @@
   "cancel": "रद्द करें",
   "close": "बंद करें",
   "advanced": "उन्नत",
-  "ready": "तैयार"
+  "ready": "तैयार",
+  "clipboard_monitor": "क्लिपबोर्ड में लिंक देखें",
+  "theme_dark": "डार्क",
+  "theme_light": "लाइट",
+  "clipboard_prompt": "डाउनलोड लिंक कॉपी किया गया है। KRB DOWNLOADER में जोड़ें?"
 }
