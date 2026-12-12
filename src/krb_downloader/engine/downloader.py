@@ -1,0 +1,295 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Khemraj Bhattarai
+"""Segmented direct HTTP/HTTPS downloader with polite retries and safe resume."""
+from __future__ import annotations
+
+import concurrent.futures
+import email.message
+import json
+import math
+import os
+import queue
+import re
+import shutil
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Callable
+
+from krb_downloader._meta import __version__
+from .speed import SpeedMeter
+from .state import load_state, save_state
+
+
+class DownloadError(Exception):
+    """A download could not be completed safely."""
+
+
+def safe_filename(name: str) -> str:
+    name = name.replace("\\", "/").split("/")[-1]
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .")
+    return (name or "download")[:240]
+
+
+def _open(url: str, headers: dict[str, str] | None = None, timeout: float = 30):
+    merged = {"User-Agent": f"KRB-DOWNLOADER/{__version__}", **(headers or {})}
+    return urllib.request.urlopen(urllib.request.Request(url, headers=merged), timeout=timeout)
+
+
+def _retry_delay(exc: Exception, attempt: int) -> float:
+    if isinstance(exc, urllib.error.HTTPError):
+        value = exc.headers.get("Retry-After")
+        if value:
+            try:
+                return min(300.0, max(0.0, float(value)))
+            except ValueError:
+                pass
+        if exc.code not in (408, 425, 429, 500, 502, 503, 504):
+            raise DownloadError(f"HTTP {exc.code}: {exc.reason}") from exc
+    return min(30.0, 0.5 * (2 ** attempt))
+
+
+def _probe(url: str, headers: dict[str, str] | None, timeout: float) -> dict:
+    request_headers = dict(headers or {})
+    request_headers["Range"] = "bytes=0-0"
+    try:
+        with _open(url, request_headers, timeout) as response:
+            content_range = response.headers.get("Content-Range", "")
+            match = re.fullmatch(r"bytes 0-0/(\d+)", content_range)
+            size = int(match.group(1)) if response.status == 206 and match else None
+            return {
+                "url": response.geturl(), "size": size,
+                "ranges": size is not None,
+                "etag": response.headers.get("ETag"),
+                "last_modified": response.headers.get("Last-Modified"),
+                "content_disposition": response.headers.get("Content-Disposition"),
+                "content_type": response.headers.get("Content-Type"),
+            }
+    except urllib.error.HTTPError as exc:
+        if exc.code not in (405, 416):
+            raise
+    with _open(url, headers, timeout) as response:
+        length = response.headers.get("Content-Length")
+        return {
+            "url": response.geturl(), "size": int(length) if length else None,
+            "ranges": False, "etag": response.headers.get("ETag"),
+            "last_modified": response.headers.get("Last-Modified"),
+            "content_disposition": response.headers.get("Content-Disposition"),
+            "content_type": response.headers.get("Content-Type"),
+        }
+
+
+class HttpDownloader:
+    """Download direct HTTP(S) files. Events are dictionaries placed on a queue."""
+
+    def __init__(self, segments: int = 8, retries: int = 5, timeout: float = 30,
+                 chunk_size: int = 256 * 1024, event_queue: queue.Queue | None = None,
+                 progress_callback: Callable[[dict], None] | None = None) -> None:
+        if not 1 <= segments <= 32:
+            raise ValueError("segments must be between 1 and 32")
+        self.segments, self.retries, self.timeout = segments, retries, timeout
+        self.chunk_size, self.events, self.callback = chunk_size, event_queue, progress_callback
+        self._cancel, self._pause = threading.Event(), threading.Event()
+        self._pause.set()
+        self._lock = threading.Lock()
+        self._downloaded = 0
+        self._meter = SpeedMeter()
+
+    def pause(self) -> None:
+        self._pause.clear()
+
+    def resume(self) -> None:
+        self._pause.set()
+
+    def cancel(self) -> None:
+        self._cancel.set()
+        self._pause.set()
+
+    def _wait(self) -> None:
+        while not self._pause.wait(0.2):
+            if self._cancel.is_set():
+                raise DownloadError("Download cancelled.")
+        if self._cancel.is_set():
+            raise DownloadError("Download cancelled.")
+
+    def _emit(self, **data) -> None:
+        event = {"time": time.time(), **data}
+        if self.events is not None:
+            self.events.put(event)
+        if self.callback:
+            self.callback(event)
+
+    @staticmethod
+    def _remote_name(info: dict) -> str:
+        disposition = info.get("content_disposition")
+        if disposition:
+            message = email.message.Message()
+            message["content-disposition"] = disposition
+            filename = message.get_filename()
+            if filename:
+                return filename
+        return Path(urllib.parse.unquote(urllib.parse.urlsplit(info["url"]).path)).name or "download"
+
+    def download(self, url: str, directory: Path | str, filename: str | None = None,
+                 conflict: str = "rename", headers: dict[str, str] | None = None,
+                 resume: bool = True) -> Path:
+        if urllib.parse.urlsplit(url).scheme.lower() not in {"http", "https"}:
+            raise DownloadError("Only direct HTTP/HTTPS URLs are supported in this phase.")
+        directory = Path(directory).expanduser().resolve()
+        directory.mkdir(parents=True, exist_ok=True)
+        info = _probe(url, headers, self.timeout)
+        target = directory / safe_filename(filename or self._remote_name(info))
+        if target.exists():
+            if conflict == "skip":
+                return target
+            if conflict == "ask":
+                raise DownloadError(f"File already exists: {target}")
+            if conflict == "rename":
+                stem, suffix = target.stem, target.suffix
+                number = 1
+                while target.exists():
+                    target = directory / f"{stem} ({number}){suffix}"
+                    number += 1
+            elif conflict != "overwrite":
+                raise ValueError("conflict must be ask, rename, overwrite, or skip")
+        part = target.with_name(target.name + ".part")
+        state_path = target.with_name(target.name + ".state.json")
+        identity = {key: info.get(key) for key in ("url", "size", "etag", "last_modified")}
+        state = {}
+        if resume and part.exists() and state_path.exists():
+            try:
+                candidate = load_state(state_path)
+                if all(candidate.get(key) == value for key, value in identity.items()):
+                    state = candidate
+            except (OSError, ValueError, json.JSONDecodeError):
+                pass
+        if not state:
+            part.unlink(missing_ok=True)
+            if info["size"] is not None:
+                if shutil.disk_usage(directory).free < info["size"]:
+                    raise DownloadError("Not enough free disk space.")
+                with part.open("wb") as stream:
+                    stream.truncate(info["size"])
+            state = {**identity, "completed": [], "downloaded": 0}
+            save_state(state_path, state)
+        self._meter = SpeedMeter()
+        self._downloaded = int(state.get("downloaded", 0))
+        if info["size"] is None or not info["ranges"] or self.segments == 1:
+            self._single(info["url"], part, state, state_path, headers)
+        else:
+            try:
+                self._segmented(info["url"], part, state, state_path, headers)
+            except _RangeUnsupported:
+                part.unlink(missing_ok=True)
+                with part.open("wb") as stream:
+                    stream.truncate(info["size"])
+                state.update(completed=[], downloaded=0)
+                self._single(info["url"], part, state, state_path, headers)
+        if info["size"] is not None and part.stat().st_size != info["size"]:
+            raise DownloadError("Downloaded file size does not match the server.")
+        os.replace(part, target)
+        state_path.unlink(missing_ok=True)
+        self._emit(status="completed", path=str(target), downloaded=target.stat().st_size,
+                   total=info["size"])
+        return target
+
+    def _save(self, path: Path, state_path: Path, state: dict) -> None:
+        save_state(state_path, state)
+
+    def _single(self, url: str, part: Path, state: dict, state_path: Path,
+                headers: dict | None) -> None:
+        offset = int(state.get("downloaded", 0)) if part.exists() else 0
+        for attempt in range(self.retries + 1):
+            try:
+                request_headers = dict(headers or {})
+                if offset:
+                    request_headers["Range"] = f"bytes={offset}-"
+                    validator = state.get("etag") or state.get("last_modified")
+                    if validator:
+                        request_headers["If-Range"] = validator
+                with _open(url, request_headers, self.timeout) as response:
+                    if offset and response.status != 206:
+                        offset = 0
+                    with part.open("r+b" if part.exists() else "wb") as output:
+                        output.seek(offset)
+                        while True:
+                            self._wait()
+                            data = response.read(self.chunk_size)
+                            if not data:
+                                break
+                            output.write(data)
+                            offset += len(data)
+                            state["downloaded"] = offset
+                            self._save(part, state_path, state)
+                            self._emit(status="downloading", downloaded=offset, total=state.get("size"),
+                                       speed=self._meter.snapshot(
+                                           None if state.get("size") is None else state["size"]-offset).current_bps)
+                return
+            except Exception as exc:
+                if attempt == self.retries:
+                    raise DownloadError(str(exc)) from exc
+                time.sleep(_retry_delay(exc, attempt))
+
+    def _segmented(self, url: str, part: Path, state: dict, state_path: Path,
+                   headers: dict | None) -> None:
+        size = int(state["size"])
+        count = min(self.segments, max(1, math.ceil(size / (1024 * 1024))))
+        width = math.ceil(size / count)
+        completed = set(state.get("completed", []))
+        def worker(index: int) -> None:
+            start, end = index * width, min(size - 1, (index + 1) * width - 1)
+            if index in completed or start > end:
+                return
+            for attempt in range(self.retries + 1):
+                try:
+                    req_headers = dict(headers or {})
+                    req_headers["Range"] = f"bytes={start}-{end}"
+                    validator = state.get("etag") or state.get("last_modified")
+                    if validator:
+                        req_headers["If-Range"] = validator
+                    with _open(url, req_headers, self.timeout) as response:
+                        if response.status != 206:
+                            raise _RangeUnsupported()
+                        match = re.match(r"bytes (\d+)-(\d+)/(\d+)", response.headers.get("Content-Range", ""))
+                        if not match or tuple(map(int, match.groups())) != (start, end, size):
+                            raise _RangeUnsupported()
+                        received = 0
+                        with part.open("r+b") as output:
+                            output.seek(start)
+                            while received < end - start + 1:
+                                self._wait()
+                                data = response.read(min(self.chunk_size, end-start+1-received))
+                                if not data:
+                                    raise ConnectionError("Connection dropped during segment.")
+                                output.write(data)
+                                received += len(data)
+                                with self._lock:
+                                    self._downloaded += len(data)
+                                    self._meter.add(len(data))
+                                    downloaded = self._downloaded
+                                state["downloaded"] = downloaded
+                                self._emit(status="downloading", segment=index, segment_bytes=received,
+                                           downloaded=downloaded, total=size,
+                                           speed=self._meter.snapshot(size-downloaded).current_bps)
+                    with self._lock:
+                        completed.add(index)
+                        state["completed"] = sorted(completed)
+                        self._save(part, state_path, state)
+                    return
+                except _RangeUnsupported:
+                    raise
+                except Exception as exc:
+                    if attempt == self.retries:
+                        raise DownloadError(str(exc)) from exc
+                    time.sleep(_retry_delay(exc, attempt))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=count) as pool:
+            futures = [pool.submit(worker, index) for index in range(count)]
+            for future in concurrent.futures.as_completed(futures):
+                future.result()
+
+
+class _RangeUnsupported(Exception):
+    pass
