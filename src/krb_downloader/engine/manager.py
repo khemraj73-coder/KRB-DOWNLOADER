@@ -118,7 +118,7 @@ class DownloadManager:
         else:
             self.queue.requeue(item_id)
             self._wake.set()
-        self._emit(status="downloading", id=item_id, resumed=True)
+        self._emit(status="resumed", id=item_id)
 
     def cancel(self, item_id: str) -> None:
         with self._lock:
