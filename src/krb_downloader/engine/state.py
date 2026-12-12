@@ -16,6 +16,15 @@ def save_state(path: Path, state: dict[str, Any]) -> None:
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temp, path)
+        try:
+            directory_fd = os.open(path.parent, os.O_RDONLY)
+            try:
+                os.fsync(directory_fd)
+            finally:
+                os.close(directory_fd)
+        except OSError:
+            # Some platforms, notably Windows, do not permit fsync on directories.
+            pass
     except BaseException:
         try:
             os.unlink(temp)
