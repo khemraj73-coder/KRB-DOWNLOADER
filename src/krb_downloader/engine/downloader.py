@@ -267,6 +267,7 @@ class HttpDownloader:
             raise DownloadError("Download cancelled.")
 
     def _throttle(self, amount: int) -> None:
+        self._wait()
         if self.rate_limiter is None:
             return
         delay = max(0.0, float(self.rate_limiter(amount)))
