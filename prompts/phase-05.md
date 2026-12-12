@@ -1,19 +1,20 @@
-# Phase 5 — FTP/FTPS and plain HLS
+# Phase 5 — Finish FTP/FTPS and plain HLS
 
 ## Objective
-Add ordinary FTP/FTPS and unencrypted, non-DRM HLS support.
+Complete protocol adapters for ordinary FTP/FTPS files and finite unencrypted HLS media playlists.
 
 ## Files to read
-Read CLAUDE.md, docs/PROGRESS.md, docs/LEGAL_AND_COMPLIANCE.md, protocol interfaces and current tests.
+Read CLAUDE.md, docs/PROGRESS.md, docs/LEGAL_AND_COMPLIANCE.md, protocol adapters and tests.
 
-## Tasks
-Implement FTP/FTPS with appropriate TLS verification. Parse/download plain HLS only when segments are unencrypted and no DRM is present. Clearly refuse DRM-protected/encrypted streams. Do not add site-specific code, extractors or scrapers.
+## Remaining tasks
+- Add local FTP and FTPS integration fixtures; verify TLS certificate validation and protected data channels.
+- Verify resume, retries, conflict policy, size checks and safe filename handling.
+- Add local HLS end-to-end fixtures for relative/absolute segment URLs, empty/invalid playlists and interruption.
+- Continue refusing encrypted/DRM, master, live, byte-range, init-map and low-latency playlists until fully supported safely.
+- Do not add site-specific code, extractors or scrapers.
 
 ## Required tests
-Local FTP fixture where available, local plain HLS fixture, encrypted/DRM refusal tests and TLS tests.
+Local protocol servers only, TLS verification tests, HLS parser and byte-exact output tests, refusal tests for all unsupported features.
 
 ## Definition of done
-Protocols are isolated, safety rules are enforced, tests/lint pass and documentation is updated.
-
-## Stop and report
-Complete Phase 5 only, update docs, stop and report. Do not begin Phase 6.
+Protocol boundaries and security behaviour are tested and documented; no partial or misleading media output.
