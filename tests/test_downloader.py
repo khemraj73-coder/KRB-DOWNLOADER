@@ -4,7 +4,9 @@ import hashlib
 
 import pytest
 from conftest import PAYLOAD
-from krb_downloader.engine.downloader import DownloadError, HttpDownloader, safe_filename
+from krb_downloader.engine.downloader import (
+    DownloadError, HttpDownloader, resolve_conflict, safe_filename,
+)
 
 def test_segmented_download_is_exact(server, tmp_path):
     result = HttpDownloader(segments=4).download(server + "/file", tmp_path)
@@ -325,3 +327,12 @@ def test_range_fallback_keeps_cross_origin_sensitive_headers_stripped(
     assert captured["url"] == final_url
     assert "Authorization" not in captured["headers"]
     assert captured["headers"]["X-Trace-Id"] == "trace"
+
+def test_shared_conflict_resolution_policies(tmp_path):
+    existing = tmp_path / "same.bin"
+    existing.write_bytes(b"old")
+    assert resolve_conflict(tmp_path, "same.bin", "skip") == existing
+    assert resolve_conflict(tmp_path, "same.bin", "overwrite") == existing
+    assert resolve_conflict(tmp_path, "same.bin", "rename").name == "same (1).bin"
+    with pytest.raises(DownloadError):
+        resolve_conflict(tmp_path, "same.bin", "ask")
