@@ -25,6 +25,8 @@ def main() -> int:
     parser.add_argument("--allow-plain-ftp", action="store_true",
                         help="Explicitly allow unencrypted FTP (unsafe on untrusted networks)")
     parser.add_argument("--filename", help="Override the suggested output filename")
+    parser.add_argument("--conflict", choices=("rename", "overwrite", "skip"), default="rename",
+                        help="How to handle an existing destination file")
     parser.add_argument("--sha256", help="Expected SHA-256 digest for HTTP/HTTPS integrity checking")
     parser.add_argument("--header", action="append", default=[],
                         help="Add an HTTP header as 'Name: Value' (repeatable; not saved)")
@@ -89,15 +91,15 @@ def main() -> int:
                 segments=args.segments, progress_callback=show, proxies=proxies
             ).download(
                 args.url, args.output, filename=args.filename, sha256=args.sha256,
-                headers=headers,
+                headers=headers, conflict=args.conflict,
             )
         elif protocol in {"ftp", "ftps"}:
             result = FTPDownloader(progress=show).download(
                 args.url, args.output, filename=args.filename,
-                allow_plaintext=args.allow_plain_ftp)
+                allow_plaintext=args.allow_plain_ftp, conflict=args.conflict)
         else:
             result = HLSDownloader(progress=show).download(
-                args.url, args.output, filename=args.filename)
+                args.url, args.output, filename=args.filename, conflict=args.conflict)
         print(f"\nSaved: {result}")
         return 0
     except Exception as exc:
