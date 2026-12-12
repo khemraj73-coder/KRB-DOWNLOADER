@@ -25,8 +25,8 @@ CLI:
 ```bat
 python -m krb_downloader --help
 python -m krb_downloader https://example.org/file.zip -o "%USERPROFILE%\\Downloads"
-python -m krb_downloader https://example.org/file.zip --sha256 <64-hex-digest>
-python -m krb_downloader https://example.org/file.zip --header "Authorization: Bearer <token>"
+python -m krb_downloader https://example.org/file.zip --sha256 YOUR_SHA256_HEX
+python -m krb_downloader https://example.org/file.zip --header "Authorization: Bearer YOUR_TOKEN"
 python -m krb_downloader https://example.org/file.zip --proxy http://127.0.0.1:8080
 ```
 
