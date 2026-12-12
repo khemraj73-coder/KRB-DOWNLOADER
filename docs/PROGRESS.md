@@ -38,7 +38,7 @@ Active pre-release development. The repository now contains an integrated engine
 - [x] Shared token-bucket bandwidth limiter and start/stop schedule gate.
 - [x] Extension-based categories, SQLite history and atomic JSON settings.
 - [x] Queued/downloading/paused items restored from local history; HTTP engine resumes matching sidecar state.
-- [ ] UI controls for concurrency, global speed limit and download folder; schedule and editable categories remain.
+- [ ] UI controls for concurrency, global speed limit and download folder are present; schedule and editable category controls remain.
 - [ ] Extensive concurrent cancellation, process-crash and queue-restoration tests.
 
 ### Phase 3/4 — desktop UI
@@ -68,7 +68,7 @@ Active pre-release development. The repository now contains an integrated engine
 
 ### Phase 7 — packaging
 - [x] Isolated cx_Freeze build script; normal package installation does not import build tools.
-- [x] Inno Setup installer definition, Windows CI build and tag release workflow.
+- [x] Inno Setup installer definition, Windows CI build, tag release workflow and portable.flag data mode.
 - [x] An earlier Windows CI run built the executable and installer successfully.
 - [ ] Current-head Windows package rerun, clean-VM install/launch, upgrade/uninstall, signing and release metadata review.
 
