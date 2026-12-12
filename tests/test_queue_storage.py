@@ -214,6 +214,8 @@ def test_schedule_parses_local_iso_datetimes():
 @pytest.mark.parametrize(("start", "stop"), [
     ("not a date", ""),
     ("2026-12-12T21:00+03:00", ""),
+    ("2026-12-12T21:00", ""),
+    ("2026-12-12", ""),
     ("2026-12-12 23:00", "2026-12-12 22:00"),
 ])
 def test_schedule_rejects_invalid_local_iso_settings(start, stop):
