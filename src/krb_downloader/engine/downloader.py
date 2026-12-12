@@ -302,20 +302,11 @@ class HttpDownloader:
         directory = Path(directory).expanduser().resolve()
         directory.mkdir(parents=True, exist_ok=True)
         info = _probe(url, headers, self.timeout, self.retries, self.opener)
-        target = directory / safe_filename(filename or self._remote_name(info))
-        if target.exists():
-            if conflict == "skip":
-                return target
-            if conflict == "ask":
-                raise DownloadError(f"File already exists: {target}")
-            if conflict == "rename":
-                stem, suffix = target.stem, target.suffix
-                number = 1
-                while target.exists():
-                    target = directory / f"{stem} ({number}){suffix}"
-                    number += 1
-            elif conflict != "overwrite":
-                raise ValueError("conflict must be ask, rename, overwrite, or skip")
+        target = resolve_conflict(
+            directory, filename or self._remote_name(info), conflict
+        )
+        if conflict == "skip" and target.exists():
+            return target
         part = target.with_name(target.name + ".part")
         state_path = target.with_name(target.name + ".state.json")
         effective_headers = dict(headers or {})
