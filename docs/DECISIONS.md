@@ -21,6 +21,9 @@ Persistent resume state stores URL and request-header hashes, not raw URLs or he
 ## 2026-12-12 — local schedule format
 Desktop scheduling uses local, timezone-naive `YYYY-MM-DD HH:MM` values. A stop time prevents new downloads from starting; active downloads continue. Schedule changes take effect after restarting the application.
 
+## 2026-12-12 — encoded response and partial-path safety
+HTTP/HLS requests ask for identity content encoding and refuse compressed representations rather than risk saving bytes that do not match byte-range offsets. HTTP, FTP and HLS refuse symlinked, directory and hard-linked partial output paths before writing.
+
 ## 2026-12-12 — fixed-range workers for v1.0
 Keep the HTTP worker count bounded and range boundaries deterministic. Dynamic work stealing adds state migration complexity and is deferred as a post-v1.0 performance optimization unless benchmarks demonstrate a correctness-preserving need.
 
