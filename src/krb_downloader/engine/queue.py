@@ -70,6 +70,8 @@ class DownloadQueue:
             self._active.discard(entry_id)
             if entry.state == "cancelling":
                 entry.state = "cancelled"
+            elif entry.state == "pausing" and error:
+                entry.state = "paused"
             else:
                 entry.state = "failed" if error else "completed"
             entry.error = error
