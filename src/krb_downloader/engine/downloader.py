@@ -172,7 +172,7 @@ def _read_chunk(response, amount: int) -> tuple[bytes, bool]:
 
 
 def _probe(url: str, headers: dict[str, str] | None, timeout: float,
-           retries: int = 5, opener=None) -> dict:
+           retries: int = 5, opener=None, sleep: Callable[[float], None] = time.sleep) -> dict:
     request_headers = dict(headers or {})
     request_headers["Range"] = "bytes=0-0"
     for attempt in range(retries + 1):
@@ -196,11 +196,11 @@ def _probe(url: str, headers: dict[str, str] | None, timeout: float,
                 break
             if attempt >= retries:
                 raise DownloadError(f"Metadata request failed: HTTP {exc.code}") from exc
-            time.sleep(_retry_delay(exc, attempt))
+            sleep(_retry_delay(exc, attempt))
         except (OSError, TimeoutError) as exc:
             if attempt >= retries:
                 raise DownloadError(f"Metadata request failed: {exc}") from exc
-            time.sleep(_retry_delay(exc, attempt))
+            self._sleep(_retry_delay(exc, attempt))
     with _open(url, headers, timeout, opener) as response:
         length = response.headers.get("Content-Length")
         return {
@@ -266,18 +266,19 @@ class HttpDownloader:
         if self._cancel.is_set():
             raise DownloadError("Download cancelled.")
 
-    def _throttle(self, amount: int) -> None:
-        self._wait()
-        if self.rate_limiter is None:
-            return
-        delay = max(0.0, float(self.rate_limiter(amount)))
-        deadline = time.monotonic() + delay
+    def _sleep(self, delay: float) -> None:
+        deadline = time.monotonic() + max(0.0, delay)
         while True:
             self._wait()
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 return
             time.sleep(min(0.2, remaining))
+
+    def _throttle(self, amount: int) -> None:
+        self._wait()
+        if self.rate_limiter is not None:
+            self._sleep(max(0.0, float(self.rate_limiter(amount))))
 
     def _emit(self, **data) -> None:
         event = {"time": time.time(), **data}
@@ -314,7 +315,7 @@ class HttpDownloader:
         headers = _validate_headers(headers)
         directory = Path(directory).expanduser().resolve()
         directory.mkdir(parents=True, exist_ok=True)
-        info = _probe(url, headers, self.timeout, self.retries, self.opener)
+        info = _probe(url, headers, self.timeout, self.retries, self.opener, self._sleep)
         target = resolve_conflict(
             directory, filename or self._remote_name(info), conflict
         )
