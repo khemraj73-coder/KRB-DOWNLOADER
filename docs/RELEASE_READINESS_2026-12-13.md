@@ -1,43 +1,47 @@
-# Release readiness snapshot — 2026-12-13
+# Release readiness snapshot — 2026-12-13 (updated)
 
-This snapshot records verified GitHub automation evidence. It is not a v1.0 release approval.
+This snapshot records GitHub automation evidence checked on 2026-12-13. It is not a v1.0 release approval.
 
 ## Repository state
 
 - Repository: `khemraj73-coder/KRB-DOWNLOADER`
 - Default branch: `main`
-- Verified head commit: `07554c942437b89a2cc880b669f7da527195459d`
-- Latest verified CI run: [Run 558](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49026568137)
-- CI result: success; all five jobs completed successfully (Python 3.12, 3.13, 3.14, 3.15 and Windows build).
-- Windows build: executable and Inno Setup installer compilation succeeded.
-- Integrity output: CI generated `Output/SHA256SUMS.txt`.
-- Artifact: `KRB-DOWNLOADER-Windows-CI`, 26,655,724 bytes; GitHub artifact digest `sha256:9f9f1bd5afc629b15a75ce4876cb546b5da9c907f944b2a8ce0b27450d0f12eb`; expires 2027-03-12.
-- Pull requests: none open at the time of inspection.
-- Published releases: none; no v1.0 tag/release was created.
+- Release gate issue: [#1 — Windows, browser, security and legal verification](https://github.com/khemraj73-coder/KRB-DOWNLOADER/issues/1)
+- Security workflow: [Security audit](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/workflows/security.yml)
+- CI run 560: [completed successfully](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49027999494) on commit `0def97462c613aaf9612923d13ecf472d8c592d0`.
+- Security run 2: [completed successfully](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49028003282) on commit `dae939a34e9e818a5e32c6b0d921a8f25666d59c`.
+- CI run 561: [validation of the security-review commit](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49028003444); at the time of this snapshot the Python 3.12–3.15 jobs had passed and the Windows build job was still running.
+- No v1.0 release or tag is authorized by this snapshot.
 
-## What the automation proves
+## What automation currently proves
 
-The latest run passed the Python 3.12–3.15 test, lint, dependency-notice and documentation checks. The Windows job passed tests, lint, dependency-notice and documentation checks, built the Windows executable, compiled the Inno Setup installer, generated the installer checksum and uploaded the artifact.
+CI run 560 completed all five jobs successfully: Python 3.12, 3.13, 3.14, 3.15 and Windows build. The workflow includes pytest, Ruff, dependency-notice checks, documentation checks, Windows executable packaging, Inno Setup installer compilation and SHA-256 manifest generation.
 
-This does not prove the installer has been manually installed or exercised on a clean Windows machine. The artifact archive digest is not the installer file's SHA-256; verify the installer against the included `SHA256SUMS.txt` after downloading and extracting it.
+Security run 2 completed successfully. CodeQL security-extended analysis and `pip-audit` of installed direct and transitive Python dependencies both passed for the commit scanned.
+
+Automated browser-extension tests verify Manifest V3 and a limited permission set (contextMenus, storage and loopback-only host permission), and assert that the extension does not use tabs or webRequest page interception. These are static/unit checks, not browser interoperability certification.
+
+A successful dependency audit only reports known advisories detectable by the audit database at scan time. A successful CodeQL run is not an independent penetration test or proof of vulnerability-free software. Findings still require human triage.
 
 ## Required human release gates
 
-These remain open and must not be marked complete based on CI alone:
+The following remain open and must not be marked complete based on CI alone:
 
-1. Windows 10 and Windows 11 clean-VM install, launch, download, upgrade and uninstall tests.
+1. Windows 10 and Windows 11 clean-VM installation, launch, local fixture download, pause/resume/cancel, restart, upgrade and uninstall.
 2. Nepali/English/Hindi rendering, Devanagari glyphs, HiDPI scaling, keyboard navigation and accessibility review.
-3. Queue recovery, schedule, speed limit, portable mode and user-data retention checks on Windows.
-4. Chrome, Edge and temporary Firefox extension pairing and permission review.
+3. Queue recovery, schedule, speed limit, portable mode, data retention and no-auto-execution checks on Windows.
+4. Chrome, Edge and Firefox extension pairing, permission review, wrong-token/origin rejection and user-selected link handoff.
 5. Independent FTP/FTPS interoperability and FTPS certificate/data-channel verification.
 6. Rights-cleared finite HLS interoperability test; confirm unsupported/encrypted media is refused.
-7. Human security/privacy review, including secrets and signed-URL persistence.
-8. Direct/transitive dependency and bundled-asset licence review, trademark clearance, privacy/legal review and maintainer sign-off.
-9. Verify the installer file SHA-256 against the included checksum manifest; confirm package contents, locales, themes and TLS certificates.
-10. Capture genuine screenshots from the manually tested Windows build and complete the release checklist.
+7. Human security/privacy review, including secrets and signed-URL persistence, installer behavior and loopback authentication.
+8. Complete direct/transitive dependency and bundled-asset licence review, trademark clearance, privacy/legal review and maintainer sign-off.
+9. Verify the installer file SHA-256 against the included `SHA256SUMS.txt`; inspect package contents, locales, themes and TLS certificates.
+10. Capture genuine screenshots from manually tested Windows builds and complete the release checklist with evidence.
+
+See [Manual QA Guide](MANUAL_QA_GUIDE.md), [Release Checklist](RELEASE_CHECKLIST.md), and [Security & Legal Review](SECURITY_LEGAL_REVIEW.md).
 
 ## Release decision
 
 **Status: PRE-RELEASE — NOT APPROVED FOR v1.0 DISTRIBUTION.**
 
-Do not create a v1.0 tag or publish the installer until every required gate in `docs/RELEASE_CHECKLIST.md` has evidence and the maintainer signs off. No manual test, legal review or security approval is claimed by this snapshot.
+Do not create a v1.0 tag or publish the installer until every required gate has evidence, critical findings are resolved or formally accepted, and the maintainer signs off on the exact release commit. No manual test, independent security approval, legal opinion or trademark clearance is claimed by this snapshot.
