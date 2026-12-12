@@ -2,6 +2,7 @@
 # Copyright (c) 2026 Khemraj Bhattarai
 """Explicit cx_Freeze build script; never imported by normal package installs."""
 import ast
+import sys
 from pathlib import Path
 
 from cx_Freeze import Executable, setup
@@ -24,7 +25,7 @@ setup(
         "build_exe": {
             "build_exe": "build/KRB-DOWNLOADER",
             "packages": ["krb_downloader", "customtkinter", "darkdetect"],
-            "path": [str(Path("src").resolve())],
+            "path": [*sys.path, str(Path("src").resolve())],
             "include_files": [
                 ("src/krb_downloader/locales", "lib/krb_downloader/locales"),
                 ("src/krb_downloader/themes", "lib/krb_downloader/themes"),
