@@ -100,3 +100,30 @@ def test_hls_rejects_segment_credentials():
             '#EXTM3U\n#EXTINF:4,\nhttps://user:secret@media.example.test/seg.ts\n#EXT-X-ENDLIST\n',
             "https://media.example.test/list.m3u8",
         )
+
+def test_hls_rejects_credential_bearing_segment_urls():
+    with pytest.raises(DownloadError, match="credential-free"):
+        parse_playlist(
+            "#EXTM3U\\n#EXTINF:4,\\nhttps://user:secret@media.example.test/seg.ts"
+            "\\n#EXT-X-ENDLIST\\n",
+            "https://media.example.test/list.m3u8",
+        )
+
+
+def test_hls_playlist_segment_count_is_bounded():
+    from krb_downloader.protocols.hls import MAX_SEGMENTS
+
+    playlist = "#EXTM3U\\n" + "".join(
+        f"#EXTINF:1,\\nsegment-{index}.ts\\n"
+        for index in range(MAX_SEGMENTS + 1)
+    ) + "#EXT-X-ENDLIST\\n"
+    with pytest.raises(DownloadError, match="limited"):
+        parse_playlist(playlist, "https://media.example.test/list.m3u8")
+
+
+def test_hls_rejects_credential_bearing_playlist_base_url():
+    with pytest.raises(DownloadError, match="credential-free"):
+        parse_playlist(
+            "#EXTM3U\\n#EXTINF:4,\\nsegment.ts\\n#EXT-X-ENDLIST\\n",
+            "https://user:secret@media.example.test/list.m3u8",
+        )
