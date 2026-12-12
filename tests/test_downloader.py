@@ -560,8 +560,10 @@ def test_invalid_segment_offsets_are_clamped_before_resume(server, tmp_path):
         "etag": '"fixture-v1"',
         "last_modified": None,
         "segments": 4,
-        "completed": [],
-        "segment_offsets": {"0": width + 999999, "1": -50, "2": "not-a-number"},
+        "completed": [0, 1, 2, 3],
+        "segment_offsets": {
+            "0": width + 999999, "1": -50, "2": "not-a-number", "3": True,
+        },
         "downloaded": 0,
     })
     result = HttpDownloader(segments=4).download(server + "/file", tmp_path)
