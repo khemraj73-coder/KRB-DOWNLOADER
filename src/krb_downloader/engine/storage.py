@@ -106,7 +106,7 @@ class HistoryStore:
             raise ValueError("limit must be between 1 and 10000")
         with self._connect() as db:
             purged = False
-            for row in db.execute("SELECT id,url FROM downloads"):
+            for row in list(db.execute("SELECT id,url FROM downloads")):
                 try:
                     parsed = urlsplit(row["url"])
                     sensitive = bool(
