@@ -47,31 +47,19 @@ class FTPDownloader:
                 total = client.size(remote_path)
             except ftplib.all_errors:
                 total = None
-            offset = part.stat().st_size if part.exists() else 0
-            if total is not None and offset > total:
-                part.unlink()
-                offset = 0
-            mode = "ab" if offset else "wb"
-            with part.open(mode) as output:
+            # FTP SIZE alone is not a stable validator. Restart rather than
+            # append to a partial file that may belong to a changed remote object.
+            transferred = 0
+            with part.open("wb") as output:
                 def write_chunk(chunk: bytes) -> None:
                     nonlocal transferred
                     output.write(chunk)
                     transferred += len(chunk)
                     if self.progress:
-                        self.progress({"status": "downloading", "downloaded": offset + transferred,
+                        self.progress({"status": "downloading", "downloaded": transferred,
                                        "total": total})
-                try:
-                    client.retrbinary(f"RETR {remote_path}", write_chunk,
-                                      blocksize=256 * 1024, rest=offset if offset else None)
-                except ftplib.error_perm:
-                    if offset:
-                        output.seek(0)
-                        output.truncate()
-                        transferred = 0
-                        client.retrbinary(f"RETR {remote_path}", write_chunk,
-                                          blocksize=256 * 1024)
-                    else:
-                        raise
+                client.retrbinary(f"RETR {remote_path}", write_chunk,
+                                  blocksize=256 * 1024)
             if total is not None and part.stat().st_size != total:
                 raise DownloadError("FTP transfer size does not match the server.")
             part.replace(target)
