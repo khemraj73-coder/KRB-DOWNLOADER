@@ -217,3 +217,50 @@ def test_cross_origin_redirect_strips_custom_headers(server, tmp_path):
         second.server_close()
         thread.join()
         Handler.cross_origin_target = None
+
+@pytest.mark.parametrize("target", [
+    "http://user:secret@other.example.test/file.bin",
+    "ftp://other.example.test/file.bin",
+    "https://other.example.test:invalid/file.bin",
+])
+def test_redirect_rejects_unsafe_target_urls(target):
+    from urllib.request import Request
+    from krb_downloader.engine.downloader import SafeRedirectHandler
+
+    request = Request("https://source.example.test/file.bin")
+    with pytest.raises(DownloadError, match="Redirect"):
+        SafeRedirectHandler().redirect_request(
+            request, None, 302, "Found", {}, target
+        )
+
+
+def test_https_redirect_cannot_downgrade_to_http():
+    from urllib.request import Request
+    from krb_downloader.engine.downloader import SafeRedirectHandler
+
+    request = Request("https://source.example.test/file.bin")
+    with pytest.raises(DownloadError, match="HTTPS-to-HTTP"):
+        SafeRedirectHandler().redirect_request(
+            request, None, 302, "Found", {}, "http://source.example.test/file.bin"
+        )
+
+
+def test_cross_origin_redirect_strips_auth_like_custom_headers():
+    from urllib.request import Request
+    from krb_downloader.engine.downloader import SafeRedirectHandler
+
+    request = Request(
+        "https://source.example.test/file",
+        headers={
+            "X-Api-Key": "secret",
+            "X-Session-Id": "secret",
+            "X-Trace-Id": "public",
+        },
+    )
+    redirected = SafeRedirectHandler().redirect_request(
+        request, None, 302, "Found", {}, "https://other.example.test/file"
+    )
+    assert redirected is not None
+    assert "X-api-key" not in redirected.headers
+    assert "X-session-id" not in redirected.headers
+    assert redirected.headers["X-trace-id"] == "public"
