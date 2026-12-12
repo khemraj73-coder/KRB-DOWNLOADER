@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Khemraj Bhattarai
 import hashlib
+import os
 
 import pytest
 from conftest import PAYLOAD
@@ -573,3 +574,41 @@ def test_invalid_segment_offsets_are_clamped_before_resume(server, tmp_path):
 def test_encoded_http_response_is_rejected_to_preserve_byte_ranges(server, tmp_path):
     with pytest.raises(DownloadError, match="Encoded HTTP responses"):
         HttpDownloader().download(server + "/encoded", tmp_path)
+
+def test_http_refuses_symlinked_partial_file(server, tmp_path):
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"do not overwrite")
+    partial = tmp_path / "fixture.bin.part"
+    try:
+        partial.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is not available on this platform")
+    with pytest.raises(DownloadError, match="Unsafe partial"):
+        HttpDownloader().download(server + "/file", tmp_path)
+    assert outside.read_bytes() == b"do not overwrite"
+
+
+def test_http_refuses_symlinked_state_file(server, tmp_path):
+    outside = tmp_path / "outside.json"
+    outside.write_text("{}", encoding="utf-8")
+    state = tmp_path / "fixture.bin.state.json"
+    try:
+        state.symlink_to(outside)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symlink creation is not available on this platform")
+    with pytest.raises(DownloadError, match="Unsafe partial"):
+        HttpDownloader().download(server + "/file", tmp_path)
+    assert outside.read_text(encoding="utf-8") == "{}"
+
+
+def test_http_refuses_hard_linked_partial_file(server, tmp_path):
+    outside = tmp_path / "outside.bin"
+    outside.write_bytes(b"do not overwrite")
+    partial = tmp_path / "fixture.bin.part"
+    try:
+        os.link(outside, partial)
+    except OSError:
+        pytest.skip("Hard links are not available on this platform")
+    with pytest.raises(DownloadError, match="hard-linked"):
+        HttpDownloader().download(server + "/file", tmp_path)
+    assert outside.read_bytes() == b"do not overwrite"
