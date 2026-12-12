@@ -8,7 +8,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 PROJECT = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
 NOTICES = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
-ALLOWED = {"MIT", "BSD", "Apache-2.0", "PSF", "ISC", "OFL"}
+ALLOWED = {"MIT", "BSD", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "PSF", "ISC", "OFL"}
 
 dependencies = re.findall(r'"([A-Za-z0-9_.-]+(?:>=|==)[^"]+)"', PROJECT)
 missing = [
