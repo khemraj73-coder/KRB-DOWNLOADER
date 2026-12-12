@@ -92,3 +92,11 @@ def test_ftp_download_restarts_partial_without_remote_validator(monkeypatch, tmp
         "ftp://example.test/file.bin", tmp_path, allow_plaintext=True
     )
     assert result.read_bytes() == b"data"
+
+
+def test_hls_rejects_segment_credentials():
+    with pytest.raises(DownloadError, match="credential-free"):
+        parse_playlist(
+            '#EXTM3U\n#EXTINF:4,\nhttps://user:secret@media.example.test/seg.ts\n#EXT-X-ENDLIST\n',
+            "https://media.example.test/list.m3u8",
+        )
