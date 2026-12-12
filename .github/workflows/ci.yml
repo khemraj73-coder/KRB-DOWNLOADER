@@ -39,9 +39,15 @@ jobs:
       - name: Export application version
         run: python -c "from krb_downloader._meta import __version__; print('KRB_APP_VERSION=' + __version__)" >> $env:GITHUB_ENV
       - run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\krb_downloader.iss'
+      - name: Generate installer checksum
+        shell: pwsh
+        run: |
+          $hash = (Get-FileHash Output\KRB-DOWNLOADER-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  KRB-DOWNLOADER-Setup.exe" | Set-Content -Encoding ascii Output\SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: KRB-DOWNLOADER-Windows-CI
           path: |
             build/KRB-DOWNLOADER/**
             Output/KRB-DOWNLOADER-Setup.exe
+            Output/SHA256SUMS.txt
