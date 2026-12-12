@@ -49,8 +49,8 @@ def test_concurrent_claims_respect_global_queue_limit():
 
 
 def test_concurrent_independent_pause_resume_cancel_lifecycles():
-    queue = DownloadQueue(max_concurrent=count)
     count = 48
+    queue = DownloadQueue(max_concurrent=count)
     barrier = threading.Barrier(count)
     resumed = threading.Barrier(count)
     for index in range(count):
