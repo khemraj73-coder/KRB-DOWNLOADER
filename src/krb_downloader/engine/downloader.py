@@ -159,7 +159,7 @@ class HttpDownloader:
                  resume: bool = True) -> Path:
         try:
             parsed_url = urllib.parse.urlsplit(url)
-            valid_port = parsed_url.port
+            parsed_url.port
         except ValueError as exc:
             raise DownloadError("Invalid download URL.") from exc
         if (parsed_url.scheme.lower() not in {"http", "https"} or not parsed_url.hostname
