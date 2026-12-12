@@ -9,9 +9,8 @@ import secrets
 import sys
 import tkinter as tk
 from pathlib import Path
-from urllib.parse import unquote
 from tkinter import filedialog, messagebox
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 
 try:
     import customtkinter as ctk
