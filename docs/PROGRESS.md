@@ -38,7 +38,8 @@ Active pre-release development. The repository now contains an integrated engine
 - [x] Shared token-bucket bandwidth limiter and start/stop schedule gate.
 - [x] Extension-based categories, SQLite history and atomic JSON settings.
 - [x] Queued/downloading/paused items restored from local history; HTTP engine resumes matching sidecar state.
-- [ ] UI controls for concurrency, global speed limit and download folder are present; schedule and editable category controls remain.
+- [x] UI controls for concurrency, global speed limit and download folder.
+- [ ] Schedule and editable category controls; extensive concurrent cancellation and restart tests.
 - [ ] Extensive concurrent cancellation, process-crash and queue-restoration tests.
 
 ### Phase 3/4 — desktop UI
