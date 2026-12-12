@@ -46,7 +46,8 @@ def test_partial_segment_state_resumes_from_saved_offset(server, tmp_path):
         stream.seek(width)
         stream.write(PAYLOAD[width:width + partial])
     save_state(state_path, {
-        "url": server + "/file",
+        "url_hash": hashlib.sha256((server + "/file").encode("utf-8")).hexdigest(),
+        "headers_hash": hashlib.sha256(b"").hexdigest(),
         "size": size,
         "etag": '"fixture-v1"',
         "last_modified": None,
@@ -115,3 +116,21 @@ def test_custom_http_header_is_sent(server, tmp_path):
         headers={"X-Download-Key": "fixture-secret"},
     )
     assert result.read_bytes() == PAYLOAD
+
+def test_resume_state_never_persists_raw_url_or_headers(server, tmp_path):
+    import json
+    from conftest import Handler
+
+    Handler.drop_remaining = 1
+    with pytest.raises(DownloadError):
+        HttpDownloader(segments=4, retries=0, chunk_size=16 * 1024).download(
+            server + "/drop-once", tmp_path,
+            headers={"Authorization": "Bearer secret-value"},
+        )
+    state_path = tmp_path / "fixture.bin.state.json"
+    state = json.loads(state_path.read_text(encoding="utf-8"))
+    assert "url" not in state
+    assert "Authorization" not in str(state)
+    assert state["url_hash"]
+    assert state["headers_hash"]
+    assert state["segment_offsets"]
