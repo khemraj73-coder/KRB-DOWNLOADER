@@ -274,3 +274,8 @@ def test_cross_origin_redirect_strips_auth_like_custom_headers():
 def test_invalid_or_transport_control_headers_are_rejected(server, tmp_path, headers):
     with pytest.raises(DownloadError):
         HttpDownloader(segments=4).download(server + "/file", tmp_path, headers=headers)
+
+def test_windows_reserved_filenames_are_made_safe():
+    assert safe_filename("CON.txt") == "_CON.txt"
+    assert safe_filename("../NUL") == "_NUL"
+    assert safe_filename("LPT1.log") == "_LPT1.log"
