@@ -51,12 +51,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("ETag", '"fixture-v1"')
         self.send_header("Content-Disposition", 'attachment; filename="fixture.bin"')
         self.end_headers()
-        if self.path == "/drop-once":
+        if self.path == "/drop-once" and len(body) > 1:
             with COUNTER_LOCK:
                 should_drop = Handler.drop_remaining > 0
                 if should_drop:
                     Handler.drop_remaining -= 1
-            if should_drop and len(body) > 1:
+            if should_drop:
                 self.wfile.write(body[:len(body) // 2])
                 self.wfile.flush()
                 self.connection.shutdown(1)
