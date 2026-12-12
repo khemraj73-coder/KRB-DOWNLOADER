@@ -103,6 +103,12 @@ class DownloadQueue:
             entry.state, entry.error = "queued", None
             heapq.heappush(self._heap, entry)
 
+    def resume_active(self, entry_id: str) -> None:
+        with self._lock:
+            entry = self._entries[entry_id]
+            if entry.state == "pausing":
+                entry.state = "downloading"
+
     def record_progress(self, entry_id: str, downloaded: int,
                         total: int | None = None) -> None:
         with self._lock:
