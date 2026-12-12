@@ -9,7 +9,7 @@ from pathlib import Path
 from collections.abc import Callable
 
 from krb_downloader._meta import __version__
-from krb_downloader.engine.downloader import DownloadError, SafeRedirectHandler, resolve_conflict
+from krb_downloader.engine.downloader import DownloadError, SafeRedirectHandler, ensure_safe_partial_paths, resolve_conflict
 
 MAX_SEGMENTS = 10_000
 
