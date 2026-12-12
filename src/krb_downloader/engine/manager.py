@@ -77,7 +77,7 @@ class DownloadManager:
                     )
                     with self._lock:
                         if not self._running or self._closed:
-                            self.queue.cancel(entry.id)
+                            self.queue.pause(entry.id)
                             self.queue.finish(entry.id, error="Download manager is closing.")
                             return
                         self._active[entry.id] = downloader
@@ -91,7 +91,7 @@ class DownloadManager:
                             future = self._executor.submit(self._run_one, entry, downloader)
                         except RuntimeError:
                             self._active.pop(entry.id, None)
-                            self.queue.cancel(entry.id)
+                            self.queue.pause(entry.id)
                             self.queue.finish(entry.id, error="Download manager is closing.")
                             return
                         self._futures[entry.id] = future
