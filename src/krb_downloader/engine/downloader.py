@@ -31,10 +31,9 @@ from .state import load_state, save_state
 class DownloadError(Exception):
     """A download could not be completed safely."""
 
-class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Do not forward credentials or cookies to a different origin."""
 
-    _SENSITIVE = {"authorization", "cookie", "proxy-authorization"}
+class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Drop caller-supplied headers when a redirect crosses origins."""
 
     @staticmethod
     def _origin(url: str) -> tuple[str, str, int | None]:
