@@ -4,7 +4,7 @@ Phase 1 runtime uses only Python standard library (PSF License). Development/bui
 
 | Component | Licence | Source | Purpose |
 |---|---|---|---|
-| Python standard library | PSF License | https://docs.python.org/3/license.html | HTTP, threading, JSON, SQLite, CLI |
+| Python standard library | PSF | https://docs.python.org/3/license.html | HTTP, threading, JSON, SQLite, CLI |
 | pytest | MIT | https://github.com/pytest-dev/pytest | Test runner (development only) |
 | Ruff | MIT | https://github.com/astral-sh/ruff | Linting (development only) |
 | setuptools | MIT | https://github.com/pypa/setuptools | Build backend |
