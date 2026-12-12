@@ -1,25 +1,21 @@
-# Phase 1 — Core HTTP/HTTPS engine
+# Phase 1 — Finish and harden HTTP/HTTPS engine
 
 ## Objective
-Build a UI-independent segmented HTTP/HTTPS downloader with safe resume, atomic state, speed metrics, retries, local test server and CLI.
+Complete the direct HTTP/HTTPS engine beyond the current implementation. Preserve validator-backed partial-segment recovery, privacy-safe URL/header fingerprints, SHA-256, custom headers and proxy support.
 
 ## Files to read
-CLAUDE.md, docs/PROGRESS.md, docs/MASTER_PLAN.md, docs/ARCHITECTURE.md, docs/DECISIONS.md, docs/TEST_PLAN.md.
+Read CLAUDE.md, docs/PROGRESS.md, docs/MASTER_PLAN.md, docs/ARCHITECTURE.md, docs/DECISIONS.md, the full engine and tests.
 
-## Tasks
-- 1–32 byte-range segments, default 8; fallback to single stream when ranges unavailable.
-- Atomic state persistence; resume only when ETag/Last-Modified match.
-- Retry transient errors with exponential backoff; honour Retry-After and 429.
-- Redirects, Content-Disposition, safe names, disk checks, conflict policy.
-- Per-segment counters, sliding-window (~3s) and EMA speed, average and ETA; unknown total has no ETA.
-- Thread-safe progress events and headless CLI.
-- Local Range server and fault injection. TLS verification on; never execute downloads.
+## Remaining tasks
+- Implement fair dynamic segment reallocation/work stealing for slow or failed segments without corrupting range boundaries.
+- Complete fault injection: 429/Retry-After, redirects, dropped connections, wrong Content-Range/length, ETag/Last-Modified mutation, pause/resume/cancel, corrupted state and disk-full.
+- Verify power-loss ordering: file bytes must be flushed before state offsets advance; resume only with matching URL/header fingerprints and server validators.
+- Validate unknown-size, zero-byte, very small and large files; 1–32 segments; servers that ignore/change Range.
+- Review checksum failure cleanup, conflict policies, custom headers, proxy errors and secret redaction.
+- Keep tests localhost/self-generated only; never execute downloaded files.
 
 ## Required tests
-pytest and Ruff; exact bytes, range/fallback, resume, validators, retries, redirects, names, unknown lengths, simulated-clock speed. Localhost/self-generated fixtures only.
+Full pytest/Ruff and Python 3.12–3.15 CI; add deterministic tests for every remaining edge case. No network-dependent public test fixtures.
 
 ## Definition of done
-Requirements implemented or explicitly blocked, tests/lint pass, CLI help works, Python 3.12/3.15 status recorded, docs updated.
-
-## Stop and report
-Complete Phase 1 only, then stop and report. Do not start Phase 2.
+Byte-exact downloads and safe resume across simulated interruptions; no raw URLs/header secrets in state; all automated checks green. Update PROGRESS, CHANGELOG and DECISIONS.
