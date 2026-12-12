@@ -1,0 +1,15 @@
+name: Bug report
+description: Report a reproducible defect
+body:
+  - type: textarea
+    id: issue
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Reproduction steps (local or rights-cleared sample only)
+    validations:
+      required: true
