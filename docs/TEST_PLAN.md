@@ -11,7 +11,8 @@
 - Range support, ignored/invalid ranges, wrong Content-Range, redirect and Content-Disposition handling.
 - 429, numeric and HTTP-date Retry-After, retry/backoff, dropped connections and interrupted reads.
 - Resume sidecar identity, ETag/Last-Modified mutation, corrupted state, partial offsets, fsync-before-state, cancel/resume and checksum mismatch.
-- Header validation, reserved headers, sensitive cross-origin stripping, HTTPS downgrade refusal and proxy validation.
+- Header validation, reserved headers (including Accept-Encoding), sensitive cross-origin stripping, HTTPS downgrade refusal, encoded-response refusal and proxy validation.
+- Symlink, directory and hard-link partial-path refusal across HTTP/FTP/HLS.
 - Disk-space preflight, conflict policies, safe filenames, unknown ETA and speed-meter correctness.
 
 ## Queue and persistence
