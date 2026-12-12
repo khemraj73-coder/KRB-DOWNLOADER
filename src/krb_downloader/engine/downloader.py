@@ -65,8 +65,8 @@ def _probe(url: str, headers: dict[str, str] | None, timeout: float,
     request_headers = dict(headers or {})
     request_headers["Range"] = "bytes=0-0"
     for attempt in range(retries + 1):
-      try:
-        with _open(url, request_headers, timeout) as response:
+        try:
+            with _open(url, request_headers, timeout) as response:
             content_range = response.headers.get("Content-Range", "")
             match = re.fullmatch(r"bytes 0-0/(\d+)", content_range)
             length = response.headers.get("Content-Length")
