@@ -125,6 +125,7 @@ class DownloadManager:
         with self._lock:
             downloader = self._active.get(item_id)
         if downloader:
+            self.queue.cancel(item_id)
             downloader.cancel()
         else:
             self.queue.cancel(item_id)
