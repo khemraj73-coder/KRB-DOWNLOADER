@@ -59,3 +59,11 @@ def test_partial_segment_state_resumes_from_saved_offset(server, tmp_path):
     result = HttpDownloader(segments=4).download(server + "/file", tmp_path)
     assert result.read_bytes() == PAYLOAD
     assert f"bytes={width + partial}-{2 * width - 1}" in RANGE_REQUESTS
+
+
+def test_http_url_with_embedded_credentials_is_rejected(tmp_path):
+    from krb_downloader.engine.downloader import DownloadError, HttpDownloader
+    import pytest
+
+    with pytest.raises(DownloadError, match="credential-free"):
+        HttpDownloader().download("https://user:secret@example.test/file.bin", tmp_path)
