@@ -4,8 +4,9 @@ This optional extension adds one context-menu action for a link the user explici
 
 ## Pairing
 
-1. Start the desktop application's authenticated loopback handoff service.
-2. Copy the pairing token from the desktop app.
+1. Open KRB DOWNLOADER and choose **Browser link handoff**.
+2. Enter the extension's exact origin (for Chromium, copy its ID from the extension details page) and choose **Start pairing**.
+3. The desktop app starts its authenticated loopback service and copies a fresh pairing token to the clipboard.
 3. Open the extension's Options page and save the token.
 4. In the desktop app, allowlist this extension's exact origin (for Chromium: `chrome-extension://<extension-id>`).
 5. Right-click an ordinary direct file link and choose **Download link with KRB DOWNLOADER**.
