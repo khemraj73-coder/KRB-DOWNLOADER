@@ -155,3 +155,17 @@ def save_settings(path: Path | str, settings: dict[str, Any]) -> None:
         except FileNotFoundError:
             pass
         raise
+
+def resolve_data_directory(portable_marker: Path | str, app_name: str = "KRB DOWNLOADER",
+                           local_app_data: Path | str | None = None,
+                           home: Path | str | None = None) -> Path:
+    marker = Path(portable_marker)
+    if marker.exists():
+        return marker.parent / "data"
+    if local_app_data is not None:
+        root = Path(local_app_data)
+    else:
+        user_home = Path(home) if home is not None else Path.home()
+        root = Path(os.environ.get("LOCALAPPDATA") or user_home / ".local" / "share")
+    return root / app_name
+
