@@ -1,19 +1,20 @@
-# Phase 9 — Community and v1.0
+# Phase 9 — Community and v1.0 readiness
 
 ## Objective
-Prepare a responsible public release and contributor experience.
+Prepare a responsible public release and contributor experience after all technical gates pass.
 
 ## Files to read
-Read CLAUDE.md, docs/PROGRESS.md, all community/legal docs and the release checklist.
+Read CLAUDE.md, docs/PROGRESS.md, community/legal docs, CHANGELOG.md and release workflow.
 
 ## Tasks
-Add good-first-issues, translation/theme guides, original screenshots, issue triage labels, release notes, citation/version metadata and v1.0 release checklist. Confirm trademark and licence review.
+- Add good-first-issues, translation/theme guides, original screenshots and contributor onboarding.
+- Verify issue templates, triage labels, citation/version metadata and release notes.
+- Confirm trademark and licence review, legal disclaimer, privacy statement and support contact.
+- Verify Windows artifacts, hashes, install/uninstall instructions and rollback plan.
+- Do not tag v1.0 while any critical test or human review gate is open.
 
 ## Required tests
-Clean install smoke tests, documentation links, full test/lint/licence CI and release artefact verification.
+Clean install smoke tests, documentation links, full test/lint/licence CI, Windows installer verification and release artifact checksum verification.
 
 ## Definition of done
-Community docs complete, release assets verified, all release blockers resolved or transparently disclosed, docs updated.
-
-## Stop and report
-Complete Phase 9 only, update docs, stop and report.
+Community docs complete; all release blockers resolved or clearly disclosed; v1.0 release checklist signed off.
