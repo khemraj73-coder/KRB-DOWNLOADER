@@ -7,7 +7,8 @@ import hmac
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 from urllib.parse import urlsplit
 
 
@@ -93,7 +94,10 @@ def create_handler(token: str, extension_origins: set[str],
                 return
             url = payload.get("url")
             filename = payload.get("filename")
-            parsed = urlsplit(url) if isinstance(url, str) else None
+            try:
+                parsed = urlsplit(url) if isinstance(url, str) else None
+            except ValueError:
+                parsed = None
             if (parsed is None or parsed.scheme.lower() not in {"http", "https"}
                     or not parsed.hostname or parsed.username or parsed.password):
                 self._reply(400, {"error": "only credential-free HTTP/HTTPS URLs are accepted"})
