@@ -8,15 +8,29 @@ import pytest
 PAYLOAD = bytes(index % 251 for index in range(512 * 1024))
 RANGE_REQUESTS = []
 USER_AGENTS = []
+CUSTOM_HEADERS_SEEN = []
 COUNTER_LOCK = threading.Lock()
 
 
 class Handler(BaseHTTPRequestHandler):
     retry_remaining = 0
     drop_remaining = 0
+    cross_origin_target = None
 
     def do_GET(self):
-        USER_AGENTS.append(self.headers.get('User-Agent', ''))
+        USER_AGENTS.append(self.headers.get("User-Agent", ""))
+        if self.path == "/cross-origin-redirect":
+            self.send_response(302)
+            self.send_header("Location", Handler.cross_origin_target)
+            self.end_headers()
+            return
+        if self.path == "/requires-header-redirect":
+            self.send_response(302)
+            self.send_header("Location", "/requires-header")
+            self.end_headers()
+            return
+        if self.path == "/public":
+            CUSTOM_HEADERS_SEEN.append(self.headers.get("X-Download-Key"))
         if self.path == "/requires-header" and self.headers.get("X-Download-Key") != "fixture-secret":
             self.send_response(403)
             self.send_header("Content-Length", "0")
@@ -78,6 +92,8 @@ class Handler(BaseHTTPRequestHandler):
 def server():
     RANGE_REQUESTS.clear()
     USER_AGENTS.clear()
+    CUSTOM_HEADERS_SEEN.clear()
+    Handler.cross_origin_target = None
     Handler.retry_remaining = 0
     Handler.drop_remaining = 0
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
