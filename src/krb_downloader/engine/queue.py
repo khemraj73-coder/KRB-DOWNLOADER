@@ -177,3 +177,16 @@ class Schedule:
 
     def should_stop(self) -> bool:
         return self.stop_at is not None and self.clock() >= self.stop_at
+
+    @classmethod
+    def from_local_iso(cls, start_at: str = "", stop_at: str = "") -> Schedule:
+        """Build a schedule from local, timezone-naive ISO datetime strings."""
+        try:
+            start = datetime.fromisoformat(start_at) if start_at else None
+            stop = datetime.fromisoformat(stop_at) if stop_at else None
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Schedule times must use YYYY-MM-DD HH:MM local format.") from exc
+        if (start is not None and start.tzinfo is not None
+                or stop is not None and stop.tzinfo is not None):
+            raise ValueError("Schedule times must be local and timezone-naive.")
+        return cls(start, stop)
