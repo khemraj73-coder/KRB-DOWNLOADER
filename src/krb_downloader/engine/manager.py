@@ -64,19 +64,19 @@ class DownloadManager:
             if self.schedule.may_start():
                 entry = self.queue.claim()
                 if entry is not None:
-                    downloader = HttpDownloader(rate_limiter=self.limiter.consume, progress_callback=progress)
-                    with self._lock:
-                        self._active[entry.id] = downloader
-                    future = self._executor.submit(self._run_one, entry, downloader)
+                    future = self._executor.submit(self._run_one, entry)
                     with self._lock:
                         self._futures[entry.id] = future
                     continue
             self._wake.wait(0.25)
             self._wake.clear()
 
-    def _run_one(self, entry: Any, downloader: HttpDownloader) -> None:
+    def _run_one(self, entry: Any) -> None:
         def progress(event: dict[str, Any]) -> None:
             self._emit(id=entry.id, **event)
+        downloader = HttpDownloader(rate_limiter=self.limiter.consume, progress_callback=progress)
+        with self._lock:
+            self._active[entry.id] = downloader
         try:
             filename = getattr(entry, "filename", None)
             path = downloader.download(entry.url, entry.destination, filename=filename)
