@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 PAYLOAD = bytes(index % 251 for index in range(512 * 1024))
+RANGE_REQUESTS = []
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -15,6 +16,7 @@ class Handler(BaseHTTPRequestHandler):
             start, end = 0, len(PAYLOAD) - 1
             value = self.headers.get("Range")
             if value:
+                RANGE_REQUESTS.append(value)
                 start, end = map(int, value.removeprefix("bytes=").split("-"))
                 end = min(end, len(PAYLOAD)-1)
                 self.send_response(206)
@@ -33,9 +35,11 @@ class Handler(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def server():
+    RANGE_REQUESTS.clear()
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     yield f"http://127.0.0.1:{httpd.server_port}"
     httpd.shutdown()
     thread.join()
+    RANGE_REQUESTS.clear()
