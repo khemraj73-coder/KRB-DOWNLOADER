@@ -1,0 +1,15 @@
+name: Translation contribution
+description: Suggest a locale improvement
+body:
+  - type: input
+    id: locale
+    attributes:
+      label: Locale code
+    validations:
+      required: true
+  - type: textarea
+    id: suggestion
+    attributes:
+      label: Suggested wording and context
+    validations:
+      required: true
