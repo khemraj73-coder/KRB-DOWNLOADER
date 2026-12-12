@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
-- Bootstrapped bilingual project documentation, legal/privacy/security policies and nine phase prompts.
-- Added first-pass headless HTTP/HTTPS engine, segmented range requests, single-stream fallback, atomic JSON state, speed meter, CLI and local test fixtures.
-- Phase 1 remains in progress; see docs/PROGRESS.md for unimplemented requirements and unverified tests.
+- Added queue primitives, bounded asynchronous manager, token-bucket bandwidth control, scheduling gate, categories, SQLite history and atomic settings.
+- Added a Nepali-first CustomTkinter desktop shell, Add URL dialog, background downloads, live progress/ETA, English and Hindi locales, and validated JSON themes.
+- Added initial FTP/verified FTPS adapter and a plain finite HLS media-playlist downloader that refuses encrypted, DRM, live and master playlists.
+- Added tests for queue/storage, localization/themes, Retry-After dates, manager execution and protocol safety.
+- Project remains pre-release; see docs/PROGRESS.md for incomplete requirements and unverified Windows/manual checks.
