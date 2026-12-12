@@ -75,3 +75,10 @@ def test_loopback_rejects_control_characters_and_oversized_urls(endpoint):
         with pytest.raises(urllib.error.HTTPError) as error:
             post(base, {"url": url})
         assert error.value.code == 400
+
+
+def test_empty_url_userinfo_is_rejected(endpoint):
+    base, _ = endpoint
+    with pytest.raises(urllib.error.HTTPError) as error:
+        post(base, {"url": "https://@files.example.test/a.zip"})
+    assert error.value.code == 400
