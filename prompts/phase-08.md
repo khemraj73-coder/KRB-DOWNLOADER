@@ -1,19 +1,22 @@
 # Phase 8 — Hardening and audit
 
 ## Objective
-Complete security, performance, accessibility, recovery and compliance review.
+Complete security, performance, accessibility, recovery, privacy and licence review.
 
 ## Files to read
-Read CLAUDE.md, docs/PROGRESS.md, docs/LEGAL_AND_COMPLIANCE.md, SECURITY.md, all tests and third-party notices.
+Read CLAUDE.md, docs/PROGRESS.md, docs/LEGAL_AND_COMPLIANCE.md, SECURITY.md, PRIVACY.md, all tests and third-party notices.
 
 ## Tasks
-Security review, crash/power-loss recovery, path/disk safety, performance at 1–32 segments, accessibility, translation completeness, licence inventory, privacy audit and disclaimer audit. Record unresolved human-review items honestly.
+- Review URL/path safety, HTTP redirect behaviour, proxy handling, FTP credentials, FTPS certificate checks and HLS refusal paths.
+- Audit crash/power-loss recovery, partial file cleanup, atomic state and disk exhaustion.
+- Benchmark 1–32 segments, queue concurrency, speed limits and memory use on generated local files.
+- Review accessibility, translation completeness, Devanagari rendering and keyboard navigation.
+- Inventory direct/transitive dependencies and bundled assets; confirm only allowed licences.
+- Verify privacy: no telemetry, no secret persistence, no raw query/credentials in state/history/logs.
+- Record unresolved human-review items honestly.
 
 ## Required tests
-Full platform/Python matrix, fault injection, static analysis, dependency licence scan, package inspection and manual accessibility checklist.
+Full Python/platform matrix, fault injection, static analysis, dependency licence scan, package inspection, accessibility checklist and Windows manual QA.
 
 ## Definition of done
-Automated gates green; human review checklist complete or clearly marked as a release blocker; docs updated.
-
-## Stop and report
-Complete Phase 8 only, update docs, stop and report. Do not begin Phase 9.
+Automated gates green; human review checklist complete or explicitly marked release-blocking; docs updated.
