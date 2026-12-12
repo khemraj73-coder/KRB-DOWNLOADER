@@ -529,7 +529,11 @@ class DownloaderApp(ctk.CTk):
                     self._draw_graph()
                     eta = event.get("eta_seconds")
                     eta_text = f" · ETA {eta:.0f}s" if eta is not None else ""
-                    widget.configure(text=f'{self.tr("status_downloading")} · {speed:.0f} B/s{eta_text}')
+                    total = event.get("total")
+                    percent_text = (f" · {event.get('downloaded', 0) / total:.0%}"
+                                    if total else "")
+                    widget.configure(text=f'{self.tr("status_downloading")}{percent_text} · '
+                                           f'{speed:.0f} B/s{eta_text}')
                     self.history.update(item_id, "downloading", event.get("downloaded", 0),
                                         event.get("total"))
                 elif state == "completed":
