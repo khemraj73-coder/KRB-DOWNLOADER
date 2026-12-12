@@ -59,7 +59,7 @@ def _probe(url: str, headers: dict[str, str] | None, timeout: float) -> dict:
             content_range = response.headers.get("Content-Range", "")
             match = re.fullmatch(r"bytes 0-0/(\d+)", content_range)
             length = response.headers.get("Content-Length")
-            size = int(match.group(1)) if response.status == 206 and match else (int(length) if length else None)
+            size = int(match.group(1)) if response.status == 206 and match else (int(length) if response.status == 200 and length else None)
             return {
                 "url": response.geturl(), "size": size,
                 "ranges": response.status == 206 and match is not None,
