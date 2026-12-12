@@ -9,14 +9,15 @@ from pathlib import Path
 from collections.abc import Callable
 
 from krb_downloader._meta import __version__
-from krb_downloader.engine.downloader import DownloadError, safe_filename
+from krb_downloader.engine.downloader import DownloadError, SafeRedirectHandler, safe_filename
 
 
 def _request(url: str, timeout: float):
     request = urllib.request.Request(url, headers={
         "User-Agent": f"KRB-DOWNLOADER/{__version__}",
     })
-    return urllib.request.urlopen(request, timeout=timeout)
+    opener = urllib.request.build_opener(SafeRedirectHandler())
+    return opener.open(request, timeout=timeout)
 
 
 def parse_playlist(text: str, base_url: str) -> list[str]:
@@ -50,8 +51,14 @@ def parse_playlist(text: str, base_url: str) -> list[str]:
         if line.startswith("#"):
             continue
         url = urllib.parse.urljoin(base_url, line)
-        if urllib.parse.urlsplit(url).scheme.lower() not in {"http", "https"}:
-            raise DownloadError("HLS segments must use HTTP or HTTPS.")
+        try:
+            parsed = urllib.parse.urlsplit(url)
+            _port = parsed.port
+        except ValueError as exc:
+            raise DownloadError("HLS segment URL is invalid.") from exc
+        if (parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname
+                or parsed.username is not None or parsed.password is not None):
+            raise DownloadError("HLS segments must use credential-free HTTP or HTTPS URLs.")
         urls.append(url)
     if not urls:
         raise DownloadError("The HLS playlist contains no media segments.")
@@ -66,8 +73,14 @@ class HLSDownloader:
 
     def download(self, playlist_url: str, directory: Path | str,
                  filename: str | None = None) -> Path:
-        if urllib.parse.urlsplit(playlist_url).scheme.lower() not in {"http", "https"}:
-            raise DownloadError("HLS playlist URL must use HTTP or HTTPS.")
+        try:
+            parsed = urllib.parse.urlsplit(playlist_url)
+            _port = parsed.port
+        except ValueError as exc:
+            raise DownloadError("HLS playlist URL is invalid.") from exc
+        if (parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname
+                or parsed.username is not None or parsed.password is not None):
+            raise DownloadError("HLS playlist URL must be credential-free HTTP or HTTPS.")
         with _request(playlist_url, self.timeout) as response:
             raw = response.read(5 * 1024 * 1024 + 1)
             if len(raw) > 5 * 1024 * 1024:
