@@ -441,3 +441,14 @@ def test_throttle_wait_is_interruptible_on_cancel(monkeypatch):
     monkeypatch.setattr("krb_downloader.engine.downloader.time.sleep", cancel_during_sleep)
     with pytest.raises(DownloadError, match="cancelled"):
         downloader._throttle(1024)
+
+
+def test_retry_backoff_wait_is_interruptible_on_cancel(monkeypatch):
+    downloader = HttpDownloader()
+
+    def cancel_during_sleep(_delay):
+        downloader.cancel()
+
+    monkeypatch.setattr("krb_downloader.engine.downloader.time.sleep", cancel_during_sleep)
+    with pytest.raises(DownloadError, match="cancelled"):
+        downloader._sleep(30)
