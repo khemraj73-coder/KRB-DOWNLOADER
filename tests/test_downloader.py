@@ -150,3 +150,38 @@ def test_application_user_agent_cannot_be_overridden(server, tmp_path):
     )
     assert USER_AGENTS
     assert all(value.startswith("KRB-DOWNLOADER/") for value in USER_AGENTS)
+
+
+def test_cross_origin_redirect_drops_sensitive_headers():
+    from urllib.request import Request
+    from krb_downloader.engine.downloader import SafeRedirectHandler
+
+    request = Request(
+        "https://source.example.test/file",
+        headers={
+            "Authorization": "Bearer secret",
+            "Cookie": "session=secret",
+            "Proxy-Authorization": "Basic secret",
+            "X-Trace": "keep",
+        },
+    )
+    redirected = SafeRedirectHandler().redirect_request(
+        request, None, 302, "Found", {}, "https://other.example.test/file"
+    )
+    assert redirected is not None
+    assert "Authorization" not in redirected.headers
+    assert "Cookie" not in redirected.headers
+    assert "Proxy-Authorization" not in redirected.headers
+    assert redirected.headers["X-trace"] == "keep"
+
+
+def test_same_origin_redirect_keeps_authorization_header():
+    from urllib.request import Request
+    from krb_downloader.engine.downloader import SafeRedirectHandler
+
+    request = Request("https://source.example.test/a", headers={"Authorization": "Bearer secret"})
+    redirected = SafeRedirectHandler().redirect_request(
+        request, None, 302, "Found", {}, "https://source.example.test/b"
+    )
+    assert redirected is not None
+    assert redirected.headers["Authorization"] == "Bearer secret"
