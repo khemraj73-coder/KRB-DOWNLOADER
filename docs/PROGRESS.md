@@ -25,14 +25,15 @@ Last updated: 2026-12-12
 - [x] Local-only Range-capable fixture server and basic byte-exact tests.
 - [ ] Dynamic segment reallocation / work stealing when a segment finishes early.
 - [ ] Fully verified crash/power-loss resume for partial segments; current segmented resume skips completed segments and restarts unfinished segments.
-- [ ] Per-segment live speed and complete retry/fault-injection test coverage.
+- [x] Per-segment speed, aggregate sliding-window/EMA, average speed and ETA progress fields.
+- [ ] Complete retry/fault-injection test coverage.
 - [ ] HTTP-date Retry-After parsing and retry handling during metadata probe.
 - [ ] Resume, pause/cancel, redirect, 429, dropped-connection, wrong-size and disk-full tests.
 - [ ] Full custom header/cookie/auth/proxy/checksum/preallocation support.
 - [ ] Run automated tests and lint on supported Python versions.
 
 ## Log — 2026-12-12
-- Done: Step 0 repository documents/policies/prompts, Python package skeleton, first-pass HTTP engine, CLI and local test fixture.
+- Done: Step 0 repository documents/policies/prompts, Python package skeleton, first-pass HTTP engine, segmented progress reporting, CLI and local test fixture.
 - Validation: no Python runtime is attached to the GitHub editing session. Tests and Ruff have NOT been executed. A workflow file is committed, but no Actions run is currently visible; therefore no green CI claim is made.
 - Python 3.15: not executable in this session; compatibility remains unverified. Phase 1 runtime currently uses only the standard library.
 - Next: run CI on Python 3.12–3.15; fix failures; complete unchecked Phase 1 requirements before marking it done.
