@@ -28,6 +28,9 @@ python -m krb_downloader https://example.org/file.zip -o "%USERPROFILE%\\Downloa
 python -m krb_downloader https://example.org/file.zip --sha256 YOUR_SHA256_HEX
 python -m krb_downloader https://example.org/file.zip --header "Authorization: Bearer YOUR_TOKEN"
 python -m krb_downloader https://example.org/file.zip --proxy http://127.0.0.1:8080
+python -m krb_downloader https://media.example.org/list.m3u8 --protocol hls
+python -m krb_downloader ftp://files.example.org/file.zip --protocol ftp --allow-plain-ftp
+python -m krb_downloader ftps://files.example.org/file.zip
 ```
 
 Custom headers are used only in memory and are not written to resume state or history. Proxy URLs containing embedded credentials are rejected. Use care when passing header secrets on command lines because the operating system may expose process arguments.
@@ -48,7 +51,7 @@ To keep settings and history beside a portable copy, create an empty file named 
 - No telemetry or analytics; download history/settings remain local.
 - TLS verification is enabled by default.
 - No torrents, site extractors, scraping, DRM circumvention, login/paywall/captcha bypass or rate-limit bypass.
-- Encrypted/DRM HLS is refused. Plain FTP is disabled unless explicitly enabled by the caller because it is unencrypted.
+- Encrypted/DRM, live and unsupported HLS playlists are refused. FTP transfers restart rather than resume when no stable remote validator is available. Plain FTP is disabled unless explicitly enabled by the caller because it is unencrypted; FTPS verifies certificates.
 - Downloaded files are never executed automatically.
 
 ## Contact
