@@ -3,7 +3,7 @@
 Do not publish a v1.0 tag or announce Windows distribution until every required item is checked by a maintainer.
 
 ## Automated gates
-- [x] GitHub Actions Node.js 24-compatible action versions and Inno Setup x64-compatible architecture identifier are configured; validated by run 550.
+- [x] GitHub Actions Node.js 24-compatible action versions and Inno Setup x64-compatible architecture identifier are configured; latest-head CI validation is tracked below.
 - [x] Current default-branch CI is green on Python 3.12, 3.13, 3.14 and 3.15 (run 549, commit `67474d7`).
 - [x] `python scripts/check_docs.py` passes for local Markdown links and citation/application version parity (run 549).
 - [x] Pytest, Ruff and dependency-notice checks pass on documentation commit `67474d7` (run 549).
