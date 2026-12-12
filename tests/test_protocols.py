@@ -57,7 +57,6 @@ def test_hls_initialization_map_is_refused():
 def test_hls_does_not_confuse_uri_text_with_unencrypted_method():
     with pytest.raises(DownloadError, match="Encrypted"):
         parse_playlist(
-            '#EXTM3U\\n#EXT-X-KEY:METHOD=AES-128,URI="METHOD=NONE"\\nseg.ts\\n#EXT-X-ENDLIST\\n',
+            '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="METHOD=NONE"\nseg.ts\n#EXT-X-ENDLIST\n',
             "https://media.example.test/list.m3u8",
         )
-
