@@ -9,7 +9,7 @@ from pathlib import Path
 from collections.abc import Callable
 
 from krb_downloader._meta import __version__
-from krb_downloader.engine.downloader import DownloadError, SafeRedirectHandler, safe_filename
+from krb_downloader.engine.downloader import DownloadError, SafeRedirectHandler, resolve_conflict
 
 
 def _request(url: str, timeout: float):
@@ -57,7 +57,7 @@ def parse_playlist(text: str, base_url: str) -> list[str]:
         except ValueError as exc:
             raise DownloadError("HLS segment URL is invalid.") from exc
         if (parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname
-                or parsed.username is not None or parsed.password is not None):
+                or parsed.username is not None or parsed.password is not None or port == 0):
             raise DownloadError("HLS segments must use credential-free HTTP or HTTPS URLs.")
         urls.append(url)
     if not urls:
@@ -72,10 +72,13 @@ class HLSDownloader:
         self.progress = progress
 
     def download(self, playlist_url: str, directory: Path | str,
-                 filename: str | None = None) -> Path:
+                 filename: str | None = None, conflict: str = "rename") -> Path:
+        if (not isinstance(playlist_url, str) or len(playlist_url) > 8192
+                or any(ord(char) < 32 or ord(char) == 127 for char in playlist_url)):
+            raise DownloadError("HLS playlist URL is invalid.")
         try:
             parsed = urllib.parse.urlsplit(playlist_url)
-            _port = parsed.port
+            port = parsed.port
         except ValueError as exc:
             raise DownloadError("HLS playlist URL is invalid.") from exc
         if (parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname
@@ -89,8 +92,10 @@ class HLSDownloader:
         urls = parse_playlist(raw.decode("utf-8-sig"), final_url)
         directory = Path(directory).expanduser().resolve()
         directory.mkdir(parents=True, exist_ok=True)
-        name = safe_filename(filename or (Path(urllib.parse.urlsplit(final_url).path).stem + ".ts"))
-        target = directory / name
+        name = filename or (Path(urllib.parse.urlsplit(final_url).path).stem + ".ts")
+        target = resolve_conflict(directory, name, conflict)
+        if conflict == "skip" and target.exists():
+            return target
         part = target.with_name(target.name + ".part")
         downloaded = 0
         try:
