@@ -185,3 +185,35 @@ def test_same_origin_redirect_keeps_authorization_header():
     )
     assert redirected is not None
     assert redirected.headers["Authorization"] == "Bearer secret"
+
+def test_same_origin_redirect_preserves_custom_header(server, tmp_path):
+    result = HttpDownloader(segments=4).download(
+        server + "/requires-header-redirect", tmp_path,
+        headers={"X-Download-Key": "fixture-secret"},
+    )
+    assert result.read_bytes() == PAYLOAD
+
+
+def test_cross_origin_redirect_strips_custom_headers(server, tmp_path):
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    from conftest import CUSTOM_HEADERS_SEEN, Handler
+
+    second = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=second.serve_forever, daemon=True)
+    Handler.cross_origin_target = f"http://127.0.0.1:{second.server_port}/public"
+    thread.start()
+    try:
+        result = HttpDownloader(segments=4).download(
+            server + "/cross-origin-redirect", tmp_path,
+            headers={"X-Download-Key": "fixture-secret"},
+        )
+        assert result.read_bytes() == PAYLOAD
+        assert CUSTOM_HEADERS_SEEN
+        assert all(value is None for value in CUSTOM_HEADERS_SEEN)
+    finally:
+        second.shutdown()
+        second.server_close()
+        thread.join()
+        Handler.cross_origin_target = None
