@@ -63,20 +63,21 @@ class DownloadManager:
             if self.schedule.may_start():
                 entry = self.queue.claim()
                 if entry is not None:
-                    future = self._executor.submit(self._run_one, entry)
+                    def progress(event: dict[str, Any], item_id: str = entry.id) -> None:
+                        if event.get("status") == "downloading":
+                            self._emit(id=item_id, **event)
+                    downloader = HttpDownloader(rate_limiter=self.limiter.consume,
+                                                 progress_callback=progress)
+                    with self._lock:
+                        self._active[entry.id] = downloader
+                    future = self._executor.submit(self._run_one, entry, downloader)
                     with self._lock:
                         self._futures[entry.id] = future
                     continue
             self._wake.wait(0.25)
             self._wake.clear()
 
-    def _run_one(self, entry: Any) -> None:
-        def progress(event: dict[str, Any]) -> None:
-            if event.get("status") == "downloading":
-                self._emit(id=entry.id, **event)
-        downloader = HttpDownloader(rate_limiter=self.limiter.consume, progress_callback=progress)
-        with self._lock:
-            self._active[entry.id] = downloader
+    def _run_one(self, entry: Any, downloader: HttpDownloader) -> None:
         try:
             filename = getattr(entry, "filename", None)
             path = downloader.download(entry.url, entry.destination, filename=filename)
@@ -113,6 +114,8 @@ class DownloadManager:
             downloader = self._active.get(item_id)
         if downloader:
             downloader.cancel()
+        else:
+            self.queue.cancel(item_id)
 
     def snapshot(self):
         return self.queue.snapshot()
