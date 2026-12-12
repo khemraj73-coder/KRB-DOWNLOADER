@@ -366,16 +366,31 @@ class DownloaderApp(ctk.CTk):
         url_entry.focus_set()
 
     def _start_download(self, url: str) -> None:
+        try:
+            parsed = urlsplit(url)
+            _port = parsed.port
+        except ValueError:
+            parsed = None
+        if (parsed is None or parsed.scheme.lower() not in {"http", "https"}
+                or not parsed.hostname or parsed.username is not None
+                or parsed.password is not None):
+            messagebox.showerror(self.tr("app_title"), self.tr("invalid_url"), parent=self)
+            return
+
+        filename_hint = Path(unquote(parsed.path)).name or parsed.hostname or "download"
+        category = categorise(filename_hint)
         colors = self.theme["colors"]
         card = ctk.CTkFrame(self.rows, corner_radius=10, fg_color=colors["surface"])
         card.pack(fill="x", padx=8, pady=6)
         self.cards.append(card)
-        ctk.CTkLabel(card, text=url, anchor="w").pack(fill="x", padx=12, pady=(10, 2))
+        ctk.CTkLabel(card, text=filename_hint, anchor="w").pack(
+            fill="x", padx=12, pady=(10, 2))
         action_row = ctk.CTkFrame(card, fg_color="transparent")
         action_row.pack(fill="x", padx=12, pady=(0, 10))
         status = ctk.CTkLabel(action_row, text=self.tr("status_queued"), anchor="w")
         status.pack(side="left", fill="x", expand=True)
-        item_id = self.manager.add(url, self.download_dir)
+        item_id = self.manager.add(
+            url, self.download_dir, filename=filename_hint, category=category)
         pause_button = ctk.CTkButton(
             action_row, text=self.tr("pause"), width=82,
             command=lambda key=item_id: self._pause_download(key))
