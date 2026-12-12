@@ -2,7 +2,8 @@
 
 ## Unreleased
 - Added direct HTTP/HTTPS downloads with bounded range workers, strict Content-Range checks, single-stream fallback, validator-backed partial resume and atomic sidecar state.
-- Added Retry-After/429 handling, interruptible retries, safe redirects, cross-origin secret-header stripping, custom header/proxy validation and HTTPS downgrade protection.
+- Added Retry-After/429 handling, interruptible retries, safe redirects, cross-origin secret-header stripping, custom header/proxy validation, HTTPS downgrade protection and identity-only content encoding.
+- Refuse compressed representations and unsafe symlinked, directory or hard-linked partial output paths.
 - Added SHA-256 verification, safe Windows filenames, conflict policies, unknown-size progress, sliding-window/EMA speed and ETA.
 - Added pause/resume/cancel, cancellation cleanup, bounded priority queue, graceful shutdown recovery, global bandwidth limiting and local start/stop scheduling.
 - Added SQLite history with schema migration, secure deletion and purging of signed, credential-bearing or malformed legacy URLs; JSON settings remain local and atomic.
