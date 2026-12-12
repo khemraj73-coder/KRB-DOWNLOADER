@@ -12,6 +12,7 @@ Do not publish a v1.0 tag or announce Windows distribution until every required 
 - [ ] No prohibited dependency or unlicensed bundled asset is present.
 
 ## Windows manual QA
+See [Manual QA Guide](MANUAL_QA_GUIDE.md) for the full test procedure and evidence record.
 - [ ] Clean Windows 10 VM: install, launch, add/download a rights-cleared local test file, close and relaunch.
 - [ ] Clean Windows 11 VM: same smoke test.
 - [ ] Verify Nepali/English/Hindi text, Devanagari rendering, HiDPI and dark/light themes.
