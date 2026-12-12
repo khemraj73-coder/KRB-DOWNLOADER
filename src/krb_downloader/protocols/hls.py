@@ -3,7 +3,6 @@
 """Plain, unencrypted HLS media-playlist downloader. DRM and live playlists are refused."""
 from __future__ import annotations
 
-import re
 import urllib.parse
 import urllib.request
 from pathlib import Path
