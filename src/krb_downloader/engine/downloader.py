@@ -448,7 +448,7 @@ class HttpDownloader:
             except Exception as exc:
                 if self._cancel.is_set() or attempt == self.retries:
                     raise DownloadError(str(exc)) from exc
-                time.sleep(_retry_delay(exc, attempt))
+                self._sleep(_retry_delay(exc, attempt))
 
     def _segmented(self, url: str, part: Path, state: dict, state_path: Path,
                    headers: dict | None) -> None:
