@@ -279,3 +279,49 @@ def test_windows_reserved_filenames_are_made_safe():
     assert safe_filename("CON.txt") == "_CON.txt"
     assert safe_filename("../NUL") == "_NUL"
     assert safe_filename("LPT1.log") == "_LPT1.log"
+
+@pytest.mark.parametrize("headers", [
+    {"Range": "bytes=0-1"},
+    {"User-Agent": "Browser/1.0"},
+    {"Host": "evil.example.test"},
+    {"X-Test": "value\\r\\nInjected: yes"},
+    {"X-Test": "a", "x-test": "b"},
+    {"Transfer-Encoding": "chunked"},
+])
+def test_download_rejects_invalid_or_transport_control_headers(server, tmp_path, headers):
+    with pytest.raises(DownloadError, match="header|reserved|HTTP"):
+        HttpDownloader().download(server + "/file", tmp_path, headers=headers)
+
+
+def test_range_fallback_keeps_cross_origin_sensitive_headers_stripped(
+    tmp_path, monkeypatch
+):
+    import krb_downloader.engine.downloader as module
+
+    final_url = "https://cdn.example.test/file.bin"
+    monkeypatch.setattr(module, "_probe", lambda *args, **kwargs: {
+        "url": final_url, "size": 10, "ranges": True,
+        "etag": '"cdn-v1"', "last_modified": None,
+        "content_disposition": None, "content_type": "application/octet-stream",
+    })
+    downloader = HttpDownloader(segments=2)
+    captured = {}
+
+    def unsupported(*args, **kwargs):
+        raise module._RangeUnsupported()
+
+    def single(url, part, state, state_path, headers):
+        captured.update(headers=headers, url=url)
+        part.write_bytes(b"x" * 10)
+        state["downloaded"] = 10
+
+    monkeypatch.setattr(downloader, "_segmented", unsupported)
+    monkeypatch.setattr(downloader, "_single", single)
+    result = downloader.download(
+        "https://origin.example.test/file.bin", tmp_path,
+        headers={"Authorization": "Bearer secret", "X-Trace-Id": "trace"},
+    )
+    assert result.read_bytes() == b"x" * 10
+    assert captured["url"] == final_url
+    assert "Authorization" not in captured["headers"]
+    assert captured["headers"]["X-Trace-Id"] == "trace"
