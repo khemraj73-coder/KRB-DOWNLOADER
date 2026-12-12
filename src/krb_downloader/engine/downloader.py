@@ -38,9 +38,13 @@ def safe_filename(name: str) -> str:
     return (name or "download")[:240]
 
 
-def _open(url: str, headers: dict[str, str] | None = None, timeout: float = 30):
+def _open(url: str, headers: dict[str, str] | None = None, timeout: float = 30,
+          opener=None):
     merged = {"User-Agent": f"KRB-DOWNLOADER/{__version__}", **(headers or {})}
-    return urllib.request.urlopen(urllib.request.Request(url, headers=merged), timeout=timeout)
+    request = urllib.request.Request(url, headers=merged)
+    return opener.open(request, timeout=timeout) if opener else urllib.request.urlopen(
+        request, timeout=timeout
+    )
 
 
 def _retry_delay(exc: Exception, attempt: int) -> float:
@@ -71,12 +75,12 @@ def _read_chunk(response, amount: int) -> tuple[bytes, bool]:
 
 
 def _probe(url: str, headers: dict[str, str] | None, timeout: float,
-           retries: int = 5) -> dict:
+           retries: int = 5, opener=None) -> dict:
     request_headers = dict(headers or {})
     request_headers["Range"] = "bytes=0-0"
     for attempt in range(retries + 1):
         try:
-            with _open(url, request_headers, timeout) as response:
+            with _open(url, request_headers, timeout, opener) as response:
                 content_range = response.headers.get("Content-Range", "")
                 match = re.fullmatch(r"bytes 0-0/(\d+)", content_range)
                 length = response.headers.get("Content-Length")
@@ -100,7 +104,7 @@ def _probe(url: str, headers: dict[str, str] | None, timeout: float,
             if attempt >= retries:
                 raise DownloadError(f"Metadata request failed: {exc}") from exc
             time.sleep(_retry_delay(exc, attempt))
-    with _open(url, headers, timeout) as response:
+    with _open(url, headers, timeout, opener) as response:
         length = response.headers.get("Content-Length")
         return {
             "url": response.geturl(), "size": int(length) if length else None,
@@ -116,12 +120,15 @@ class HttpDownloader:
     def __init__(self, segments: int = 8, retries: int = 5, timeout: float = 30,
                  chunk_size: int = 256 * 1024, event_queue: queue.Queue | None = None,
                  progress_callback: Callable[[dict], None] | None = None,
-                 rate_limiter: Callable[[int], float] | None = None) -> None:
+                 rate_limiter: Callable[[int], float] | None = None,
+                 proxies: dict[str, str] | None = None) -> None:
         if not 1 <= segments <= 32:
             raise ValueError("segments must be between 1 and 32")
         self.segments, self.retries, self.timeout = segments, retries, timeout
         self.chunk_size, self.events, self.callback = chunk_size, event_queue, progress_callback
         self.rate_limiter = rate_limiter
+        self.opener = (urllib.request.build_opener(urllib.request.ProxyHandler(proxies))
+                       if proxies is not None else None)
         self._cancel, self._pause = threading.Event(), threading.Event()
         self._pause.set()
         self._lock = threading.Lock()
@@ -177,7 +184,7 @@ class HttpDownloader:
             raise DownloadError("Use a credential-free direct HTTP/HTTPS URL.")
         directory = Path(directory).expanduser().resolve()
         directory.mkdir(parents=True, exist_ok=True)
-        info = _probe(url, headers, self.timeout, self.retries)
+        info = _probe(url, headers, self.timeout, self.retries, self.opener)
         target = directory / safe_filename(filename or self._remote_name(info))
         if target.exists():
             if conflict == "skip":
@@ -261,7 +268,7 @@ class HttpDownloader:
                     validator = state.get("etag") or state.get("last_modified")
                     if validator:
                         request_headers["If-Range"] = validator
-                with _open(url, request_headers, self.timeout) as response:
+                with _open(url, request_headers, self.timeout, self.opener) as response:
                     if offset and response.status != 206:
                         offset = 0
                         state["downloaded"] = 0
@@ -365,7 +372,7 @@ class HttpDownloader:
                     validator = state.get("etag") or state.get("last_modified")
                     if validator:
                         req_headers["If-Range"] = validator
-                    with _open(url, req_headers, self.timeout) as response:
+                    with _open(url, req_headers, self.timeout, self.opener) as response:
                         if response.status != 206:
                             raise _RangeUnsupported()
                         match = re.fullmatch(
