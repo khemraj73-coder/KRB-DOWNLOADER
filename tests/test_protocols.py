@@ -161,8 +161,6 @@ def test_hls_downloads_local_finite_media_playlist(server, tmp_path):
     assert result.read_bytes() == PAYLOAD
 
 def test_ftp_transfer_uses_local_fake_and_checks_size(monkeypatch, tmp_path):
-    import ftplib
-
     from conftest import PAYLOAD
     from krb_downloader.protocols import ftp as ftp_module
 
