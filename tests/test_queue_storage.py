@@ -119,3 +119,17 @@ def test_history_rejects_signed_urls(tmp_path):
             "filename": "file",
         })
     assert store.list() == []
+
+def test_history_list_purges_legacy_signed_urls(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "history.db"
+    store = HistoryStore(path)
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "INSERT INTO downloads (id,url,filename,state) VALUES (?,?,?,?)",
+            ("legacy", "https://example.test/file?token=old", "file", "queued"),
+        )
+    assert store.list() == []
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT COUNT(*) FROM downloads").fetchone()[0] == 0
