@@ -72,4 +72,4 @@ Contributor docs, issue templates, translations, release notes, screenshots from
 7. No critical open security, data-loss or correctness issue.
 
 ## Source of truth
-Read `CLAUDE.md`, `docs/PROGRESS.md`, `docs/DECISIONS.md` and the relevant `prompts/phase-N.md` before continuing. Update progress, changelog and decisions after substantive changes. The repository, not a chat transcript, is the durable project record.
+The maintainer release checklist is [docs/RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md). Read `CLAUDE.md`, `docs/PROGRESS.md`, `docs/DECISIONS.md` and the relevant `prompts/phase-N.md` before continuing. Update progress, changelog and decisions after substantive changes. The repository, not a chat transcript, is the durable project record.
