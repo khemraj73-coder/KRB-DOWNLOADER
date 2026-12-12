@@ -128,12 +128,13 @@ class TokenBucket:
                  clock: Callable[[], float] = time.monotonic) -> None:
         if rate < 0:
             raise ValueError("rate cannot be negative")
+        if capacity is not None and capacity < 0:
+            raise ValueError("capacity cannot be negative")
         self.rate = float(rate)
         self.capacity = float(capacity if capacity is not None else max(rate, 1))
         self.tokens = self.capacity
         self.clock = clock
-        self.updated = clock()
-        self._reserved_until = self.updated
+        self._reserved_until = clock()
         self._lock = threading.Lock()
 
     def consume(self, amount: int) -> float:
