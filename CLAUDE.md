@@ -22,7 +22,8 @@ No torrent/magnet, yt-dlp, site extractors/scrapers, website-specific code, DRM 
 - Never write raw URL query strings, URL credentials, cookies, Authorization headers or proxy credentials to history/state/logs. Reject proxy URLs containing embedded credentials.
 - Resume state stores URL/header fingerprints, validators and byte offsets; require ETag or Last-Modified before resuming across sessions.
 - Query/fragment/credential-bearing/malformed URLs are excluded from persistent history; purge legacy sensitive rows.
-- HTTPS-to-HTTP redirects are blocked; cross-origin redirects strip sensitive headers.
+- HTTPS-to-HTTP redirects are blocked; cross-origin redirects strip sensitive headers. HTTP/HLS requests require identity content encoding.
+- Refuse symlinked, directory and hard-linked partial output paths before writing.
 - Browser handoff is opt-in, binds only to 127.0.0.1, uses a fresh in-memory bearer token and exact extension-origin allowlist.
 - Clipboard monitoring is opt-in/off by default and requires confirmation before adding a link.
 - Explicit cancellation removes partial files after the worker stops; pause and graceful shutdown preserve resumable partial data.
