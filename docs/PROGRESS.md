@@ -37,7 +37,7 @@ The current GitHub Actions run is the authority for automated status. A previous
 - [x] Sliding-window/EMA/average speed, ETA only when size is known, per-segment speed and thread-safe events.
 - [x] Pause/resume/cancel, cancellation cleanup and cooperative global bandwidth limiting.
 - [x] Custom headers and HTTP/HTTPS proxy support; proxy credentials and malformed proxy URLs are rejected.
-- [x] Current-head Python 3.12–3.15 CI passed (pytest, Ruff and licence-notice check; run 527, commit `e9482ae9ca03f1691dcbf48e52572e4dc1d5f44e`).
+- [x] Phase 1 baseline Python 3.12–3.15 CI passed (pytest, Ruff and licence-notice check; run 527, commit `e9482ae9ca03f1691dcbf48e52572e4dc1d5f44e`).
 - [x] Existing local tests cover disk-space refusal, interrupted reads/retries, validator mutation, corrupted state, invalid ranges and fallback; add further long-duration/adversarial cases only when a concrete gap is identified in later security review.
 - [ ] Dynamic work stealing/segment reallocation is intentionally deferred; fixed range workers remain bounded.
 
@@ -92,6 +92,8 @@ The current GitHub Actions run is the authority for automated status. A previous
 
 - GitHub Actions run 533 passed on commit `2289b1ff089f9ea77d06f74e27f17146cd884fdc`: pytest, Ruff and dependency-notice checks passed on Python 3.12–3.15; the Windows executable and Inno Setup installer build also passed. [Run 533](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49022770756).
 - GitHub Actions run 534 passed on commit `7f150a4061241891ee6ca340b8fd7326c0e72e4e`: the full Python 3.12–3.15 test/lint/licence matrix and Windows build passed; the installer SHA-256 checksum was generated and included in the uploaded artifact. [Run 534](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49022975317).
+- GitHub Actions run 535 passed on commit `271fa49426bc948607e29ac69837fb7a183266bc`, validating the release workflow's checksum attachment changes. [Run 535](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49022978333).
+- GitHub Actions run 536 passed on commit `8a856abce090c283f4e128587425f664027ee9a9`: the Python 3.12–3.15 matrix, Windows tests, executable build, installer compilation, checksum generation and artifact upload all passed. [Run 536](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49023462036).
 - Tests use local generated HTTP fixtures and local protocol test doubles; no copyrighted third-party download sources are used.
 - CI evidence is automated build/test evidence only; it does not establish manual Windows GUI, clean-VM installer, independent protocol-server or real-browser validation.
 - No manual Windows desktop, clean-VM installer or real-browser test is claimed in this session.

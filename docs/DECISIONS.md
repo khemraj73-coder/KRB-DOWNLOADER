@@ -38,3 +38,6 @@ Keep built-in extension categories deterministic and safe for v1.0. A user-edita
 
 ## 2026-12-12 — installer integrity metadata
 Windows CI and release workflows generate a SHA-256 checksum file beside the Inno Setup installer and include it in uploaded/released artifacts. A successful checksum-generation step does not replace maintainer verification of the exact published file.
+
+## 2026-12-12 — Phase 2–8 engineering completion evidence
+The core implementation, automated local tests and Windows packaging workflow are recorded as complete. Manual Windows VM, real-browser, independent protocol-server, accessibility, security, licence and legal reviews remain explicit v1.0 release blockers. Community/release sign-off is not complete until those external checks and original tested-UI screenshots are supplied.
