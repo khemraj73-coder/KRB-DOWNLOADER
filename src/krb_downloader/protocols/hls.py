@@ -33,6 +33,8 @@ def parse_playlist(text: str, base_url: str) -> list[str]:
         raise DownloadError("Encrypted or DRM-protected HLS is not supported.")
     if any(line.startswith("#EXT-X-BYTERANGE") for line in lines):
         raise DownloadError("HLS byte-range playlists are not supported.")
+    if any(line.startswith("#EXT-X-MAP:") for line in lines):
+        raise DownloadError("HLS initialization maps are not supported by this transport.")
     if "#EXT-X-ENDLIST" not in lines:
         raise DownloadError("Live HLS playlists are not supported.")
     urls = []
