@@ -15,9 +15,11 @@ classifiers = ["Programming Language :: Python :: 3", "License :: OSI Approved :
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.8"]
+gui = ["customtkinter>=5.2"]
 
 [project.scripts]
 krb-downloader = "krb_downloader.cli:main"
+krb-downloader-gui = "krb_downloader.gui:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
