@@ -178,3 +178,24 @@ def test_active_paused_entry_can_be_cancelled():
     queue.cancel(entry.id)
     queue.finish(entry.id, error="cancelled")
     assert entry.state == "cancelled"
+
+def test_history_schema_migrates_older_database(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "legacy.db"
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "CREATE TABLE downloads (id TEXT PRIMARY KEY, url TEXT NOT NULL, "
+            "filename TEXT NOT NULL, state TEXT NOT NULL)"
+        )
+        db.execute(
+            "INSERT INTO downloads (id,url,filename,state) VALUES (?,?,?,?)",
+            ("old", "https://example.test/file.bin", "file.bin", "completed"),
+        )
+    store = HistoryStore(path)
+    rows = store.list()
+    assert rows[0]["id"] == "old"
+    assert rows[0]["category"] == "Other"
+    assert rows[0]["downloaded_bytes"] == 0
+    with sqlite3.connect(path) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 2
