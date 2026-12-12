@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import email.message
+import http.client
 import email.utils
 from datetime import UTC, datetime
 import math
@@ -58,6 +59,13 @@ def _retry_delay(exc: Exception, attempt: int) -> float:
         if exc.code not in (408, 425, 429, 500, 502, 503, 504):
             raise DownloadError(f"HTTP {exc.code}: {exc.reason}") from exc
     return min(30.0, 0.5 * (2 ** attempt))
+
+
+def _read_chunk(response, amount: int) -> tuple[bytes, bool]:
+    try:
+        return response.read(amount), False
+    except http.client.IncompleteRead as exc:
+        return exc.partial, True
 
 
 def _probe(url: str, headers: dict[str, str] | None, timeout: float,
@@ -260,8 +268,10 @@ class HttpDownloader:
                             output.seek(offset)
                         while True:
                             self._wait()
-                            data = response.read(self.chunk_size)
+                            data, dropped = _read_chunk(response, self.chunk_size)
                             if not data:
+                                if dropped:
+                                    raise ConnectionError("Connection dropped during download.")
                                 break
                             delay = self.rate_limiter(len(data)) if self.rate_limiter else 0
                             if delay:
@@ -274,6 +284,8 @@ class HttpDownloader:
                                 self._meter.add(len(data))
                             state["downloaded"] = offset
                             self._save(part, state_path, state)
+                            if dropped:
+                                raise ConnectionError("Connection dropped during download.")
                             metrics = self._meter.snapshot(
                                 None if state.get("size") is None else state["size"] - offset)
                             self._emit(status="downloading", downloaded=offset, total=state.get("size"),
@@ -358,7 +370,7 @@ class HttpDownloader:
                             output.seek(request_start)
                             while received < end - start + 1:
                                 self._wait()
-                                data = response.read(min(
+                                data, dropped = _read_chunk(response, min(
                                     self.chunk_size, end - start + 1 - received
                                 ))
                                 if not data:
@@ -381,6 +393,8 @@ class HttpDownloader:
                                     state["downloaded"] = self._downloaded
                                     downloaded = self._downloaded
                                     self._save(part, state_path, state)
+                                    if dropped:
+                                        raise ConnectionError("Connection dropped during segment.")
                                     metrics = self._meter.snapshot(size - downloaded)
                                 elapsed = max(time.monotonic() - segment_started, 1e-9)
                                 self._emit(
