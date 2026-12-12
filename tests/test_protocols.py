@@ -145,3 +145,10 @@ def test_hls_rejects_fragmented_segment_urls():
             "#EXTM3U\\n#EXTINF:4,\\nsegment.ts#fragment\\n#EXT-X-ENDLIST\\n",
             "https://media.example.test/list.m3u8",
         )
+
+def test_https_hls_playlist_rejects_http_segments():
+    with pytest.raises(DownloadError, match="insecure"):
+        parse_playlist(
+            "#EXTM3U\\n#EXTINF:4,\\nhttp://media.example.test/segment.ts\\n#EXT-X-ENDLIST\\n",
+            "https://media.example.test/list.m3u8",
+        )
