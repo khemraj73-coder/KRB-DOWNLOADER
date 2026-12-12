@@ -19,7 +19,9 @@ class DownloadManager:
                  event_callback: Callable[[dict[str, Any]], None] | None = None,
                  schedule: Schedule | None = None) -> None:
         self.queue = DownloadQueue(max_concurrent=max_concurrent)
-        self.limiter = TokenBucket(speed_limit_bps, capacity=max(speed_limit_bps, 256 * 1024))
+        self.chunk_size = (256 * 1024 if speed_limit_bps <= 0 else
+                           min(256 * 1024, max(1024, speed_limit_bps // 5)))
+        self.limiter = TokenBucket(speed_limit_bps, capacity=self.chunk_size)
         self.callback = event_callback
         self.schedule = schedule or Schedule()
         self._executor = ThreadPoolExecutor(max_workers=max_concurrent,
@@ -69,8 +71,10 @@ class DownloadManager:
                             self.queue.record_progress(item_id, event.get("downloaded", 0),
                                                        event.get("total"))
                             self._emit(id=item_id, **event)
-                    downloader = HttpDownloader(rate_limiter=self.limiter.consume,
-                                                 progress_callback=progress)
+                    downloader = HttpDownloader(
+                        chunk_size=self.chunk_size, rate_limiter=self.limiter.consume,
+                        progress_callback=progress,
+                    )
                     with self._lock:
                         self._active[entry.id] = downloader
                     future = self._executor.submit(self._run_one, entry, downloader)
