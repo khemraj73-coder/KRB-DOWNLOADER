@@ -2,13 +2,35 @@
 # Copyright (c) 2026 Khemraj Bhattarai
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
 import pytest
 
 PAYLOAD = bytes(index % 251 for index in range(512 * 1024))
 RANGE_REQUESTS = []
+COUNTER_LOCK = threading.Lock()
+
 
 class Handler(BaseHTTPRequestHandler):
+    retry_remaining = 0
+    drop_remaining = 0
+
     def do_GET(self):
+        if self.path == "/redirect":
+            self.send_response(302)
+            self.send_header("Location", "/file")
+            self.end_headers()
+            return
+        if self.path == "/retry-once":
+            with COUNTER_LOCK:
+                should_retry = Handler.retry_remaining > 0
+                if should_retry:
+                    Handler.retry_remaining -= 1
+            if should_retry:
+                self.send_response(429)
+                self.send_header("Retry-After", "0")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
         if self.path == "/no-range":
             body = PAYLOAD
             self.send_response(200)
@@ -18,24 +40,38 @@ class Handler(BaseHTTPRequestHandler):
             if value:
                 RANGE_REQUESTS.append(value)
                 start, end = map(int, value.removeprefix("bytes=").split("-"))
-                end = min(end, len(PAYLOAD)-1)
+                end = min(end, len(PAYLOAD) - 1)
                 self.send_response(206)
                 self.send_header("Content-Range", f"bytes {start}-{end}/{len(PAYLOAD)}")
             else:
                 self.send_response(200)
-            body = PAYLOAD[start:end+1]
+            body = PAYLOAD[start:end + 1]
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Accept-Ranges", "bytes")
         self.send_header("ETag", '"fixture-v1"')
         self.send_header("Content-Disposition", 'attachment; filename="fixture.bin"')
         self.end_headers()
+        if self.path == "/drop-once":
+            with COUNTER_LOCK:
+                should_drop = Handler.drop_remaining > 0
+                if should_drop:
+                    Handler.drop_remaining -= 1
+            if should_drop and len(body) > 1:
+                self.wfile.write(body[:len(body) // 2])
+                self.wfile.flush()
+                self.connection.shutdown(1)
+                return
         self.wfile.write(body)
+
     def log_message(self, *_):
         pass
+
 
 @pytest.fixture
 def server():
     RANGE_REQUESTS.clear()
+    Handler.retry_remaining = 0
+    Handler.drop_remaining = 0
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
