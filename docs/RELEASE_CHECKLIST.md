@@ -3,9 +3,10 @@
 Do not publish a v1.0 tag or announce Windows distribution until every required item is checked by a maintainer.
 
 ## Automated gates
-- [x] Current default-branch CI is green on Python 3.12, 3.13, 3.14 and 3.15 (run 548, commit `2ddb2f8`).
-- [x] `python scripts/check_docs.py` passes for local Markdown links and citation/application version parity (run 548).
-- [x] Pytest, Ruff and dependency-notice checks pass on documentation commit `2ddb2f8` (run 548).
+- [x] GitHub Actions Node.js 24-compatible action versions and Inno Setup x64-compatible architecture identifier are configured; validated by run 550.
+- [x] Current default-branch CI is green on Python 3.12, 3.13, 3.14 and 3.15 (run 549, commit `67474d7`).
+- [x] `python scripts/check_docs.py` passes for local Markdown links and citation/application version parity (run 549).
+- [x] Pytest, Ruff and dependency-notice checks pass on documentation commit `67474d7` (run 549).
 - [x] Windows executable and Inno Setup installer build from documentation commit `2ddb2f8` (run 548).
 - [ ] Verify the published installer SHA-256 against `SHA256SUMS.txt` and confirm accurate version metadata. CI/release workflows now generate this checksum file automatically.
 - [ ] Package inspection confirms required locales, themes, CustomTkinter resources and TLS certificates are bundled.
