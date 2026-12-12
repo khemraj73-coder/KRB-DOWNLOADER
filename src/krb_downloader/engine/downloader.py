@@ -282,9 +282,9 @@ class HttpDownloader:
                                     downloaded = self._downloaded
                                 state["downloaded"] = downloaded
                                 with self._lock:
-                                        speed = self._meter.snapshot(size-downloaded).current_bps
-                                    self._emit(status="downloading", segment=index, segment_bytes=received,
-                                               downloaded=downloaded, total=size, speed=speed)
+                                    speed = self._meter.snapshot(size-downloaded).current_bps
+                                self._emit(status="downloading", segment=index, segment_bytes=received,
+                                           downloaded=downloaded, total=size, speed=speed)
                     with self._lock:
                         completed.add(index)
                         state["completed"] = sorted(completed)
