@@ -40,6 +40,7 @@ def parse_playlist(text: str, base_url: str) -> list[str]:
     if any(line.startswith((
         "#EXT-X-BYTERANGE", "#EXT-X-PART", "#EXT-X-PRELOAD-HINT",
         "#EXT-X-SERVER-CONTROL", "#EXT-X-RENDITION-REPORT", "#EXT-X-MEDIA:",
+        "#EXT-X-PART-INF", "#EXT-X-SKIP", "#EXT-X-DEFINE",
     )) for line in lines):
         raise DownloadError("This HLS playlist uses an unsupported feature.")
     if any(line.startswith("#EXT-X-MAP:") for line in lines):
@@ -59,11 +60,14 @@ def parse_playlist(text: str, base_url: str) -> list[str]:
         except ValueError as exc:
             raise DownloadError("HLS segment URL is invalid.") from exc
         if (parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname
-                or parsed.username is not None or parsed.password is not None or port == 0):
+                or parsed.username is not None or parsed.password is not None
+                or parsed.fragment or port == 0):
             raise DownloadError("HLS segments must use credential-free HTTP or HTTPS URLs.")
         urls.append(url)
     if not urls:
         raise DownloadError("The HLS playlist contains no media segments.")
+    if len(urls) > 20000:
+        raise DownloadError("The HLS playlist contains too many media segments.")
     return urls
 
 
