@@ -71,8 +71,9 @@ def main() -> int:
             _proxy_port = proxy_url.port
         except ValueError:
             parser.error("Invalid proxy URL")
-        if proxy_url.scheme not in {"http", "https"} or not proxy_url.hostname:
-            parser.error("--proxy must be an HTTP or HTTPS proxy URL")
+        if (proxy_url.scheme not in {"http", "https"} or not proxy_url.hostname
+                or proxy_url.username is not None or proxy_url.password is not None):
+            parser.error("--proxy must be an HTTP/HTTPS URL without embedded credentials")
         proxies = {"http": args.proxy, "https": args.proxy}
 
     def show(event: dict) -> None:
