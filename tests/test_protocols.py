@@ -45,3 +45,11 @@ def test_plain_ftp_requires_explicit_opt_in(tmp_path):
 def test_ftp_rejects_invalid_scheme(tmp_path):
     with pytest.raises(DownloadError):
         FTPDownloader().download("magnet:?xt=abc", tmp_path)
+
+
+def test_hls_initialization_map_is_refused():
+    with pytest.raises(DownloadError, match="initialization maps"):
+        parse_playlist(
+            "#EXTM3U\\n#EXT-X-MAP:URI=\\"init.mp4\\"\\n#EXTINF:4,\\nseg.m4s\\n#EXT-X-ENDLIST\\n",
+            "https://media.example.test/list.m3u8",
+        )
