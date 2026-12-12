@@ -85,6 +85,17 @@ def safe_filename(name: str) -> str:
     return (name or "download")[:240]
 
 
+def ensure_safe_partial_paths(part_path: Path, state_path: Path | None = None) -> None:
+    """Refuse pre-planted symlinks, directories and hard-linked partial files."""
+    for path in (part_path, state_path):
+        if path is None:
+            continue
+        if path.is_symlink() or path.is_dir():
+            raise DownloadError(f"Unsafe partial download path: {path.name}")
+    if part_path.exists() and part_path.stat().st_nlink > 1:
+        raise DownloadError("Refusing to write through a hard-linked partial file.")
+
+
 def resolve_conflict(directory: Path, filename: str, conflict: str = "rename") -> Path:
     if conflict not in {"rename", "overwrite", "skip", "ask"}:
         raise ValueError("conflict must be ask, rename, overwrite, or skip")
@@ -367,6 +378,7 @@ class HttpDownloader:
         part = target.with_name(target.name + ".part")
         state_path = target.with_name(target.name + ".state.json")
         self._part_path, self._state_path = part, state_path
+        ensure_safe_partial_paths(part, state_path)
         effective_headers = dict(headers or {})
         if SafeRedirectHandler._origin(url) != SafeRedirectHandler._origin(info["url"]):
             effective_headers = {
