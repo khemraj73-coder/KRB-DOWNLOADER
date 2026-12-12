@@ -30,5 +30,11 @@
   "clipboard_monitor": "Monitor clipboard for links",
   "theme_dark": "Dark",
   "theme_light": "Light",
-  "clipboard_prompt": "A direct download link was copied. Add it to KRB DOWNLOADER?"
+  "clipboard_prompt": "A direct download link was copied. Add it to KRB DOWNLOADER?",
+  "browser_handoff": "Browser link handoff",
+  "extension_origin": "Browser extension origin",
+  "start_handoff": "Start pairing",
+  "stop_handoff": "Stop handoff",
+  "handoff_token": "Pairing token",
+  "handoff_ready": "Pairing token copied. Paste it into the extension Options page."
 }
