@@ -342,3 +342,91 @@ def test_shared_conflict_resolution_policies(tmp_path):
 def test_http_download_rejects_invalid_conflict_policy_when_target_is_absent(server, tmp_path):
     with pytest.raises(ValueError, match="conflict"):
         HttpDownloader().download(server + "/file", tmp_path, conflict="invalid")
+
+@pytest.mark.parametrize("endpoint", ["/ignore-after-probe", "/wrong-range"])
+def test_range_unsupported_after_probe_falls_back_to_single_stream(
+    server, tmp_path, endpoint
+):
+    result = HttpDownloader(segments=4).download(server + endpoint, tmp_path)
+    assert result.read_bytes() == PAYLOAD
+
+
+def test_unknown_length_download_completes_without_fake_total(server, tmp_path):
+    events = []
+    result = HttpDownloader(segments=4, progress_callback=events.append).download(
+        server + "/unknown-size", tmp_path
+    )
+    assert result.read_bytes() == PAYLOAD
+    assert any(event.get("total") is None for event in events if event.get("status") == "downloading")
+    assert all(event.get("eta_seconds") is None for event in events if event.get("status") == "downloading")
+
+
+@pytest.mark.parametrize("endpoint, expected", [("/empty", b""), ("/tiny", b"x")])
+def test_empty_and_single_byte_downloads(server, tmp_path, endpoint, expected):
+    result = HttpDownloader(segments=8).download(server + endpoint, tmp_path)
+    assert result.read_bytes() == expected
+
+
+def test_changed_etag_discards_old_partial_state(server, tmp_path):
+    from conftest import Handler, RANGE_REQUESTS
+    from krb_downloader.engine.state import save_state
+
+    size = len(PAYLOAD)
+    width = size // 4
+    target = tmp_path / "fixture.bin"
+    part = target.with_name(target.name + ".part")
+    state_path = target.with_name(target.name + ".state.json")
+    with part.open("wb") as stream:
+        stream.truncate(size)
+        stream.write(PAYLOAD[:width // 2])
+    save_state(state_path, {
+        "url_hash": hashlib.sha256((server + "/file").encode("utf-8")).hexdigest(),
+        "headers_hash": hashlib.sha256(b"").hexdigest(),
+        "size": size,
+        "etag": '"old-version"',
+        "last_modified": None,
+        "segments": 4,
+        "completed": [],
+        "segment_offsets": {"0": width // 2},
+        "downloaded": width // 2,
+    })
+    Handler.etag_value = '"fixture-v2"'
+    result = HttpDownloader(segments=4).download(server + "/file", tmp_path)
+    assert result.read_bytes() == PAYLOAD
+    assert f"bytes=0-{width - 1}" in RANGE_REQUESTS
+
+
+def test_corrupted_resume_state_is_discarded(server, tmp_path):
+    target = tmp_path / "fixture.bin"
+    target.with_name(target.name + ".part").write_bytes(b"corrupt partial")
+    target.with_name(target.name + ".state.json").write_text("{not json", encoding="utf-8")
+    result = HttpDownloader(segments=4).download(server + "/file", tmp_path)
+    assert result.read_bytes() == PAYLOAD
+
+
+def test_insufficient_disk_space_fails_before_creating_partial(server, tmp_path, monkeypatch):
+    import krb_downloader.engine.downloader as module
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(module.shutil, "disk_usage", lambda _path: SimpleNamespace(free=1))
+    with pytest.raises(DownloadError, match="disk space"):
+        HttpDownloader().download(server + "/file", tmp_path)
+    assert not (tmp_path / "fixture.bin.part").exists()
+
+
+def test_cancelled_download_keeps_validator_backed_resume_state(server, tmp_path):
+    downloader = HttpDownloader(segments=1, chunk_size=16 * 1024, retries=0)
+
+    def cancel_after_first_chunk(event):
+        if event.get("status") == "downloading":
+            downloader.cancel()
+
+    downloader.callback = cancel_after_first_chunk
+    with pytest.raises(DownloadError, match="cancelled"):
+        downloader.download(server + "/file", tmp_path)
+    state_path = tmp_path / "fixture.bin.state.json"
+    assert state_path.exists()
+    state = __import__("json").loads(state_path.read_text(encoding="utf-8"))
+    assert 0 < state["downloaded"] < len(PAYLOAD)
+    result = HttpDownloader(segments=1).download(server + "/file", tmp_path)
+    assert result.read_bytes() == PAYLOAD
