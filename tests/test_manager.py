@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Khemraj Bhattarai
+import threading
+
+from conftest import PAYLOAD
+from krb_downloader.engine.manager import DownloadManager
+
+
+def test_manager_runs_and_records_completion(server, tmp_path):
+    done = threading.Event()
+    events = []
+
+    def on_event(event):
+        events.append(event)
+        if event.get("status") in {"completed", "failed"}:
+            done.set()
+
+    manager = DownloadManager(max_concurrent=2, event_callback=on_event)
+    try:
+        item_id = manager.add(server + "/file", tmp_path)
+        manager.start()
+        assert done.wait(10)
+        item = next(item for item in manager.snapshot() if item.id == item_id)
+        assert item.state == "completed"
+        assert (tmp_path / "fixture.bin").read_bytes() == PAYLOAD
+        assert any(event.get("status") == "completed" for event in events)
+    finally:
+        manager.close()
