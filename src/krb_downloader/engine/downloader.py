@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import concurrent.futures
 import email.message
+import email.utils
+from datetime import datetime, timezone
 import math
 import os
 import queue
@@ -45,16 +47,25 @@ def _retry_delay(exc: Exception, attempt: int) -> float:
             try:
                 return min(300.0, max(0.0, float(value)))
             except ValueError:
-                pass
+                try:
+                    retry_at = email.utils.parsedate_to_datetime(value)
+                    if retry_at.tzinfo is None:
+                        retry_at = retry_at.replace(tzinfo=timezone.utc)
+                    delay = (retry_at - datetime.now(timezone.utc)).total_seconds()
+                    return min(300.0, max(0.0, delay))
+                except (TypeError, ValueError, OverflowError):
+                    pass
         if exc.code not in (408, 425, 429, 500, 502, 503, 504):
             raise DownloadError(f"HTTP {exc.code}: {exc.reason}") from exc
     return min(30.0, 0.5 * (2 ** attempt))
 
 
-def _probe(url: str, headers: dict[str, str] | None, timeout: float) -> dict:
+def _probe(url: str, headers: dict[str, str] | None, timeout: float,
+           retries: int = 5) -> dict:
     request_headers = dict(headers or {})
     request_headers["Range"] = "bytes=0-0"
-    try:
+    for attempt in range(retries + 1):
+      try:
         with _open(url, request_headers, timeout) as response:
             content_range = response.headers.get("Content-Range", "")
             match = re.fullmatch(r"bytes 0-0/(\d+)", content_range)
@@ -68,9 +79,16 @@ def _probe(url: str, headers: dict[str, str] | None, timeout: float) -> dict:
                 "content_disposition": response.headers.get("Content-Disposition"),
                 "content_type": response.headers.get("Content-Type"),
             }
-    except urllib.error.HTTPError as exc:
-        if exc.code not in (405, 416):
-            raise
+      except urllib.error.HTTPError as exc:
+        if exc.code in (405, 416):
+            break
+        if attempt >= retries:
+            raise DownloadError(f"Metadata request failed: HTTP {exc.code}") from exc
+        time.sleep(_retry_delay(exc, attempt))
+      except (OSError, TimeoutError) as exc:
+        if attempt >= retries:
+            raise DownloadError(f"Metadata request failed: {exc}") from exc
+        time.sleep(_retry_delay(exc, attempt))
     with _open(url, headers, timeout) as response:
         length = response.headers.get("Content-Length")
         return {
@@ -141,7 +159,7 @@ class HttpDownloader:
             raise DownloadError("Only direct HTTP/HTTPS URLs are supported in this phase.")
         directory = Path(directory).expanduser().resolve()
         directory.mkdir(parents=True, exist_ok=True)
-        info = _probe(url, headers, self.timeout)
+        info = _probe(url, headers, self.timeout, self.retries)
         target = directory / safe_filename(filename or self._remote_name(info))
         if target.exists():
             if conflict == "skip":
@@ -216,8 +234,16 @@ class HttpDownloader:
                     if offset and response.status != 206:
                         offset = 0
                         state["downloaded"] = 0
+                    if offset and response.status == 206:
+                        content_range = response.headers.get("Content-Range", "")
+                        if not content_range.startswith(f"bytes {offset}-"):
+                            raise DownloadError("Server returned an invalid resume range.")
                     with part.open("r+b" if part.exists() else "wb") as output:
-                        output.seek(offset)
+                        if offset == 0:
+                            output.seek(0)
+                            output.truncate(0)
+                        else:
+                            output.seek(offset)
                         while True:
                             self._wait()
                             data = response.read(self.chunk_size)
