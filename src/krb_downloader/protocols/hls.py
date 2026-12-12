@@ -37,10 +37,10 @@ def parse_playlist(text: str, base_url: str) -> list[str]:
     if any(line.startswith("#EXT-X-SESSION-KEY") for line in lines):
         raise DownloadError("Encrypted or DRM-protected HLS is not supported.")
     if any(line.startswith((
-        "#EXT-X-BYTERANGE", "#EXT-X-MAP", "#EXT-X-PART", "#EXT-X-PRELOAD-HINT",
+        "#EXT-X-BYTERANGE", "#EXT-X-PART", "#EXT-X-PRELOAD-HINT",
         "#EXT-X-SERVER-CONTROL", "#EXT-X-RENDITION-REPORT", "#EXT-X-MEDIA:",
     )) for line in lines):
-        raise DownloadError("This HLS playlist uses an unsupported feature.");
+        raise DownloadError("This HLS playlist uses an unsupported feature.")
     if any(line.startswith("#EXT-X-MAP:") for line in lines):
         raise DownloadError("HLS initialization maps are not supported by this transport.")
     if "#EXT-X-ENDLIST" not in lines:
