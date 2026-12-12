@@ -25,8 +25,8 @@ setup(
             "build_exe": "build/KRB-DOWNLOADER",
             "packages": ["krb_downloader", "customtkinter", "darkdetect"],
             "include_files": [
-                ("src/krb_downloader/locales", "locales"),
-                ("src/krb_downloader/themes", "themes"),
+                ("src/krb_downloader/locales", "lib/krb_downloader/locales"),
+                ("src/krb_downloader/themes", "lib/krb_downloader/themes"),
             ],
             "include_msvcr": True,
         }
