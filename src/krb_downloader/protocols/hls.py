@@ -16,10 +16,16 @@ MAX_SEGMENTS = 10_000
 
 def _request(url: str, timeout: float):
     request = urllib.request.Request(url, headers={
+        "Accept-Encoding": "identity",
         "User-Agent": f"KRB-DOWNLOADER/{__version__}",
     })
     opener = urllib.request.build_opener(SafeRedirectHandler())
-    return opener.open(request, timeout=timeout)
+    response = opener.open(request, timeout=timeout)
+    encoding = response.headers.get("Content-Encoding", "identity").lower()
+    if encoding not in {"", "identity"}:
+        response.close()
+        raise DownloadError("Encoded HLS responses are not supported.")
+    return response
 
 
 def parse_playlist(text: str, base_url: str) -> list[str]:
