@@ -28,3 +28,34 @@ def test_skip_existing_file(server, tmp_path):
 def test_server_ignoring_ranges_falls_back(server, tmp_path):
     result = HttpDownloader(segments=4).download(server + "/no-range", tmp_path)
     assert result.read_bytes() == PAYLOAD
+
+def test_partial_segment_state_resumes_from_saved_offset(server, tmp_path):
+    from conftest import RANGE_REQUESTS
+    from krb_downloader.engine.state import save_state
+
+    size = len(PAYLOAD)
+    width = size // 4
+    partial = 32 * 1024
+    target = tmp_path / "fixture.bin"
+    part = target.with_name(target.name + ".part")
+    state_path = target.with_name(target.name + ".state.json")
+    with part.open("wb") as stream:
+        stream.truncate(size)
+        stream.seek(0)
+        stream.write(PAYLOAD[:width])
+        stream.seek(width)
+        stream.write(PAYLOAD[width:width + partial])
+    save_state(state_path, {
+        "url": server + "/file",
+        "size": size,
+        "etag": '"fixture-v1"',
+        "last_modified": None,
+        "segments": 4,
+        "completed": [0],
+        "segment_offsets": {"0": width, "1": partial},
+        "downloaded": width + partial,
+    })
+
+    result = HttpDownloader(segments=4).download(server + "/file", tmp_path)
+    assert result.read_bytes() == PAYLOAD
+    assert f"bytes={width + partial}-{2 * width - 1}" in RANGE_REQUESTS
