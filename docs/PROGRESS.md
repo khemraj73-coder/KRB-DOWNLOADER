@@ -104,7 +104,8 @@ The current GitHub Actions run is the authority for automated status. A previous
 - GitHub Actions run 536 passed on commit `8a856abce090c283f4e128587425f664027ee9a9`: the Python 3.12–3.15 matrix, Windows tests, executable build, installer compilation, checksum generation and artifact upload all passed. [Run 536](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49023462036).
 - Tests use local generated HTTP fixtures and local protocol test doubles; no copyrighted third-party download sources are used.
 - CI evidence is automated build/test evidence only; it does not establish manual Windows GUI, clean-VM installer, independent protocol-server or real-browser validation.
-- Current main commit `afe71b9fc6e86ae27bc221f30969e9d30532c73d` passed run 538: Python 3.12–3.15 tests, Ruff, dependency-notice checks, documentation link/version checks, Windows tests, executable build, Inno Setup installer compilation, checksum generation and artifact upload all succeeded. [Run 538](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49024200559).
+- Source commit `afe71b9fc6e86ae27bc221f30969e9d30532c73d` passed run 538: Python 3.12–3.15 tests, Ruff, dependency-notice checks, documentation link/version checks, Windows tests, executable build, Inno Setup installer compilation, checksum generation and artifact upload all succeeded. [Run 538](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49024200559).
+- Documentation follow-up commit `e22f0e552e67eaaa9f1d3a10274c3643d5724a80` passed run 541: all four Python matrix jobs and the Windows build job succeeded. [Run 541](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49024627071).
 - The Windows CI artifact `KRB-DOWNLOADER-Windows-CI` (26,655,789 bytes) was uploaded successfully; it expires on 2027-03-12. Its artifact SHA-256 digest is recorded by GitHub.
 - No manual Windows desktop, clean-VM installer or real-browser test is claimed in this session.
 
