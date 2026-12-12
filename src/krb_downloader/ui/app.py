@@ -53,7 +53,6 @@ class DownloaderApp(ctk.CTk):
             speed_limit_bps=int(self.settings.get("speed_limit_bps", 0)),
             event_callback=self.events.put,
         )
-        self.manager.start()
         self._last_clipboard = ""
         self.handoff_server = None
         self.handoff_thread = None
@@ -62,6 +61,8 @@ class DownloaderApp(ctk.CTk):
         self.minsize(740, 560)
         self._build()
         self._apply_theme()
+        self._restore_history()
+        self.manager.start()
         self.bind("<Control-n>", lambda _event: self._add_url())
         self.bind("<Control-q>", lambda _event: self._on_close())
         self.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -294,6 +295,51 @@ class DownloaderApp(ctk.CTk):
             "category": "Other",
             "state": "queued",
         })
+
+    def _restore_history(self) -> None:
+        records = self.history.list(200)
+        colors = self.theme["colors"]
+        for record in reversed(records):
+            item_id = record["id"]
+            card = ctk.CTkFrame(self.rows, corner_radius=10, fg_color=colors["surface"])
+            card.pack(fill="x", padx=8, pady=6)
+            self.cards.append(card)
+            ctk.CTkLabel(card, text=record["url"], anchor="w").pack(
+                fill="x", padx=12, pady=(10, 2))
+            action_row = ctk.CTkFrame(card, fg_color="transparent")
+            action_row.pack(fill="x", padx=12, pady=(0, 10))
+            state = record["state"]
+            labels = {
+                "queued": self.tr("status_queued"),
+                "downloading": self.tr("status_queued"),
+                "paused": self.tr("pause"),
+                "completed": self.tr("status_completed"),
+                "failed": self.tr("status_failed"),
+                "cancelled": self.tr("cancelled"),
+            }
+            status = ctk.CTkLabel(action_row, text=labels.get(state, state), anchor="w")
+            status.pack(side="left", fill="x", expand=True)
+            pause_button = ctk.CTkButton(
+                action_row, text=self.tr("resume") if state == "paused" else self.tr("pause"),
+                width=82, command=lambda key=item_id: self._pause_download(key))
+            pause_button.pack(side="right", padx=(6, 0))
+            cancel_button = ctk.CTkButton(
+                action_row, text=self.tr("cancel"), width=82,
+                fg_color="#8B3030", hover_color="#6F2424",
+                command=lambda key=item_id: self._cancel_download(key))
+            cancel_button.pack(side="right")
+            self.row_by_id[item_id] = status
+            self.action_buttons[item_id] = (pause_button, cancel_button)
+            if state in {"queued", "downloading", "paused"}:
+                self.manager.add(
+                    record["url"], self.download_dir, filename=record["filename"],
+                    category=record["category"], item_id=item_id,
+                )
+                if state == "paused":
+                    self.manager.pause(item_id)
+            else:
+                pause_button.configure(state="disabled")
+                cancel_button.configure(state="disabled")
 
     def _pause_download(self, item_id: str) -> None:
         self.manager.pause(item_id)
