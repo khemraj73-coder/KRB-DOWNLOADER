@@ -264,3 +264,13 @@ def test_cross_origin_redirect_strips_auth_like_custom_headers():
     assert "X-api-key" not in redirected.headers
     assert "X-session-id" not in redirected.headers
     assert redirected.headers["X-trace-id"] == "public"
+
+@pytest.mark.parametrize("headers", [
+    {"Range": "bytes=0-1"},
+    {"Host": "attacker.example"},
+    {"X-Test": "value\\r\\nInjected: yes"},
+    {"Bad Header": "value"},
+])
+def test_invalid_or_transport_control_headers_are_rejected(server, tmp_path, headers):
+    with pytest.raises(DownloadError):
+        HttpDownloader(segments=4).download(server + "/file", tmp_path, headers=headers)
