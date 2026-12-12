@@ -1,3 +1,5 @@
 # Themes
 
-Theme support is planned for Phase 3/4. Each theme will be a standalone JSON file in themes/. Adding a theme must not require Python changes. Schema validation, live switching and follow-system behaviour will be specified with the loader. Original design only.
+Themes are standalone JSON files in `src/krb_downloader/themes/`. The schema contains `name`, `appearance` (dark/light/system) and a `colors` object with background, surface, text, muted, accent, accent_hover and border values in #RRGGBB format.
+
+The loader validates the schema and rejects path traversal. Dark and Light themes are included. Theme switching is available from the desktop toolbar without restarting.
