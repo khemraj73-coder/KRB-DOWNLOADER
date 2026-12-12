@@ -76,6 +76,12 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
 def safe_filename(name: str) -> str:
     name = name.replace("\\", "/").split("/")[-1]
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .")
+    stem = name.split(".", 1)[0].rstrip(" .").upper()
+    reserved = {"CON", "PRN", "AUX", "NUL"} | {
+        f"{prefix}{number}" for prefix in ("COM", "LPT") for number in range(1, 10)
+    }
+    if stem in reserved:
+        name = f"_{name}"
     return (name or "download")[:240]
 
 
