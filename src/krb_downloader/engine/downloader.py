@@ -317,7 +317,7 @@ class HttpDownloader:
                                        ema_speed=metrics.ema_bps, eta_seconds=metrics.eta_seconds)
                 return
             except Exception as exc:
-                if attempt == self.retries:
+                if self._cancel.is_set() or attempt == self.retries:
                     raise DownloadError(str(exc)) from exc
                 time.sleep(_retry_delay(exc, attempt))
 
