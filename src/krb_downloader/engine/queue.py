@@ -99,6 +99,11 @@ class DownloadQueue:
     def requeue(self, entry_id: str) -> None:
         with self._lock:
             entry = self._entries[entry_id]
+            if entry.state in {"queued", "downloading"}:
+                return
+            if entry.state == "pausing":
+                entry.state = "downloading"
+                return
             if entry.state not in {"paused", "failed"}:
                 raise ValueError("Only paused or failed downloads can be requeued")
             self._sequence += 1
