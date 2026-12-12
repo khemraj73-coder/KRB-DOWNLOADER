@@ -9,7 +9,7 @@ import urllib.parse
 from pathlib import Path
 from collections.abc import Callable
 
-from krb_downloader.engine.downloader import DownloadError, safe_filename
+from krb_downloader.engine.downloader import DownloadError, resolve_conflict
 
 
 class FTPDownloader:
@@ -19,19 +19,31 @@ class FTPDownloader:
         self.progress = progress
 
     def download(self, url: str, directory: Path | str,
-                 filename: str | None = None, allow_plaintext: bool = False) -> Path:
-        parsed = urllib.parse.urlsplit(url)
+                 filename: str | None = None, allow_plaintext: bool = False,
+                 conflict: str = "rename") -> Path:
+        if (len(url) > 8192 or any(ord(char) < 32 or ord(char) == 127 for char in url)):
+            raise DownloadError("Invalid FTP URL.")
+        try:
+            parsed = urllib.parse.urlsplit(url)
+            port = parsed.port
+        except ValueError as exc:
+            raise DownloadError("FTP URL is invalid.") from exc
         scheme = parsed.scheme.lower()
-        if scheme not in {"ftp", "ftps"} or not parsed.hostname:
-            raise DownloadError("FTP URL must use ftp:// or ftps:// and include a host.")
+        if (scheme not in {"ftp", "ftps"} or not parsed.hostname
+                or parsed.query or parsed.fragment):
+            raise DownloadError("FTP URL must use ftp:// or ftps:// and identify a file.")
         if scheme == "ftp" and not allow_plaintext:
             raise DownloadError("Plain FTP is unencrypted. Explicitly enable it to continue.")
         remote_path = urllib.parse.unquote(parsed.path)
-        if not remote_path or remote_path.endswith("/"):
+        if (not remote_path or remote_path.endswith("/")
+                or any(ord(char) < 32 or ord(char) == 127 for char in remote_path)):
+
             raise DownloadError("FTP URL must identify a file.")
         directory = Path(directory).expanduser().resolve()
         directory.mkdir(parents=True, exist_ok=True)
-        target = directory / safe_filename(filename or Path(remote_path).name)
+        target = resolve_conflict(directory, filename or Path(remote_path).name, conflict)
+        if conflict == "skip" and target.exists():
+            return target
         part = target.with_name(target.name + ".part")
         user = urllib.parse.unquote(parsed.username or "anonymous")
         password = urllib.parse.unquote(parsed.password or "anonymous@")
@@ -39,7 +51,7 @@ class FTPDownloader:
                   if scheme == "ftps" else ftplib.FTP())
         transferred = 0
         try:
-            client.connect(parsed.hostname, parsed.port or 21, timeout=self.timeout)
+            client.connect(parsed.hostname, port or 21, timeout=self.timeout)
             client.login(user, password)
             if scheme == "ftps":
                 client.prot_p()
@@ -64,6 +76,7 @@ class FTPDownloader:
                 raise DownloadError("FTP transfer size does not match the server.")
             part.replace(target)
         except BaseException:
+            part.unlink(missing_ok=True)
             raise
         finally:
             try:
