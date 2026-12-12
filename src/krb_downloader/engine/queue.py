@@ -18,6 +18,7 @@ class QueueEntry:
     url: str = field(compare=False)
     destination: str = field(compare=False)
     category: str = field(default="Other", compare=False)
+    filename: str | None = field(default=None, compare=False)
     state: str = field(default="queued", compare=False)
     downloaded: int = field(default=0, compare=False)
     total: int | None = field(default=None, compare=False)
@@ -38,13 +39,14 @@ class DownloadQueue:
         self._lock = threading.RLock()
 
     def add(self, entry_id: str, url: str, destination: str,
-            priority: int = 0, category: str = "Other") -> QueueEntry:
+            priority: int = 0, category: str = "Other",
+            filename: str | None = None) -> QueueEntry:
         with self._lock:
             if entry_id in self._entries:
                 raise ValueError(f"Duplicate queue id: {entry_id}")
             self._sequence += 1
             entry = QueueEntry((-priority, self._sequence), entry_id, url,
-                               destination, category)
+                               destination, category, filename)
             self._entries[entry_id] = entry
             heapq.heappush(self._heap, entry)
             return entry
