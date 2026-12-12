@@ -40,7 +40,8 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     def _origin(url: str) -> tuple[str, str, int | None]:
         parsed = urllib.parse.urlsplit(url)
         default_port = 443 if parsed.scheme.lower() == "https" else 80
-        return parsed.scheme.lower(), (parsed.hostname or "").lower(), parsed.port or default_port
+        port = parsed.port
+        return parsed.scheme.lower(), (parsed.hostname or "").lower(), default_port if port is None else port
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
@@ -48,7 +49,7 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
             return redirected
         for collection in (redirected.headers, redirected.unredirected_hdrs):
             for name in list(collection):
-                if name.lower() in self._SENSITIVE:
+                if name.lower() != "user-agent":
                     del collection[name]
         return redirected
 
@@ -229,10 +230,13 @@ class HttpDownloader:
                 raise ValueError("conflict must be ask, rename, overwrite, or skip")
         part = target.with_name(target.name + ".part")
         state_path = target.with_name(target.name + ".state.json")
+        effective_headers = dict(headers or {})
+        if SafeRedirectHandler._origin(url) != SafeRedirectHandler._origin(info["url"]):
+            effective_headers.clear()
         identity = {
             "url_hash": hashlib.sha256(info["url"].encode("utf-8")).hexdigest(),
             "headers_hash": hashlib.sha256("\n".join(
-                f"{key.lower()}:{value}" for key, value in sorted((headers or {}).items())
+                f"{key.lower()}:{value}" for key, value in sorted(effective_headers.items())
             ).encode("utf-8")).hexdigest(),
             "size": info.get("size"),
             "etag": info.get("etag"),
@@ -265,10 +269,10 @@ class HttpDownloader:
         self._meter = SpeedMeter()
         self._downloaded = int(state.get("downloaded", 0))
         if info["size"] is None or not info["ranges"] or self.segments == 1:
-            self._single(info["url"], part, state, state_path, headers)
+            self._single(info["url"], part, state, state_path, effective_headers)
         else:
             try:
-                self._segmented(info["url"], part, state, state_path, headers)
+                self._segmented(info["url"], part, state, state_path, effective_headers)
             except _RangeUnsupported:
                 part.unlink(missing_ok=True)
                 with part.open("wb") as stream:
