@@ -98,7 +98,8 @@ def create_handler(token: str, extension_origins: set[str],
                 parsed = urlsplit(url) if isinstance(url, str) else None
             except ValueError:
                 parsed = None
-            if (parsed is None or parsed.scheme.lower() not in {"http", "https"}
+            if (parsed is None or len(url) > 8192
+                    or parsed.scheme.lower() not in {"http", "https"}
                     or not parsed.hostname or parsed.username or parsed.password):
                 self._reply(400, {"error": "only credential-free HTTP/HTTPS URLs are accepted"})
                 return
