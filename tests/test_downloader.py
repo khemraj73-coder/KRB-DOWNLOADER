@@ -462,7 +462,8 @@ def test_conflict_policy_does_not_treat_existing_directory_as_a_file(tmp_path):
         resolve_conflict(tmp_path, "folder.bin", "overwrite")
     assert resolve_conflict(tmp_path, "folder.bin", "rename").name == "folder (1).bin"
 
-def test_progress_callbacks_are_coalesced_without_dropping_completion():
+def test_progress_callbacks_are_coalesced_without_dropping_completion(monkeypatch):
+    monkeypatch.setattr("krb_downloader.engine.downloader.time.monotonic", lambda: 10.0)
     events = []
     downloader = HttpDownloader(progress_callback=events.append)
     downloader._emit(status="downloading", downloaded=1, total=100)
