@@ -68,3 +68,29 @@ def test_settings_atomic_roundtrip(tmp_path):
     assert load_settings(path)["language"] == "ne"
     save_settings(path, {"language": "en", "segments": 4})
     assert load_settings(path)["segments"] == 4
+
+
+def test_paused_queue_entry_is_not_duplicated_on_resume():
+    queue = DownloadQueue()
+    queue.add("one", "https://example.test/a", ".")
+    queue.pause("one")
+    assert queue.claim() is None
+    queue.requeue("one")
+    assert queue.claim().id == "one"
+    assert queue.claim() is None
+
+
+def test_cancelled_queue_entry_is_not_claimed():
+    queue = DownloadQueue()
+    queue.add("one", "https://example.test/a", ".")
+    queue.cancel("one")
+    assert queue.claim() is None
+
+
+def test_active_cancel_finishes_as_cancelled():
+    queue = DownloadQueue()
+    queue.add("one", "https://example.test/a", ".")
+    item = queue.claim()
+    queue.cancel(item.id)
+    queue.finish(item.id, error="Download cancelled.")
+    assert queue.snapshot()[0].state == "cancelled"
