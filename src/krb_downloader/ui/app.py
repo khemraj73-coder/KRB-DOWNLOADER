@@ -69,6 +69,8 @@ class DownloaderApp(ctk.CTk):
         self.after(120, self._poll_events)
         if self.settings.get("clipboard_monitor", False):
             self.after(1000, self._poll_clipboard)
+        if self.settings.get("first_run", True):
+            self.after(500, self._first_run_wizard)
 
     def tr(self, key: str) -> str:
         return self.translator.gettext(key)
@@ -169,6 +171,41 @@ class DownloaderApp(ctk.CTk):
                 if messagebox.askyesno(__app_name__, self.tr("clipboard_prompt"), parent=self):
                     self._start_download(value)
         self.after(1000, self._poll_clipboard)
+
+    def _first_run_wizard(self) -> None:
+        if not self.winfo_exists():
+            return
+        dialog = ctk.CTkToplevel(self)
+        dialog.title(self.tr("welcome_title"))
+        dialog.geometry("560x260")
+        dialog.transient(self)
+        dialog.grab_set()
+        ctk.CTkLabel(dialog, text=self.tr("welcome_title"),
+                     font=ctk.CTkFont(size=20, weight="bold")).pack(
+            anchor="w", padx=20, pady=(20, 8))
+        ctk.CTkLabel(dialog, text=self.tr("welcome_text"),
+                     wraplength=510, justify="left").pack(
+            anchor="w", padx=20, pady=8)
+        folder_label = ctk.CTkLabel(dialog, text=str(self.download_dir), wraplength=500)
+        folder_label.pack(anchor="w", padx=20, pady=8)
+
+        def choose_folder() -> None:
+            selected = filedialog.askdirectory(
+                title=self.tr("select_folder"), initialdir=str(self.download_dir))
+            if selected:
+                self.download_dir = Path(selected)
+                folder_label.configure(text=selected)
+
+        def finish() -> None:
+            self.settings["first_run"] = False
+            self.settings["download_directory"] = str(self.download_dir)
+            save_settings(self.settings_path, self.settings)
+            dialog.destroy()
+
+        controls = ctk.CTkFrame(dialog, fg_color="transparent")
+        controls.pack(fill="x", padx=20, pady=16)
+        ctk.CTkButton(controls, text=self.tr("browse"), command=choose_folder).pack(side="left")
+        ctk.CTkButton(controls, text=self.tr("continue_setup"), command=finish).pack(side="right")
 
     def _configure_handoff(self) -> None:
         dialog = ctk.CTkToplevel(self)
