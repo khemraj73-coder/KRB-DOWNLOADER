@@ -33,7 +33,16 @@ class DownloadError(Exception):
 
 
 class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Drop caller-supplied headers when a redirect crosses origins."""
+    """Drop credential-bearing headers when a redirect crosses origins."""
+
+    _SENSITIVE = {"authorization", "cookie", "cookie2", "proxy-authorization"}
+    _SENSITIVE_MARKERS = ("auth", "token", "secret", "key", "password", "credential", "session")
+
+    @classmethod
+    def _is_sensitive(cls, name: str) -> bool:
+        normalized = name.lower().replace("_", "-")
+        return (normalized in cls._SENSITIVE
+                or any(marker in normalized for marker in cls._SENSITIVE_MARKERS))
 
     @staticmethod
     def _origin(url: str) -> tuple[str, str, int | None]:
@@ -48,7 +57,7 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
             return redirected
         for collection in (redirected.headers, redirected.unredirected_hdrs):
             for name in list(collection):
-                if name.lower() != "user-agent":
+                if self._is_sensitive(name):
                     del collection[name]
         return redirected
 
@@ -231,7 +240,10 @@ class HttpDownloader:
         state_path = target.with_name(target.name + ".state.json")
         effective_headers = dict(headers or {})
         if SafeRedirectHandler._origin(url) != SafeRedirectHandler._origin(info["url"]):
-            effective_headers.clear()
+            effective_headers = {
+                key: value for key, value in effective_headers.items()
+                if not SafeRedirectHandler._is_sensitive(key)
+            }
         identity = {
             "url_hash": hashlib.sha256(info["url"].encode("utf-8")).hexdigest(),
             "headers_hash": hashlib.sha256("\n".join(
