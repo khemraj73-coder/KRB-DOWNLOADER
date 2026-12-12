@@ -96,6 +96,9 @@ class DownloaderApp(ctk.CTk):
         self.handoff_button = ctk.CTkButton(
             toolbar, text=self.tr("browser_handoff"), command=self._configure_handoff)
         self.handoff_button.pack(side="left", padx=10)
+        self.settings_button = ctk.CTkButton(
+            toolbar, text=self.tr("settings"), command=self._settings_dialog, width=90)
+        self.settings_button.pack(side="left", padx=4)
         self.clipboard_checkbox = ctk.CTkCheckBox(
             toolbar, text=self.tr("clipboard_monitor"), command=self._toggle_clipboard)
         self.clipboard_checkbox.pack(side="left", padx=12)
@@ -148,6 +151,7 @@ class DownloaderApp(ctk.CTk):
         self.footer.configure(text=self.tr("disclaimer"))
         self.add_button.configure(text=self.tr("add_url"))
         self.handoff_button.configure(text=self.tr("browser_handoff"))
+        self.settings_button.configure(text=self.tr("settings"))
         self.clipboard_checkbox.configure(text=self.tr("clipboard_monitor"))
         self.theme_menu.configure(values=[self.tr("theme_dark"), self.tr("theme_light")])
         self.theme_menu.set(self.tr("theme_dark") if self.theme_name == "dark"
@@ -173,6 +177,57 @@ class DownloaderApp(ctk.CTk):
                 if messagebox.askyesno(__app_name__, self.tr("clipboard_prompt"), parent=self):
                     self._start_download(value)
         self.after(1000, self._poll_clipboard)
+
+    def _settings_dialog(self) -> None:
+        dialog = ctk.CTkToplevel(self)
+        dialog.title(self.tr("settings"))
+        dialog.geometry("560x300")
+        dialog.transient(self)
+        dialog.grab_set()
+        dialog.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(dialog, text=self.tr("settings_max_concurrent")).grid(
+            row=0, column=0, sticky="w", padx=18, pady=(18, 8))
+        concurrent_entry = ctk.CTkEntry(dialog)
+        concurrent_entry.insert(0, str(self.settings.get("max_concurrent", 3)))
+        concurrent_entry.grid(row=0, column=1, sticky="ew", padx=18, pady=(18, 8))
+        ctk.CTkLabel(dialog, text=self.tr("settings_speed_limit")).grid(
+            row=1, column=0, sticky="w", padx=18, pady=8)
+        speed_entry = ctk.CTkEntry(dialog)
+        speed_entry.insert(0, str(self.settings.get("speed_limit_bps", 0)))
+        speed_entry.grid(row=1, column=1, sticky="ew", padx=18, pady=8)
+        folder_label = ctk.CTkLabel(dialog, text=str(self.download_dir), wraplength=420)
+        folder_label.grid(row=2, column=1, sticky="w", padx=18, pady=8)
+
+        def browse() -> None:
+            selected = filedialog.askdirectory(
+                title=self.tr("select_folder"), initialdir=str(self.download_dir))
+            if selected:
+                self.download_dir = Path(selected)
+                folder_label.configure(text=selected)
+
+        def save() -> None:
+            try:
+                concurrent = int(concurrent_entry.get())
+                speed = int(speed_entry.get())
+                if not 1 <= concurrent <= 16 or not 0 <= speed <= 1_000_000_000:
+                    raise ValueError
+            except ValueError:
+                messagebox.showerror(self.tr("settings"), self.tr("invalid_url"), parent=dialog)
+                return
+            self.settings.update({
+                "max_concurrent": concurrent,
+                "speed_limit_bps": speed,
+                "download_directory": str(self.download_dir),
+            })
+            save_settings(self.settings_path, self.settings)
+            dialog.destroy()
+            messagebox.showinfo(
+                self.tr("settings_saved"), self.tr("settings_restart_note"), parent=self)
+
+        ctk.CTkButton(dialog, text=self.tr("browse"), command=browse).grid(
+            row=2, column=0, padx=18, pady=8)
+        ctk.CTkButton(dialog, text=self.tr("save_settings"), command=save).grid(
+            row=3, column=1, sticky="e", padx=18, pady=18)
 
     def _first_run_wizard(self) -> None:
         if not self.winfo_exists():
