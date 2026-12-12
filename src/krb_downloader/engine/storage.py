@@ -8,6 +8,7 @@ import os
 import sqlite3
 import tempfile
 from pathlib import Path
+from urllib.parse import urlsplit
 from typing import Any
 
 
@@ -60,6 +61,9 @@ class HistoryStore:
         forbidden = {"password", "token", "authorization", "cookie", "secret"}
         if forbidden.intersection(key.lower() for key in item):
             raise ValueError("Credentials must never be stored in download history")
+        parsed = urlsplit(item["url"])
+        if parsed.username or parsed.password or parsed.query or parsed.fragment:
+            raise ValueError("Credential-bearing or query-signed URLs are not stored in history")
         with self._connect() as db:
             db.execute("""
                 INSERT INTO downloads
