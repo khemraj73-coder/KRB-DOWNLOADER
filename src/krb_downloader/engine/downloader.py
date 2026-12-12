@@ -40,7 +40,7 @@ def safe_filename(name: str) -> str:
 
 def _open(url: str, headers: dict[str, str] | None = None, timeout: float = 30,
           opener=None):
-    merged = {"User-Agent": f"KRB-DOWNLOADER/{__version__}", **(headers or {})}
+    merged = {**(headers or {}), "User-Agent": f"KRB-DOWNLOADER/{__version__}"}
     request = urllib.request.Request(url, headers=merged)
     return opener.open(request, timeout=timeout) if opener else urllib.request.urlopen(
         request, timeout=timeout
