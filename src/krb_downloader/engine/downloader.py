@@ -6,7 +6,7 @@ from __future__ import annotations
 import concurrent.futures
 import email.message
 import email.utils
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 import math
 import os
 import queue
@@ -50,7 +50,7 @@ def _retry_delay(exc: Exception, attempt: int) -> float:
                 try:
                     retry_at = email.utils.parsedate_to_datetime(value)
                     if retry_at.tzinfo is None:
-                        retry_at = retry_at.replace(tzinfo=timezone.utc)
+                        retry_at = retry_at.replace(tzinfo=UTC)
                     delay = (retry_at - datetime.now(timezone.utc)).total_seconds()
                     return min(300.0, max(0.0, delay))
                 except (TypeError, ValueError, OverflowError):
