@@ -1,7 +1,19 @@
 # Phase 3 — GUI foundation
-Objective: Nepali-first CustomTkinter shell, Add URL and live list.
-Read CLAUDE.md, PROGRESS, UX_GUIDELINES, ARCHITECTURE, engine APIs and locale/theme docs.
-Tasks: main window/sidebar/download rows/Add dialog/clipboard prefill; thread-safe event queue polled at 5–10 Hz; JSON theme loader; ne/en i18n with English fallback. Every UI string via i18n.
-Tests: locale parity/fallback, theme schema, event controller and UI smoke tests.
-Done: responsive UI, no network on UI thread, tests green.
-Stop after Phase 3 and report.
+
+## Objective
+Build the Nepali-first CustomTkinter desktop shell and connect it to the engine without blocking the UI.
+
+## Files to read
+Read CLAUDE.md, docs/PROGRESS.md, docs/UX_GUIDELINES.md, docs/ARCHITECTURE.md, engine APIs, docs/THEMES.md and docs/TRANSLATING.md.
+
+## Tasks
+Implement main window, sidebar, download rows, Add URL dialog, clipboard prefill, thread-safe event queue polled at 5–10 Hz, JSON theme loader, and ne/en locale loader with English fallback. Every user-facing string must use i18n.
+
+## Required tests
+Locale completeness/fallback, theme schema, event controller/polling tests and UI smoke test where a display is available.
+
+## Definition of done
+Nepali default, English switch, live theme switching without restart, no network work on UI thread, tests/lint pass and docs updated.
+
+## Stop and report
+Complete Phase 3 only, update docs, stop and report. Do not begin Phase 4.
