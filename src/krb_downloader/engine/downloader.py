@@ -229,9 +229,11 @@ class HttpDownloader:
                                 self._meter.add(len(data))
                             state["downloaded"] = offset
                             self._save(part, state_path, state)
+                            metrics = self._meter.snapshot(
+                                None if state.get("size") is None else state["size"] - offset)
                             self._emit(status="downloading", downloaded=offset, total=state.get("size"),
-                                       speed=self._meter.snapshot(
-                                           None if state.get("size") is None else state["size"]-offset).current_bps)
+                                       speed=metrics.current_bps, average_speed=metrics.average_bps,
+                                       ema_speed=metrics.ema_bps, eta_seconds=metrics.eta_seconds)
                 return
             except Exception as exc:
                 if attempt == self.retries:
@@ -272,6 +274,7 @@ class HttpDownloader:
                         if not match or tuple(map(int, match.groups())) != (start, end, size):
                             raise _RangeUnsupported()
                         received = 0
+                        segment_started = time.monotonic()
                         with part.open("r+b") as output:
                             output.seek(start)
                             while received < end - start + 1:
@@ -288,9 +291,13 @@ class HttpDownloader:
                                     downloaded = self._downloaded
                                 state["downloaded"] = downloaded
                                 with self._lock:
-                                    speed = self._meter.snapshot(size-downloaded).current_bps
+                                    metrics = self._meter.snapshot(size - downloaded)
+                                elapsed = max(time.monotonic() - segment_started, 1e-9)
                                 self._emit(status="downloading", segment=index, segment_bytes=received,
-                                           downloaded=downloaded, total=size, speed=speed)
+                                           downloaded=downloaded, total=size, speed=metrics.current_bps,
+                                           average_speed=metrics.average_bps, ema_speed=metrics.ema_bps,
+                                           eta_seconds=metrics.eta_seconds,
+                                           segment_speed=received / elapsed)
                     with self._lock:
                         completed.add(index)
                         state["completed"] = sorted(completed)
