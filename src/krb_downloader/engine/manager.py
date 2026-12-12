@@ -7,7 +7,8 @@ import threading
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from .downloader import HttpDownloader
 from .queue import DownloadQueue, Schedule, TokenBucket
@@ -38,9 +39,7 @@ class DownloadManager:
     def add(self, url: str, destination: Path | str, filename: str | None = None,
             priority: int = 0, category: str = "Other") -> str:
         item_id = uuid.uuid4().hex
-        entry = self.queue.add(item_id, url, str(destination), priority, category)
-        if filename:
-            setattr(entry, "filename", filename)
+        entry = self.queue.add(item_id, url, str(destination), priority, category, filename)
         self._emit(status="queued", id=item_id, url=url, category=category)
         self._wake.set()
         return item_id
