@@ -105,26 +105,24 @@ class HistoryStore:
         if not 1 <= limit <= 10000:
             raise ValueError("limit must be between 1 and 10000")
         with self._connect() as db:
-            rows = [dict(row) for row in db.execute(
-                "SELECT * FROM downloads ORDER BY created_at DESC LIMIT ?", (limit,)
-            )]
-            safe_rows = []
             purged = False
-            for row in rows:
+            for row in db.execute("SELECT id,url FROM downloads"):
                 try:
                     parsed = urlsplit(row["url"])
-                    sensitive = bool(parsed.username or parsed.password or parsed.query or parsed.fragment)
+                    sensitive = bool(
+                        parsed.username or parsed.password or parsed.query or parsed.fragment
+                    )
                 except ValueError:
                     sensitive = True
                 if sensitive:
                     db.execute("DELETE FROM downloads WHERE id=?", (row["id"],))
                     purged = True
-                else:
-                    safe_rows.append(row)
             if purged:
                 db.commit()
                 db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            return safe_rows
+            return [dict(row) for row in db.execute(
+                "SELECT * FROM downloads ORDER BY created_at DESC LIMIT ?", (limit,)
+            )]
 
 
 def load_settings(path: Path | str) -> dict[str, Any]:
