@@ -64,7 +64,7 @@ class DownloadManager:
             if self.schedule.may_start():
                 entry = self.queue.claim()
                 if entry is not None:
-                    downloader = HttpDownloader(rate_limiter=self.limiter.consume)
+                    downloader = HttpDownloader(rate_limiter=self.limiter.consume, progress_callback=progress)
                     with self._lock:
                         self._active[entry.id] = downloader
                     future = self._executor.submit(self._run_one, entry, downloader)
@@ -79,8 +79,7 @@ class DownloadManager:
             self._emit(id=entry.id, **event)
         try:
             filename = getattr(entry, "filename", None)
-            path = downloader.download(entry.url, entry.destination, filename=filename,
-                                       progress_callback=progress)
+            path = downloader.download(entry.url, entry.destination, filename=filename)
             self.queue.finish(entry.id)
             self._emit(status="completed", id=entry.id, path=str(path))
         except Exception as exc:
