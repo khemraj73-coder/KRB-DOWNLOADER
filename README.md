@@ -10,18 +10,25 @@ A privacy-first, general-purpose download manager for direct HTTP/HTTPS files. T
 
 ## Status
 
-Project bootstrap is complete. Phase 1 (core HTTP/HTTPS engine) is in progress; tests have not yet been executed in this editing environment. See [docs/PROGRESS.md](docs/PROGRESS.md). See [docs/PROGRESS.md](docs/PROGRESS.md) and [docs/MASTER_PLAN.md](docs/MASTER_PLAN.md).
+Project bootstrap is complete. Phase 1 (core HTTP/HTTPS engine) is in progress. Tests have not yet been executed in this editing environment. See [docs/PROGRESS.md](docs/PROGRESS.md) and [docs/MASTER_PLAN.md](docs/MASTER_PLAN.md).
 
 ## Quick start
 
-Python 3.12+ is required. Python 3.15 compatibility is being verified; see the progress log for the tested environment.
+Python 3.12+ is required. Python 3.15 compatibility is not yet verified; see the progress log.
 
-```bash
+\`\`\`bat
+install.bat
+run.bat --help
+\`\`\`
+
+For manual setup:
+
+\`\`\`bat
 python -m venv .venv
 .venv\\Scripts\\activate
 python -m pip install -e ".[dev]"
 python -m krb_downloader --help
-```
+\`\`\`
 
 ## Contact
 
