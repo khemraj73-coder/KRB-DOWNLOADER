@@ -18,7 +18,7 @@ try:
 except ImportError as exc:  # pragma: no cover
     raise SystemExit("Install the GUI with: python -m pip install -e '.[gui]'") from exc
 
-from krb_downloader._meta import __app_name__, __author__, __email__, __version__
+from krb_downloader._meta import __app_name__, __author__, __email__, __version__, __author__, __email__, __version__
 from krb_downloader.engine.downloader import DownloadError
 from krb_downloader.engine.manager import DownloadManager
 from krb_downloader.engine.queue import Schedule
