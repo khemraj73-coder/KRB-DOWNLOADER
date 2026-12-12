@@ -19,7 +19,7 @@ Branding is defined in `src/krb_downloader/_meta.py`. Never change it without be
 No torrent/magnet, yt-dlp, site extractors/scrapers, website-specific code, DRM circumvention, paywall/login/captcha/rate-limit bypass. Refuse encrypted/DRM HLS. HLS support is finite unencrypted media playlists only. Plain FTP requires explicit opt-in; FTPS verifies certificates. Honour Retry-After/429; default 8 segments; honest `KRB-DOWNLOADER/<version>` User-Agent. No GPL/LGPL bundles. No telemetry. Update checks opt-in/off. Disclaimers in README, first-run and About. Users are responsible for copyright/licences/site terms. Never execute downloaded files.
 
 ## Privacy and security
-- Never write raw URL query strings, URL credentials, cookies, Authorization headers or proxy credentials to history/state/logs.
+- Never write raw URL query strings, URL credentials, cookies, Authorization headers or proxy credentials to history/state/logs. Reject proxy URLs containing embedded credentials.
 - Resume state stores URL/header fingerprints, validators and byte offsets; require ETag or Last-Modified before resuming across sessions.
 - Query/fragment/credential-bearing URLs are excluded from persistent history.
 - Browser handoff is opt-in, binds only to 127.0.0.1, uses a fresh in-memory bearer token and exact extension-origin allowlist.
