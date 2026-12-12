@@ -1,2 +1,11 @@
 @echo off
-.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean --onefile --name "KRB DOWNLOADER" src\krb_downloader\__main__.py
+setlocal
+if not exist .venv\Scripts\python.exe (
+  echo Run install.bat first.
+  exit /b 1
+)
+.venv\Scripts\python.exe -m pip install -e ".[gui,build]"
+if errorlevel 1 exit /b 1
+.venv\Scripts\python.exe setup.py build_exe
+if errorlevel 1 exit /b 1
+echo Build output: build\KRB-DOWNLOADER
