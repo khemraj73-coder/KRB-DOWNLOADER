@@ -36,5 +36,6 @@
   "start_handoff": "जोड्ने प्रक्रिया सुरु गर्नुहोस्",
   "stop_handoff": "जडान बन्द गर्नुहोस्",
   "handoff_token": "जोड्ने Token",
-  "handoff_ready": "जोड्ने Token प्रतिलिपि भयो। यसलाई एक्सटेन्सनको Options मा राख्नुहोस्।"
+  "handoff_ready": "जोड्ने Token प्रतिलिपि भयो। यसलाई एक्सटेन्सनको Options मा राख्नुहोस्।",
+  "invalid_origin": "Chrome वा Firefox एक्सटेन्सनको ठ्याक्कै Origin राख्नुहोस्।"
 }
