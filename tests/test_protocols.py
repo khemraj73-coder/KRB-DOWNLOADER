@@ -127,3 +127,21 @@ def test_hls_rejects_credential_bearing_playlist_base_url():
             "#EXTM3U\\n#EXTINF:4,\\nsegment.ts\\n#EXT-X-ENDLIST\\n",
             "https://user:secret@media.example.test/list.m3u8",
         )
+
+def test_ftp_conflict_skip_does_not_connect(tmp_path):
+    existing = tmp_path / "file.bin"
+    existing.write_bytes(b"keep")
+    result = FTPDownloader().download(
+        "ftp://example.test/file.bin", tmp_path,
+        allow_plaintext=True, conflict="skip",
+    )
+    assert result == existing
+    assert result.read_bytes() == b"keep"
+
+
+def test_hls_rejects_fragmented_segment_urls():
+    with pytest.raises(DownloadError, match="credential-free"):
+        parse_playlist(
+            "#EXTM3U\\n#EXTINF:4,\\nsegment.ts#fragment\\n#EXT-X-ENDLIST\\n",
+            "https://media.example.test/list.m3u8",
+        )
