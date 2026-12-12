@@ -456,8 +456,7 @@ class DownloaderApp(ctk.CTk):
         progress_bar = ctk.CTkProgressBar(card, progress_color=colors["accent"])
         progress_bar.set(0)
         progress_bar.pack(fill="x", padx=12, pady=(4, 8))
-        item_id = self.manager.add(
-            url, self.download_dir, filename=filename_hint, category=category)
+        item_id = self.manager.add(url, self.download_dir, category=category)
         self.progress_bars[item_id] = progress_bar
         pause_button = ctk.CTkButton(
             action_row, text=self.tr("pause"), width=82,
