@@ -10,13 +10,13 @@ This optional extension adds one context-menu action for a link the user explici
 
 ## Pairing and use
 
-1. Open KRB DOWNLOADER and choose **Browser link handoff**.
-2. Enter the extension's exact origin (for Chromium, copy its ID from the extension details page) and choose **Start pairing**.
+1. Open the extension's Options page and copy the exact **Extension origin** shown there.
+2. In KRB DOWNLOADER, choose **Browser link handoff**, paste that origin and choose **Start pairing**.
 3. The desktop app starts its authenticated loopback service and copies a fresh pairing token to the clipboard.
-4. Open the extension's Options page, paste the token and save.
+4. Return to the extension's Options page, paste the token and save.
 5. Right-click an ordinary direct file link and choose **Download link with KRB DOWNLOADER**.
 
-The desktop app allowlists only the exact extension origin entered during pairing. A fresh token is generated whenever the desktop handoff is started; pair again after restarting the app or stopping and starting the listener.
+The desktop app allowlists only the exact extension origin copied from the extension's own Options page. A fresh token is generated whenever the desktop handoff is started; pair again after restarting the app or stopping and starting the listener.
 
 The extension has host permission only for `http://127.0.0.1:8765/*`. The desktop listener must bind only to 127.0.0.1, require the bearer token and exact extension-origin allowlist, and reject non-HTTP(S) URLs. The extension does not send data to any remote service.
 
