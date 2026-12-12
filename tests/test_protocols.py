@@ -50,7 +50,7 @@ def test_ftp_rejects_invalid_scheme(tmp_path):
 def test_hls_initialization_map_is_refused():
     with pytest.raises(DownloadError, match="initialization maps"):
         parse_playlist(
-            "#EXTM3U\\n#EXT-X-MAP:URI=\\"init.mp4\\"\\n#EXTINF:4,\\nseg.m4s\\n#EXT-X-ENDLIST\\n",
+            '#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:4,\nseg.m4s\n#EXT-X-ENDLIST\n',
             "https://media.example.test/list.m3u8",
         )
 
@@ -61,10 +61,3 @@ def test_hls_does_not_confuse_uri_text_with_unencrypted_method():
             "https://media.example.test/list.m3u8",
         )
 
-
-def test_hls_rejects_unimplemented_init_maps():
-    with pytest.raises(DownloadError, match="unsupported"):
-        parse_playlist(
-            '#EXTM3U\\n#EXT-X-MAP:URI="init.mp4"\\nseg.m4s\\n#EXT-X-ENDLIST\\n',
-            "https://media.example.test/list.m3u8",
-        )
