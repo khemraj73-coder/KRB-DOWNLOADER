@@ -38,6 +38,7 @@ class DownloaderApp(ctk.CTk):
         self.download_dir = Path(self.settings.get("download_directory") or Path.home() / "Downloads")
         self.events: queue.Queue = queue.Queue()
         self.row_by_id: dict[str, ctk.CTkLabel] = {}
+        self.action_buttons: dict[str, tuple[ctk.CTkButton, ctk.CTkButton]] = {}
         self.cards: list[ctk.CTkFrame] = []
         self.speed_history = SpeedHistory(60)
         self.theme_name = self.settings.get("theme", "dark")
@@ -270,9 +271,21 @@ class DownloaderApp(ctk.CTk):
         card.pack(fill="x", padx=8, pady=6)
         self.cards.append(card)
         ctk.CTkLabel(card, text=url, anchor="w").pack(fill="x", padx=12, pady=(10, 2))
-        status = ctk.CTkLabel(card, text=self.tr("status_queued"), anchor="w")
-        status.pack(fill="x", padx=12, pady=(0, 10))
+        action_row = ctk.CTkFrame(card, fg_color="transparent")
+        action_row.pack(fill="x", padx=12, pady=(0, 10))
+        status = ctk.CTkLabel(action_row, text=self.tr("status_queued"), anchor="w")
+        status.pack(side="left", fill="x", expand=True)
         item_id = self.manager.add(url, self.download_dir)
+        pause_button = ctk.CTkButton(
+            action_row, text=self.tr("pause"), width=82,
+            command=lambda key=item_id: self._pause_download(key))
+        pause_button.pack(side="right", padx=(6, 0))
+        cancel_button = ctk.CTkButton(
+            action_row, text=self.tr("cancel"), width=82,
+            fg_color="#8B3030", hover_color="#6F2424",
+            command=lambda key=item_id: self._cancel_download(key))
+        cancel_button.pack(side="right")
+        self.action_buttons[item_id] = (pause_button, cancel_button)
         self.row_by_id[item_id] = status
         self.history.add({
             "id": item_id,
@@ -281,6 +294,15 @@ class DownloaderApp(ctk.CTk):
             "category": "Other",
             "state": "queued",
         })
+
+    def _pause_download(self, item_id: str) -> None:
+        self.manager.pause(item_id)
+
+    def _resume_download(self, item_id: str) -> None:
+        self.manager.resume(item_id)
+
+    def _cancel_download(self, item_id: str) -> None:
+        self.manager.cancel(item_id)
 
     def _draw_graph(self) -> None:
         if not hasattr(self, "graph"):
@@ -324,11 +346,42 @@ class DownloaderApp(ctk.CTk):
                                         event.get("total"))
                 elif state == "completed":
                     widget.configure(text=f'{self.tr("status_completed")}: {event.get("path", "")}')
+                    buttons = self.action_buttons.get(item_id)
+                    if buttons:
+                        buttons[0].configure(state="disabled")
+                        buttons[1].configure(state="disabled")
                     self.history.update(item_id, "completed", event.get("downloaded", 0),
+                                        event.get("total"))
+                elif state == "paused":
+                    widget.configure(text=self.tr("pause"))
+                    buttons = self.action_buttons.get(item_id)
+                    if buttons:
+                        buttons[0].configure(text=self.tr("resume"),
+                                             command=lambda key=item_id: self._resume_download(key))
+                    self.history.update(item_id, "paused", event.get("downloaded", 0),
+                                        event.get("total"))
+                elif state == "resumed":
+                    widget.configure(text=self.tr("status_downloading"))
+                    buttons = self.action_buttons.get(item_id)
+                    if buttons:
+                        buttons[0].configure(text=self.tr("pause"),
+                                             command=lambda key=item_id: self._pause_download(key))
+                elif state == "cancelled":
+                    widget.configure(text=self.tr("cancelled"))
+                    buttons = self.action_buttons.get(item_id)
+                    if buttons:
+                        buttons[0].configure(state="disabled")
+                        buttons[1].configure(state="disabled")
+                    self.history.update(item_id, "cancelled", event.get("downloaded", 0),
                                         event.get("total"))
                 elif state == "failed":
                     widget.configure(text=f'{self.tr("status_failed")}: {event.get("error", "")}')
-                    self.history.update(item_id, "failed", 0, error=event.get("error"))
+                    buttons = self.action_buttons.get(item_id)
+                    if buttons:
+                        buttons[0].configure(state="disabled")
+                        buttons[1].configure(state="disabled")
+                    self.history.update(item_id, "failed", event.get("downloaded", 0),
+                                        event.get("total"), error=event.get("error"))
         except queue.Empty:
             pass
         self.after(120, self._poll_events)
