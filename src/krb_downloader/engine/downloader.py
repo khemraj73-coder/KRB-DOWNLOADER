@@ -31,6 +31,27 @@ from .state import load_state, save_state
 class DownloadError(Exception):
     """A download could not be completed safely."""
 
+class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Do not forward credentials or cookies to a different origin."""
+
+    _SENSITIVE = {"authorization", "cookie", "proxy-authorization"}
+
+    @staticmethod
+    def _origin(url: str) -> tuple[str, str, int | None]:
+        parsed = urllib.parse.urlsplit(url)
+        default_port = 443 if parsed.scheme.lower() == "https" else 80
+        return parsed.scheme.lower(), (parsed.hostname or "").lower(), parsed.port or default_port
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if redirected is None or self._origin(req.full_url) == self._origin(newurl):
+            return redirected
+        for collection in (redirected.headers, redirected.unredirected_hdrs):
+            for name in list(collection):
+                if name.lower() in self._SENSITIVE:
+                    del collection[name]
+        return redirected
+
 
 def safe_filename(name: str) -> str:
     name = name.replace("\\", "/").split("/")[-1]
@@ -132,8 +153,10 @@ class HttpDownloader:
                 parsed_proxy = urllib.parse.urlsplit(proxy)
                 if parsed_proxy.username is not None or parsed_proxy.password is not None:
                     raise ValueError("Proxy credentials must not be embedded in proxy URLs.")
-        self.opener = (urllib.request.build_opener(urllib.request.ProxyHandler(proxies))
-                       if proxies is not None else None)
+        handlers = [SafeRedirectHandler()]
+        if proxies is not None:
+            handlers.insert(0, urllib.request.ProxyHandler(proxies))
+        self.opener = urllib.request.build_opener(*handlers)
         self._cancel, self._pause = threading.Event(), threading.Event()
         self._pause.set()
         self._lock = threading.Lock()
