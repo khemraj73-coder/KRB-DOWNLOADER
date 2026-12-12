@@ -30,5 +30,11 @@
   "clipboard_monitor": "क्लिपबोर्ड में लिंक देखें",
   "theme_dark": "डार्क",
   "theme_light": "लाइट",
-  "clipboard_prompt": "डाउनलोड लिंक कॉपी किया गया है। KRB DOWNLOADER में जोड़ें?"
+  "clipboard_prompt": "डाउनलोड लिंक कॉपी किया गया है। KRB DOWNLOADER में जोड़ें?",
+  "browser_handoff": "ब्राउज़र लिंक कनेक्शन",
+  "extension_origin": "ब्राउज़र एक्सटेंशन Origin",
+  "start_handoff": "कनेक्शन शुरू करें",
+  "stop_handoff": "कनेक्शन बंद करें",
+  "handoff_token": "कनेक्शन Token",
+  "handoff_ready": "कनेक्शन Token कॉपी हो गया। इसे एक्सटेंशन के Options में डालें।"
 }
