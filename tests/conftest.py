@@ -21,7 +21,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         USER_AGENTS.append(self.headers.get("User-Agent", ""))
         if self.path == "/playlist.m3u8":
-            body = b"#EXTM3U\\n#EXTINF:4,\\nsegment.ts\\n#EXT-X-ENDLIST\\n"
+            body = b"#EXTM3U\n#EXTINF:4,\nsegment.ts\n#EXT-X-ENDLIST\n"
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Content-Type", "application/vnd.apple.mpegurl")
