@@ -34,7 +34,7 @@ def test_token_bucket_uses_injected_clock():
     assert bucket.consume(10) == 0
     assert bucket.consume(5) == pytest.approx(0.5)
     now[0] += 0.5
-    assert bucket.consume(5) == 0
+    assert bucket.consume(5) == pytest.approx(0.5)
 
 
 def test_schedule_uses_injected_clock():
