@@ -40,5 +40,6 @@
   "invalid_origin": "Enter an exact Chrome or Firefox extension origin.",
   "pause": "Pause",
   "resume": "Resume",
-  "cancelled": "Cancelled"
+  "cancelled": "Cancelled",
+  "history_not_saved": "This link contains a query or credentials, so it is not saved in history."
 }
