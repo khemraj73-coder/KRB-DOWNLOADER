@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+
 def save_state(path: Path, state: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, temp = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
@@ -31,6 +32,7 @@ def save_state(path: Path, state: dict[str, Any]) -> None:
         except FileNotFoundError:
             pass
         raise
+
 
 def load_state(path: Path) -> dict[str, Any]:
     with path.open(encoding="utf-8") as stream:
