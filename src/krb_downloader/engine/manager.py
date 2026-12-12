@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import threading
-import time
 import uuid
 from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
@@ -65,7 +64,7 @@ class DownloadManager:
             if self.schedule.may_start():
                 entry = self.queue.claim()
                 if entry is not None:
-                    downloader = HttpDownloader()
+                    downloader = HttpDownloader(rate_limiter=self.limiter.consume)
                     with self._lock:
                         self._active[entry.id] = downloader
                     future = self._executor.submit(self._run_one, entry, downloader)
@@ -77,11 +76,6 @@ class DownloadManager:
 
     def _run_one(self, entry: Any, downloader: HttpDownloader) -> None:
         def progress(event: dict[str, Any]) -> None:
-            size = event.get("total")
-            count = event.get("downloaded", 0)
-            delay = self.limiter.consume(max(0, int(event.get("chunk_bytes", 0))))
-            if delay:
-                time.sleep(delay)
             self._emit(id=entry.id, **event)
         try:
             filename = getattr(entry, "filename", None)
