@@ -30,7 +30,7 @@ python -m krb_downloader https://example.org/file.zip --header "Authorization: B
 python -m krb_downloader https://example.org/file.zip --proxy http://127.0.0.1:8080
 ```
 
-Custom headers and proxy credentials are used only in memory for the request and are not written to resume state or history. Use care when passing secrets on command lines because the operating system may expose process arguments.
+Custom headers are used only in memory and are not written to resume state or history. Proxy URLs containing embedded credentials are rejected. Use care when passing header secrets on command lines because the operating system may expose process arguments.
 
 Optional desktop UI:
 
