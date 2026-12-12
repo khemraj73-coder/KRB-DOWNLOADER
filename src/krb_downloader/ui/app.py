@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import queue
 import re
+import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
@@ -16,8 +17,10 @@ except ImportError as exc:  # pragma: no cover
 
 from krb_downloader._meta import __app_name__
 from krb_downloader.engine.manager import DownloadManager
+from krb_downloader.engine.metrics import SpeedHistory
 from krb_downloader.engine.storage import HistoryStore, load_settings, save_settings
 from krb_downloader.i18n import Translator
+from krb_downloader.themes import load_theme
 
 
 class DownloaderApp(ctk.CTk):
@@ -32,47 +35,129 @@ class DownloaderApp(ctk.CTk):
         self.download_dir = Path(self.settings.get("download_directory") or Path.home() / "Downloads")
         self.events: queue.Queue = queue.Queue()
         self.row_by_id: dict[str, ctk.CTkLabel] = {}
+        self.cards: list[ctk.CTkFrame] = []
+        self.speed_history = SpeedHistory(60)
+        self.theme_name = self.settings.get("theme", "dark")
+        try:
+            self.theme = load_theme(self.theme_name)
+        except (OSError, ValueError):
+            self.theme_name = "dark"
+            self.theme = load_theme("dark")
+        ctk.set_appearance_mode(self.theme["appearance"])
         self.manager = DownloadManager(
             max_concurrent=int(self.settings.get("max_concurrent", 3)),
             speed_limit_bps=int(self.settings.get("speed_limit_bps", 0)),
             event_callback=self.events.put,
         )
         self.manager.start()
+        self._last_clipboard = ""
         self.title(__app_name__)
-        self.geometry("900x620")
-        self.minsize(720, 480)
+        self.geometry("920x700")
+        self.minsize(740, 560)
         self._build()
+        self._apply_theme()
+        self.bind("<Control-n>", lambda _event: self._add_url())
+        self.bind("<Control-q>", lambda _event: self._on_close())
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self.after(120, self._poll_events)
+        if self.settings.get("clipboard_monitor", False):
+            self.after(1000, self._poll_clipboard)
 
     def tr(self, key: str) -> str:
         return self.translator.gettext(key)
 
     def _build(self) -> None:
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(2, weight=1)
-        header = ctk.CTkFrame(self, corner_radius=16)
-        header.grid(row=0, column=0, sticky="ew", padx=20, pady=(20, 10))
-        ctk.CTkLabel(header, text=__app_name__, font=ctk.CTkFont(size=26, weight="bold")).pack(
-            anchor="w", padx=20, pady=(16, 2))
-        ctk.CTkLabel(header, text=self.tr("tagline")).pack(anchor="w", padx=20, pady=(0, 16))
+        self.grid_rowconfigure(3, weight=1)
+        self.header = ctk.CTkFrame(self, corner_radius=16)
+        self.header.grid(row=0, column=0, sticky="ew", padx=20, pady=(20, 10))
+        self.heading = ctk.CTkLabel(self.header, text=__app_name__,
+                                    font=ctk.CTkFont(size=26, weight="bold"))
+        self.heading.pack(anchor="w", padx=20, pady=(16, 2))
+        self.tagline = ctk.CTkLabel(self.header, text=self.tr("tagline"))
+        self.tagline.pack(anchor="w", padx=20, pady=(0, 16))
+
         toolbar = ctk.CTkFrame(self, fg_color="transparent")
         toolbar.grid(row=1, column=0, sticky="ew", padx=20, pady=8)
-        ctk.CTkButton(toolbar, text=self.tr("add_url"), command=self._add_url).pack(side="left")
-        self.language = ctk.CTkOptionMenu(toolbar, values=["नेपाली", "English", "हिन्दी"],
-                                          command=self._change_language)
-        self.language.set({"ne": "नेपाली", "en": "English", "hi": "हिन्दी"}.get(self.translator.language, "नेपाली"))
+        self.add_button = ctk.CTkButton(toolbar, text=self.tr("add_url"),
+                                        command=self._add_url)
+        self.add_button.pack(side="left")
+        self.clipboard_checkbox = ctk.CTkCheckBox(
+            toolbar, text=self.tr("clipboard_monitor"), command=self._toggle_clipboard)
+        self.clipboard_checkbox.pack(side="left", padx=12)
+        self.language = ctk.CTkOptionMenu(
+            toolbar, values=["नेपाली", "English", "हिन्दी"], command=self._change_language)
+        self.language.set({"ne": "नेपाली", "en": "English", "hi": "हिन्दी"}.get(
+            self.translator.language, "नेपाली"))
         self.language.pack(side="right")
-        self.rows = ctk.CTkScrollableFrame(self, label_text=self.tr("downloads"), corner_radius=16)
-        self.rows.grid(row=2, column=0, sticky="nsew", padx=20, pady=8)
-        self.footer = ctk.CTkLabel(self, text=self.tr("disclaimer"), wraplength=850,
-                                   text_color="#9CA3AF")
-        self.footer.grid(row=3, column=0, sticky="ew", padx=20, pady=(8, 18))
+        self.theme_menu = ctk.CTkOptionMenu(
+            toolbar, values=[self.tr("theme_dark"), self.tr("theme_light")],
+            command=self._change_theme)
+        self.theme_menu.set(self.tr("theme_dark") if self.theme_name == "dark"
+                            else self.tr("theme_light"))
+        self.theme_menu.pack(side="right", padx=12)
+        if self.settings.get("clipboard_monitor", False):
+            self.clipboard_checkbox.select()
+
+        self.graph = tk.Canvas(self, height=100, highlightthickness=0, bd=0)
+        self.graph.grid(row=2, column=0, sticky="ew", padx=20, pady=(2, 8))
+        self.rows = ctk.CTkScrollableFrame(self, label_text=self.tr("downloads"),
+                                           corner_radius=16)
+        self.rows.grid(row=3, column=0, sticky="nsew", padx=20, pady=8)
+        self.footer = ctk.CTkLabel(self, text=self.tr("disclaimer"), wraplength=880)
+        self.footer.grid(row=4, column=0, sticky="ew", padx=20, pady=(8, 18))
+
+    def _apply_theme(self) -> None:
+        colors = self.theme["colors"]
+        self.configure(fg_color=colors["background"])
+        self.header.configure(fg_color=colors["surface"])
+        self.heading.configure(text_color=colors["text"])
+        self.tagline.configure(text_color=colors["muted"])
+        self.add_button.configure(fg_color=colors["accent"],
+                                  hover_color=colors["accent_hover"])
+        self.rows.configure(fg_color=colors["surface"])
+        self.footer.configure(text_color=colors["muted"])
+        self.graph.configure(background=colors["surface"])
+        for card in self.cards:
+            card.configure(fg_color=colors["surface"])
+        self._draw_graph()
+
+    def _change_theme(self, value: str) -> None:
+        self.theme_name = "dark" if value == self.tr("theme_dark") else "light"
+        self.theme = load_theme(self.theme_name)
+        ctk.set_appearance_mode(self.theme["appearance"])
+        self._apply_theme()
 
     def _change_language(self, value: str) -> None:
         self.translator.set_language({"नेपाली": "ne", "English": "en", "हिन्दी": "hi"}[value])
         self.rows.configure(label_text=self.tr("downloads"))
         self.footer.configure(text=self.tr("disclaimer"))
+        self.add_button.configure(text=self.tr("add_url"))
+        self.clipboard_checkbox.configure(text=self.tr("clipboard_monitor"))
+        self.theme_menu.configure(values=[self.tr("theme_dark"), self.tr("theme_light")])
+        self.theme_menu.set(self.tr("theme_dark") if self.theme_name == "dark"
+                            else self.tr("theme_light"))
+
+    def _toggle_clipboard(self) -> None:
+        enabled = bool(self.clipboard_checkbox.get())
+        self.settings["clipboard_monitor"] = enabled
+        if enabled:
+            self._last_clipboard = ""
+            self.after(250, self._poll_clipboard)
+
+    def _poll_clipboard(self) -> None:
+        if not self.settings.get("clipboard_monitor", False):
+            return
+        try:
+            value = self.clipboard_get().strip()
+        except tk.TclError:
+            value = ""
+        if value and value != self._last_clipboard:
+            self._last_clipboard = value
+            if re.match(r"^https?://", value, re.IGNORECASE):
+                if messagebox.askyesno(__app_name__, self.tr("clipboard_prompt"), parent=self):
+                    self._start_download(value)
+        self.after(1000, self._poll_clipboard)
 
     def _add_url(self) -> None:
         dialog = ctk.CTkToplevel(self)
@@ -109,10 +194,12 @@ class DownloaderApp(ctk.CTk):
         url_entry.focus_set()
 
     def _start_download(self, url: str) -> None:
-        row = ctk.CTkFrame(self.rows, corner_radius=10)
-        row.pack(fill="x", padx=8, pady=6)
-        ctk.CTkLabel(row, text=url, anchor="w").pack(fill="x", padx=12, pady=(10, 2))
-        status = ctk.CTkLabel(row, text=self.tr("status_queued"), anchor="w")
+        colors = self.theme["colors"]
+        card = ctk.CTkFrame(self.rows, corner_radius=10, fg_color=colors["surface"])
+        card.pack(fill="x", padx=8, pady=6)
+        self.cards.append(card)
+        ctk.CTkLabel(card, text=url, anchor="w").pack(fill="x", padx=12, pady=(10, 2))
+        status = ctk.CTkLabel(card, text=self.tr("status_queued"), anchor="w")
         status.pack(fill="x", padx=12, pady=(0, 10))
         item_id = self.manager.add(url, self.download_dir)
         self.row_by_id[item_id] = status
@@ -123,6 +210,28 @@ class DownloaderApp(ctk.CTk):
             "category": "Other",
             "state": "queued",
         })
+
+    def _draw_graph(self) -> None:
+        if not hasattr(self, "graph"):
+            return
+        colors = self.theme["colors"]
+        self.graph.delete("all")
+        points = self.speed_history.snapshot()
+        width = max(self.graph.winfo_width(), 200)
+        height = 100
+        self.graph.create_text(12, 10, anchor="w", text=self.tr("speed"),
+                               fill=colors["muted"])
+        if len(points) < 2:
+            return
+        peak = max(self.speed_history.peak(), 1)
+        first = points[0].timestamp
+        last = max(points[-1].timestamp, first + 1)
+        coords = []
+        for point in points:
+            x = 12 + (point.timestamp - first) / (last - first) * (width - 24)
+            y = height - 12 - point.bytes_per_second / peak * (height - 32)
+            coords.extend((x, y))
+        self.graph.create_line(*coords, fill=colors["accent"], width=2, smooth=True)
 
     def _poll_events(self) -> None:
         try:
@@ -135,6 +244,8 @@ class DownloaderApp(ctk.CTk):
                 state = event.get("status")
                 if state == "downloading":
                     speed = event.get("speed", 0)
+                    self.speed_history.add(float(speed))
+                    self._draw_graph()
                     eta = event.get("eta_seconds")
                     eta_text = f" · ETA {eta:.0f}s" if eta is not None else ""
                     widget.configure(text=f'{self.tr("status_downloading")} · {speed:.0f} B/s{eta_text}')
@@ -154,6 +265,7 @@ class DownloaderApp(ctk.CTk):
     def _on_close(self) -> None:
         self.settings.update({
             "language": self.translator.language,
+            "theme": self.theme_name,
             "download_directory": str(self.download_dir),
         })
         save_settings(self.settings_path, self.settings)
