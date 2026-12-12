@@ -159,6 +159,7 @@ class DownloaderApp(ctk.CTk):
         self.add_button.configure(text=self.tr("add_url"))
         self.handoff_button.configure(text=self.tr("browser_handoff"))
         self.settings_button.configure(text=self.tr("settings"))
+        self.about_button.configure(text=self.tr("about"))
         self.clipboard_checkbox.configure(text=self.tr("clipboard_monitor"))
         self.theme_menu.configure(values=[self.tr("theme_dark"), self.tr("theme_light")])
         self.theme_menu.set(self.tr("theme_dark") if self.theme_name == "dark"
@@ -184,6 +185,27 @@ class DownloaderApp(ctk.CTk):
                 if messagebox.askyesno(__app_name__, self.tr("clipboard_prompt"), parent=self):
                     self._start_download(value)
         self.after(1000, self._poll_clipboard)
+
+    def _about_dialog(self) -> None:
+        dialog = ctk.CTkToplevel(self)
+        dialog.title(self.tr("about"))
+        dialog.geometry("520x300")
+        dialog.transient(self)
+        dialog.grab_set()
+        ctk.CTkLabel(dialog, text=self.tr("app_title"),
+                     font=ctk.CTkFont(size=22, weight="bold")).pack(
+            anchor="w", padx=20, pady=(20, 6))
+        ctk.CTkLabel(dialog, text=f"Version {__version__}").pack(
+            anchor="w", padx=20, pady=3)
+        ctk.CTkLabel(dialog, text=self.tr("about_summary"), wraplength=470,
+                     justify="left").pack(anchor="w", padx=20, pady=10)
+        ctk.CTkLabel(dialog, text=f'{self.tr("maintainer")}: {__author__}').pack(
+            anchor="w", padx=20, pady=3)
+        ctk.CTkLabel(dialog, text=__email__).pack(anchor="w", padx=20, pady=3)
+        ctk.CTkLabel(dialog, text=f'{self.tr("license_label")}: MIT').pack(
+            anchor="w", padx=20, pady=3)
+        ctk.CTkLabel(dialog, text=self.tr("disclaimer"), wraplength=470,
+                     justify="left").pack(anchor="w", padx=20, pady=10)
 
     def _settings_dialog(self) -> None:
         dialog = ctk.CTkToplevel(self)
