@@ -3,79 +3,84 @@
 Last updated: 2026-12-12
 
 ## Overall status
-Active pre-release development. The repository now contains the first integrated desktop/engine foundation, but it is not a finished v1.0 product. Current-head CI and Windows packaging must pass before release claims. Manual Windows 10/11 GUI, installer, accessibility and security reviews remain mandatory.
+Active pre-release development. The repository now contains an integrated engine, queue, desktop foundation, protocol adapters, browser handoff and Windows packaging path. It is not yet a finished v1.0 product. Latest CI must pass and manual Windows 10/11 GUI, clean-VM installer, accessibility and security reviews remain mandatory.
 
 ## Phase checklist
-- [ ] Phase 1 — HTTP/HTTPS engine: first-pass implementation and tests exist; crash-safe partial-segment recovery, work stealing, fault injection and advanced options remain.
-- [ ] Phase 2 — queue/scheduler/limits/categories/history/settings: queue manager, concurrency, limiter, schedule gate and local persistence exist; edge-case and recovery validation remain.
-- [ ] Phase 3 — GUI foundation: CustomTkinter shell, add URL, background queue, live progress, locale and theme infrastructure exist; Windows GUI smoke test and usability work remain.
-- [ ] Phase 4 — GUI polish: Hindi locale and basic theme files exist; graph, tray, notifications, clipboard/drop, wizard, advanced settings and accessibility remain.
-- [ ] Phase 5 — FTP/FTPS and plain HLS: initial adapters and parser tests exist; local protocol integration and edge-case tests remain.
-- [ ] Phase 6 — browser handoff: secure loopback endpoint and user-initiated browser extension exist; desktop pairing UI and end-to-end browser testing remain.
-- [ ] Phase 7 — packaging: cx_Freeze build script, Inno Setup script and Windows CI/release workflow exist; Windows build is being validated; clean-VM install/upgrade/uninstall remains.
+- [ ] Phase 1 — HTTP/HTTPS engine: segmentation, validator-backed partial resume, state privacy, retries, checksum, headers and proxy support exist; work stealing and broader fault injection remain.
+- [ ] Phase 2 — queue/scheduler/limits/categories/history/settings: manager, pause/resume/cancel, concurrency, limiter, scheduler, persistence and queue restoration exist; more integration and restart tests remain.
+- [ ] Phase 3 — GUI foundation: CustomTkinter shell, Add URL, queue rows, live progress, locale/theme and history exist; manual Windows UI testing remains.
+- [ ] Phase 4 — GUI polish: speed graph, Hindi, live themes, keyboard shortcuts and opt-in clipboard monitor exist; tray, notifications, drag/drop, wizard, advanced settings and accessibility remain.
+- [ ] Phase 5 — FTP/FTPS and plain HLS: adapters and CLI integration exist; local FTP/FTPS integration and broader HLS tests remain.
+- [ ] Phase 6 — browser handoff: opt-in pairing UI, ephemeral token, authenticated loopback server and context-menu extension exist; browser end-to-end and permission review remain.
+- [ ] Phase 7 — packaging: cx_Freeze, Inno Setup and Windows CI/release workflows exist; current-head build and clean-VM install/upgrade/uninstall remain.
 - [ ] Phase 8 — hardening/compliance audit: not complete.
 - [ ] Phase 9 — community and v1.0: not complete.
 
 ## Implemented inventory
 
 ### Phase 1 — HTTP/HTTPS
-- [x] Direct HTTP/HTTPS transport with TLS verification inherited from urllib.
-- [x] 1–32 byte-range segments, default 8, and single-stream fallback when ranges are unavailable.
+- [x] Direct HTTP/HTTPS transport with verified TLS.
+- [x] 1–32 byte-range segments, default 8, single-stream fallback and Content-Range validation.
 - [x] Redirect handling, Content-Disposition filename parsing and sanitisation.
-- [x] Retry/backoff for transient errors; numeric and HTTP-date Retry-After parsing; metadata-probe retries.
-- [x] Atomic JSON state, ETag/Last-Modified identity checks and completed-segment recovery.
+- [x] Numeric and HTTP-date Retry-After, retry/backoff, metadata-probe retry, 429 and redirect tests.
+- [x] Validator-backed resume requiring ETag or Last-Modified.
+- [x] Partial segment offsets persisted atomically; partial bytes from interrupted reads are written and fsynced before state advances.
+- [x] Resume state stores URL/header hashes, never raw URL query strings or header values.
 - [x] Sliding-window/EMA/average speed, ETA when known, per-segment speed and progress callbacks.
-- [x] Thread-safe progress events, pause/resume/cancel controls and CLI.
+- [x] Thread-safe events, pause/resume/cancel controls, CLI.
+- [x] Optional SHA-256 integrity check, custom headers and HTTP/HTTPS proxy configuration.
 - [ ] Dynamic segment reallocation/work stealing.
-- [ ] Fully verified partial-segment crash/power-loss recovery; unfinished segments currently restart.
-- [ ] Complete fault-injection tests for 429, redirects, dropped connections, wrong lengths, pause/cancel, disk-full and validator changes.
-- [ ] Proxy, checksum, preallocation and advanced credential/cookie configuration with secure storage.
+- [ ] More fault-injection tests: disk full, validator mutation, server range mutation, long-running pause/resume and corrupted partial files.
 
 ### Phase 2 — queue and local data
 - [x] Priority/FIFO queue, bounded concurrency and asynchronous DownloadManager.
-- [x] Pause/resume/cancel hooks and progress event forwarding.
+- [x] Pause/resume/cancel, terminal states, progress events and stable IDs for restoration.
 - [x] Shared token-bucket bandwidth limiter and start/stop schedule gate.
 - [x] Extension-based categories, SQLite history and atomic JSON settings.
-- [ ] Queue restoration after process restart and complete scheduler/pause/cancel integration tests.
-- [ ] UI settings/history screens and configurable category rules.
+- [x] Queued/downloading/paused items restored from local history; HTTP engine resumes matching sidecar state.
+- [ ] UI controls for schedule, categories and full settings/history management.
+- [ ] Extensive concurrent cancellation, process-crash and queue-restoration tests.
 
 ### Phase 3/4 — desktop UI
-- [x] Optional CustomTkinter desktop shell and GUI launcher.
-- [x] Nepali default; English and Hindi locale resources with English fallback.
-- [x] Dark/light JSON theme resources and schema validation.
-- [x] Add URL dialog, folder selection, bounded background queue and live speed/ETA.
-- [x] Local settings and SQLite history are connected to the desktop shell.
-- [ ] Live theme switching, 60-second speed graph, opt-in clipboard monitor and keyboard shortcuts.
-- [ ] Manual Windows GUI smoke test and native Devanagari rendering review.
+- [x] Optional CustomTkinter shell and GUI launcher.
+- [x] Nepali default; English and Hindi locales with English fallback.
+- [x] Dark/light JSON themes, live theme switching and schema validation.
+- [x] Add URL, folder selection, queue rows, pause/resume/cancel, local history and settings.
+- [x] Live speed/ETA and 60-second speed graph.
+- [x] Keyboard shortcuts Ctrl+N and Ctrl+Q.
+- [x] Clipboard monitoring is opt-in/off by default and asks before adding links.
+- [ ] Tray, notifications, drag/drop, first-run wizard, simple/advanced mode, accessibility and native Devanagari review.
+- [ ] Manual Windows 10/11 GUI smoke test.
 
 ### Phase 5 — protocol adapters
 - [x] FTP adapter with plaintext FTP disabled unless explicitly opted in.
 - [x] FTPS uses certificate verification and protected data connections.
-- [x] Plain finite HLS media playlists only; master/live/byte-range/encrypted/DRM playlists are refused.
-- [ ] Local FTP/FTPS integration tests, HLS end-to-end fixtures, init-map support, conflict policy and broader failure tests.
+- [x] Finite unencrypted HLS media playlists; encrypted/DRM, master, live, byte-range, init-map and low-latency playlists are refused.
+- [x] CLI protocol selection and explicit plain-FTP opt-in.
+- [ ] Local FTP/FTPS integration server tests, HLS end-to-end fixtures, conflict policy and broader protocol failure tests.
 
 ### Phase 6 — browser handoff
-- [x] Loopback-only listener binds to 127.0.0.1.
-- [x] Bearer-token authentication, constant-time comparison, exact extension-origin allowlist, host validation, request-size limit and HTTP(S)-only URL validation.
-- [x] Browser extension adds a context-menu action only for an explicitly selected link; no page scanning or automatic interception.
-- [ ] Pairing-token generation/display, desktop start/stop integration and end-to-end Chrome/Edge/Firefox testing.
+- [x] Optional loopback listener binds only to 127.0.0.1.
+- [x] Fresh in-memory bearer token, constant-time authentication, exact extension-origin allowlist, Host validation and bounded JSON body.
+- [x] Desktop pairing UI copies token; extension uses a user-selected context-menu link only.
+- [x] No page scanning, scraping, navigation interception or remote extension service.
+- [ ] Chrome/Edge/Firefox end-to-end testing and extension permission review.
 
 ### Phase 7 — packaging
-- [x] Isolated cx_Freeze build script; it is not imported by normal package installation.
-- [x] Inno Setup installer definition and Windows CI/release workflow.
-- [ ] Verify current Windows build, installer output, app launch, portable data location, upgrade/uninstall and clean-VM behaviour.
-- [ ] Code signing and release metadata review.
+- [x] Isolated cx_Freeze build script; normal package installation does not import build tools.
+- [x] Inno Setup installer definition, Windows CI build and tag release workflow.
+- [x] An earlier Windows CI run built the executable and installer successfully.
+- [ ] Current-head Windows package rerun, clean-VM install/launch, upgrade/uninstall, signing and release metadata review.
 
 ## Validation
-- GitHub Actions tests Python 3.12–3.15, runs pytest, Ruff and dependency-notice checks.
-- One complete CI run passed all four Python versions, tests, Ruff and licence checks, and one Windows run successfully built the app and installer. A later UI update exposed a Windows freezer dependency issue; the fix is being revalidated on current HEAD.
-- Windows packaging now runs in a separate Windows CI job. Linux CI cannot replace native GUI and clean-VM tests.
+- GitHub Actions covers Python 3.12–3.15, pytest, Ruff and dependency-notice checks.
+- Tests include local generated HTTP fixtures for segmented/single-stream, redirect, 429, dropped connections, partial resume, SHA-256, headers, queue/storage, locales/themes, FTP/HLS refusal and loopback security.
+- An earlier complete CI run passed all four Python versions and an earlier Windows run built the executable and installer. Later resume/privacy/UI changes are being revalidated; only report current HEAD green after the newest workflow finishes.
 - No claim is made that a human has performed Windows desktop testing in this session.
 
 ## Release blockers / human review
 - Trademark clearance for “KRB DOWNLOADER”.
 - Review direct/transitive dependency and bundled asset licences.
-- Verify credential storage before adding authenticated FTP/HTTP workflows.
-- Pairing-token lifecycle, extension permissions and loopback security review.
-- Windows 10/11 GUI, installer, upgrade/uninstall, accessibility and performance testing.
+- Review FTP/FTPS credential handling and loopback/browser-origin security.
+- Windows 10/11 GUI, Devanagari rendering, installer, upgrade/uninstall, accessibility and performance tests.
 - Installer signing, legal review and distribution readiness.
