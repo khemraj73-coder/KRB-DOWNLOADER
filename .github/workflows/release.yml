@@ -1,4 +1,6 @@
 name: Windows release
+permissions:
+  contents: write
 on:
   push:
     tags: ["v*"]
@@ -29,4 +31,5 @@ jobs:
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
+          generate_release_notes: true
           files: Output/KRB-DOWNLOADER-Setup.exe
