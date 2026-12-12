@@ -16,19 +16,19 @@ Project bootstrap is complete. Phase 1 (core HTTP/HTTPS engine) is in progress. 
 
 Python 3.12+ is required. Python 3.15 compatibility is not yet verified; see the progress log.
 
-\`\`\`bat
+```bat
 install.bat
 run.bat --help
-\`\`\`
+```
 
 For manual setup:
 
-\`\`\`bat
+```bat
 python -m venv .venv
-.venv\\Scripts\\activate
+.venv\Scripts\activate
 python -m pip install -e ".[dev]"
 python -m krb_downloader --help
-\`\`\`
+```
 
 ## Contact
 
