@@ -252,6 +252,9 @@ class HttpDownloader:
         self._part_path: Path | None = None
         self._state_path: Path | None = None
         self._meter = SpeedMeter()
+        self._last_progress_emit = float("-inf")
+        self._pending_progress: dict | None = None
+        self._progress_interval = 0.1
 
     def pause(self) -> None:
         self._pause.clear()
@@ -290,12 +293,31 @@ class HttpDownloader:
         if self.rate_limiter is not None:
             self._sleep(max(0.0, float(self.rate_limiter(amount))))
 
-    def _emit(self, **data) -> None:
+    def _deliver_event(self, data: dict) -> None:
         event = {"time": time.time(), **data}
         if self.events is not None:
             self.events.put(event)
         if self.callback:
             self.callback(event)
+
+    def _emit(self, **data) -> None:
+        if data.get("status") == "downloading":
+            now = time.monotonic()
+            total = data.get("total")
+            is_final_progress = total is not None and data.get("downloaded", 0) >= total
+            if now - self._last_progress_emit < self._progress_interval and not is_final_progress:
+                self._pending_progress = data
+                return
+            self._pending_progress = None
+            self._last_progress_emit = now
+            self._deliver_event(data)
+            return
+        if self._pending_progress is not None:
+            pending = self._pending_progress
+            self._pending_progress = None
+            self._last_progress_emit = time.monotonic()
+            self._deliver_event(pending)
+        self._deliver_event(data)
 
     @staticmethod
     def _remote_name(info: dict) -> str:
