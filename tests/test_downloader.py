@@ -147,8 +147,14 @@ def test_proxy_credentials_are_not_accepted():
 def test_application_user_agent_cannot_be_overridden(server, tmp_path):
     from conftest import USER_AGENTS
 
+    with pytest.raises(DownloadError, match="User-Agent"):
+        HttpDownloader(segments=2).download(
+            server + "/file", tmp_path,
+            headers={"User-Agent": "Impersonating-Browser/1.0"},
+        )
+    assert not USER_AGENTS
     HttpDownloader(segments=2).download(
-        server + "/file", tmp_path, headers={"User-Agent": "Impersonating-Browser/1.0"}
+        server + "/file", tmp_path, headers={"X-Client-Label": "KRB-test"}
     )
     assert USER_AGENTS
     assert all(value.startswith("KRB-DOWNLOADER/") for value in USER_AGENTS)
