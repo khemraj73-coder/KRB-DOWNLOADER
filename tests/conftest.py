@@ -90,6 +90,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != "/unknown-size":
             self.send_header("Content-Length", str(len(body)))
         self.send_header("Accept-Ranges", "bytes")
+        if self.path == "/encoded":
+            self.send_header("Content-Encoding", "gzip")
         self.send_header("ETag", Handler.etag_value)
         self.send_header("Content-Disposition", 'attachment; filename="fixture.bin"')
         self.end_headers()
