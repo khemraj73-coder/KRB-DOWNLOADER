@@ -34,7 +34,7 @@ def test_token_bucket_uses_injected_clock():
     assert bucket.consume(10) == 0
     assert bucket.consume(5) == pytest.approx(0.5)
     now[0] += 0.5
-    assert bucket.consume(5) == pytest.approx(0.5)
+    assert bucket.consume(5) == 0
 
 
 def test_schedule_uses_injected_clock():
@@ -94,3 +94,10 @@ def test_active_cancel_finishes_as_cancelled():
     queue.cancel(item.id)
     queue.finish(item.id, error="Download cancelled.")
     assert queue.snapshot()[0].state == "cancelled"
+
+
+def test_token_bucket_reserves_sequential_slots_for_concurrent_workers():
+    now = [0.0]
+    bucket = TokenBucket(rate=10, capacity=0, clock=lambda: now[0])
+    assert bucket.consume(5) == pytest.approx(0.5)
+    assert bucket.consume(5) == pytest.approx(1.0)
