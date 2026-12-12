@@ -1,6 +1,10 @@
 @echo off
-if exist .venv\Scripts\python.exe (
-  .venv\Scripts\python.exe -m krb_downloader %*
+if not exist .venv\Scripts\python.exe (
+  echo Run install.bat first.
+  exit /b 1
+)
+if "%~1"=="" (
+  .venv\Scripts\python.exe -m krb_downloader.gui
 ) else (
-  py -3 -m krb_downloader %*
+  .venv\Scripts\python.exe -m krb_downloader %*
 )
