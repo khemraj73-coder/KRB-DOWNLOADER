@@ -9,6 +9,7 @@ AppPublisherURL=https://github.com/khemraj73-coder/KRB-DOWNLOADER
 DefaultDirName={autopf}\KRB DOWNLOADER
 DefaultGroupName=KRB DOWNLOADER
 OutputBaseFilename=KRB-DOWNLOADER-Setup
+OutputDir=..\Output
 ArchitecturesInstallIn64BitMode=x64
 PrivilegesRequired=lowest
 UninstallDisplayIcon={app}\KRB DOWNLOADER.exe
