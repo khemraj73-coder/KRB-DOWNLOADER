@@ -111,6 +111,7 @@ def _validate_headers(headers: dict[str, str] | None) -> dict[str, str]:
     reserved = {
         "host", "range", "if-range", "content-length", "transfer-encoding",
         "connection", "proxy-connection", "proxy-authorization", "user-agent",
+        "keep-alive", "te", "trailer", "upgrade", "expect",
     }
     validated = {}
     seen = set()
@@ -286,6 +287,7 @@ class HttpDownloader:
         if (parsed_url.scheme.lower() not in {"http", "https"} or not parsed_url.hostname
                 or parsed_url.username is not None or parsed_url.password is not None):
             raise DownloadError("Use a credential-free direct HTTP/HTTPS URL.")
+        headers = _validate_headers(headers)
         directory = Path(directory).expanduser().resolve()
         directory.mkdir(parents=True, exist_ok=True)
         info = _probe(url, headers, self.timeout, self.retries, self.opener)
@@ -356,7 +358,7 @@ class HttpDownloader:
                 with part.open("wb") as stream:
                     stream.truncate(info["size"])
                 state.update(completed=[], segment_offsets={}, downloaded=0)
-                self._single(info["url"], part, state, state_path, headers)
+                self._single(info["url"], part, state, state_path, effective_headers)
         if info["size"] is not None and int(state.get("downloaded", 0)) != info["size"]:
             raise DownloadError("Download is incomplete; the verified byte count does not match the server.")
         if sha256 is not None:
