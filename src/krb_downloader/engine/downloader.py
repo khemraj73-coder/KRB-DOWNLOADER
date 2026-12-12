@@ -67,28 +67,29 @@ def _probe(url: str, headers: dict[str, str] | None, timeout: float,
     for attempt in range(retries + 1):
         try:
             with _open(url, request_headers, timeout) as response:
-            content_range = response.headers.get("Content-Range", "")
-            match = re.fullmatch(r"bytes 0-0/(\d+)", content_range)
-            length = response.headers.get("Content-Length")
-            size = int(match.group(1)) if response.status == 206 and match else (int(length) if response.status == 200 and length else None)
-            return {
-                "url": response.geturl(), "size": size,
-                "ranges": response.status == 206 and match is not None,
-                "etag": response.headers.get("ETag"),
-                "last_modified": response.headers.get("Last-Modified"),
-                "content_disposition": response.headers.get("Content-Disposition"),
-                "content_type": response.headers.get("Content-Type"),
-            }
-      except urllib.error.HTTPError as exc:
-        if exc.code in (405, 416):
-            break
-        if attempt >= retries:
-            raise DownloadError(f"Metadata request failed: HTTP {exc.code}") from exc
-        time.sleep(_retry_delay(exc, attempt))
-      except (OSError, TimeoutError) as exc:
-        if attempt >= retries:
-            raise DownloadError(f"Metadata request failed: {exc}") from exc
-        time.sleep(_retry_delay(exc, attempt))
+                content_range = response.headers.get("Content-Range", "")
+                match = re.fullmatch(r"bytes 0-0/(\d+)", content_range)
+                length = response.headers.get("Content-Length")
+                size = (int(match.group(1)) if response.status == 206 and match else
+                        int(length) if response.status == 200 and length else None)
+                return {
+                    "url": response.geturl(), "size": size,
+                    "ranges": response.status == 206 and match is not None,
+                    "etag": response.headers.get("ETag"),
+                    "last_modified": response.headers.get("Last-Modified"),
+                    "content_disposition": response.headers.get("Content-Disposition"),
+                    "content_type": response.headers.get("Content-Type"),
+                }
+        except urllib.error.HTTPError as exc:
+            if exc.code in (405, 416):
+                break
+            if attempt >= retries:
+                raise DownloadError(f"Metadata request failed: HTTP {exc.code}") from exc
+            time.sleep(_retry_delay(exc, attempt))
+        except (OSError, TimeoutError) as exc:
+            if attempt >= retries:
+                raise DownloadError(f"Metadata request failed: {exc}") from exc
+            time.sleep(_retry_delay(exc, attempt))
     with _open(url, headers, timeout) as response:
         length = response.headers.get("Content-Length")
         return {
@@ -98,7 +99,6 @@ def _probe(url: str, headers: dict[str, str] | None, timeout: float,
             "content_disposition": response.headers.get("Content-Disposition"),
             "content_type": response.headers.get("Content-Type"),
         }
-
 
 class HttpDownloader:
     """Download direct HTTP(S) files. Events are dictionaries placed on a queue."""
