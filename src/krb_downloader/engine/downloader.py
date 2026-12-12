@@ -195,7 +195,7 @@ class HttpDownloader:
                     raise DownloadError("Not enough free disk space.")
                 with part.open("wb") as stream:
                     stream.truncate(info["size"])
-            state = {**identity, "completed": [], "downloaded": 0}
+            state = {**identity, "completed": [], "segment_offsets": {}, "downloaded": 0}
             save_state(state_path, state)
         self._meter = SpeedMeter()
         self._downloaded = int(state.get("downloaded", 0))
@@ -208,7 +208,7 @@ class HttpDownloader:
                 part.unlink(missing_ok=True)
                 with part.open("wb") as stream:
                     stream.truncate(info["size"])
-                state.update(completed=[], downloaded=0)
+                state.update(completed=[], segment_offsets={}, downloaded=0)
                 self._single(info["url"], part, state, state_path, headers)
         if info["size"] is not None and int(state.get("downloaded", 0)) != info["size"]:
             raise DownloadError("Download is incomplete; the verified byte count does not match the server.")
@@ -255,6 +255,8 @@ class HttpDownloader:
                             if delay:
                                 time.sleep(delay)
                             output.write(data)
+                            output.flush()
+                            os.fsync(output.fileno())
                             offset += len(data)
                             with self._lock:
                                 self._meter.add(len(data))
@@ -279,59 +281,90 @@ class HttpDownloader:
             return
         count = min(self.segments, size)
         width = math.ceil(size / count)
-        completed = {int(value) for value in state.get("completed", []) if 0 <= int(value) < count}
-        state["completed"] = sorted(completed)
-        self._segment_progress = {index: min(size - index * width, width) for index in completed}
+        completed = {int(value) for value in state.get("completed", [])
+                     if 0 <= int(value) < count}
+        stored_offsets = state.get("segment_offsets", {})
+        self._segment_progress = {}
+        for index in range(count):
+            segment_length = min(size - index * width, width)
+            stored = int(stored_offsets.get(str(index), 0))
+            if index in completed:
+                stored = segment_length
+            self._segment_progress[index] = min(max(stored, 0), segment_length)
+            if self._segment_progress[index] == segment_length:
+                completed.add(index)
         self._downloaded = sum(self._segment_progress.values())
+        state["completed"] = sorted(completed)
+        state["segment_offsets"] = {
+            str(index): value for index, value in self._segment_progress.items() if value
+        }
         state["downloaded"] = self._downloaded
+        with self._lock:
+            self._save(part, state_path, state)
+
         def worker(index: int) -> None:
-            start, end = index * width, min(size - 1, (index + 1) * width - 1)
+            start = index * width
+            end = min(size - 1, (index + 1) * width - 1)
             if index in completed or start > end:
                 return
             for attempt in range(self.retries + 1):
                 with self._lock:
-                    self._segment_progress[index] = 0
-                    self._downloaded = sum(self._segment_progress.values())
+                    received = self._segment_progress[index]
+                request_start = start + received
+                if request_start > end:
+                    return
                 try:
                     req_headers = dict(headers or {})
-                    req_headers["Range"] = f"bytes={start}-{end}"
+                    req_headers["Range"] = f"bytes={request_start}-{end}"
                     validator = state.get("etag") or state.get("last_modified")
                     if validator:
                         req_headers["If-Range"] = validator
                     with _open(url, req_headers, self.timeout) as response:
                         if response.status != 206:
                             raise _RangeUnsupported()
-                        match = re.match(r"bytes (\d+)-(\d+)/(\d+)", response.headers.get("Content-Range", ""))
-                        if not match or tuple(map(int, match.groups())) != (start, end, size):
+                        match = re.fullmatch(
+                            r"bytes (\d+)-(\d+)/(\d+)",
+                            response.headers.get("Content-Range", ""),
+                        )
+                        if not match or tuple(map(int, match.groups())) != (request_start, end, size):
                             raise _RangeUnsupported()
-                        received = 0
                         segment_started = time.monotonic()
                         with part.open("r+b") as output:
-                            output.seek(start)
+                            output.seek(request_start)
                             while received < end - start + 1:
                                 self._wait()
-                                data = response.read(min(self.chunk_size, end-start+1-received))
+                                data = response.read(min(
+                                    self.chunk_size, end - start + 1 - received
+                                ))
                                 if not data:
                                     raise ConnectionError("Connection dropped during segment.")
                                 delay = self.rate_limiter(len(data)) if self.rate_limiter else 0
                                 if delay:
                                     time.sleep(delay)
                                 output.write(data)
+                                output.flush()
+                                os.fsync(output.fileno())
                                 received += len(data)
                                 with self._lock:
                                     self._segment_progress[index] = received
                                     self._downloaded = sum(self._segment_progress.values())
                                     self._meter.add(len(data))
+                                    state["segment_offsets"] = {
+                                        str(key): value for key, value in self._segment_progress.items()
+                                        if value
+                                    }
+                                    state["downloaded"] = self._downloaded
                                     downloaded = self._downloaded
-                                state["downloaded"] = downloaded
-                                with self._lock:
+                                    self._save(part, state_path, state)
                                     metrics = self._meter.snapshot(size - downloaded)
                                 elapsed = max(time.monotonic() - segment_started, 1e-9)
-                                self._emit(status="downloading", segment=index, segment_bytes=received,
-                                           downloaded=downloaded, total=size, speed=metrics.current_bps,
-                                           average_speed=metrics.average_bps, ema_speed=metrics.ema_bps,
-                                           eta_seconds=metrics.eta_seconds,
-                                           segment_speed=received / elapsed)
+                                self._emit(
+                                    status="downloading", segment=index, segment_bytes=received,
+                                    downloaded=downloaded, total=size, speed=metrics.current_bps,
+                                    average_speed=metrics.average_bps, ema_speed=metrics.ema_bps,
+                                    eta_seconds=metrics.eta_seconds,
+                                    segment_speed=received / elapsed,
+                                )
                     with self._lock:
                         completed.add(index)
                         state["completed"] = sorted(completed)
@@ -340,9 +373,10 @@ class HttpDownloader:
                 except _RangeUnsupported:
                     raise
                 except Exception as exc:
-                    if attempt == self.retries:
+                    if self._cancel.is_set() or attempt == self.retries:
                         raise DownloadError(str(exc)) from exc
                     time.sleep(_retry_delay(exc, attempt))
+
         with concurrent.futures.ThreadPoolExecutor(max_workers=count) as pool:
             futures = [pool.submit(worker, index) for index in range(count)]
             for future in concurrent.futures.as_completed(futures):
