@@ -67,3 +67,28 @@ def test_http_url_with_embedded_credentials_is_rejected(tmp_path):
 
     with pytest.raises(DownloadError, match="credential-free"):
         HttpDownloader().download("https://user:secret@example.test/file.bin", tmp_path)
+
+def test_redirect_is_followed(server, tmp_path):
+    result = HttpDownloader(segments=4).download(server + "/redirect", tmp_path)
+    assert result.read_bytes() == PAYLOAD
+
+
+def test_http_429_respects_retry_after_and_retries(server, tmp_path):
+    from conftest import Handler
+
+    Handler.retry_remaining = 1
+    result = HttpDownloader(segments=4, retries=2).download(server + "/retry-once", tmp_path)
+    assert result.read_bytes() == PAYLOAD
+
+
+def test_dropped_segment_connection_resumes_from_saved_chunk(server, tmp_path):
+    from conftest import Handler, RANGE_REQUESTS
+
+    Handler.drop_remaining = 1
+    result = HttpDownloader(segments=4, retries=3, chunk_size=16 * 1024).download(
+        server + "/drop-once", tmp_path
+    )
+    assert result.read_bytes() == PAYLOAD
+    width = len(PAYLOAD) // 4
+    assert any(int(value.split("=")[1].split("-")[0]) % width == width // 2
+               for value in RANGE_REQUESTS if value != "bytes=0-0")
