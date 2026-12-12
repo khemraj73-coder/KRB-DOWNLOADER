@@ -1,24 +1,75 @@
 # Master plan
 
 ## Vision
-Original, beginner-friendly, privacy-first download manager: “Paste a link, press one button, watch it fly.” Windows 10/11 first.
+An original, privacy-first general-purpose download manager: “Paste a link, press one button, watch it fly.” Windows 10/11 is the first desktop target; Nepali is the default UI language.
 
-## Scope
-Direct HTTP/HTTPS files, segmented and validator-backed resumable downloads, queue, live speed/ETA/graph, Nepali-first desktop UI, optional FTP/FTPS, plain finite non-DRM HLS, and opt-in browser handoff for ordinary user-selected direct file links.
+## Product principles
+- Direct links supplied by the user; no site-specific integrations.
+- Truthful progress, speed and ETA; unknown size must remain unknown.
+- Resume only when local state and server validators match.
+- Respect HTTP 429 and Retry-After; default to 8 range workers.
+- TLS verification on; plaintext FTP only after explicit opt-in.
+- No telemetry, silent clipboard capture, automatic execution or credential persistence.
+- User-owned content, local-only fixtures and licence-compatible dependencies/assets.
 
-## Non-goals
-Explicitly excluded: torrents/magnets, site extractors/scrapers, yt-dlp, website-specific integrations, streaming-service targeting, DRM circumvention, login/paywall/captcha/rate-limit bypass, hosting/indexing content, executing downloads.
+## Supported scope
+- HTTP/HTTPS direct file downloads with range segmentation, single-stream fallback, retries, validator-backed resume, checksum, custom headers and HTTP/HTTPS proxies.
+- Bounded queue, pause/resume/cancel, priority, global speed limiting, local start/stop schedule, categories, SQLite history and local settings.
+- Nepali-first CustomTkinter desktop app, English/Hindi locales, dark/light themes, progress graph, first-run flow, About and opt-in clipboard confirmation.
+- Optional FTP/verified FTPS and finite, unencrypted HLS media playlists.
+- Optional browser handoff for an explicitly selected direct link through a loopback-authenticated desktop endpoint.
+- cx_Freeze executable, Inno Setup installer and portable data mode.
 
-## Success criteria
-Byte-perfect downloads; safe recovery after interrupted segments; polite retries; responsive UI; truthful unknown-size handling; no telemetry; verified TLS; no persistent raw credentials or signed URLs; local-only tests; honest Python compatibility; reproducible Windows installer.
+## Explicit non-goals
+No torrents/magnets, yt-dlp, site extractors/scrapers, website-specific code, streaming-service targeting, DRM circumvention, paywall/login/captcha/rate-limit bypass, content hosting/indexing, automatic downloaded-file execution or telemetry.
+
+## Architecture
+- `_meta.py` is the single source of product identity/version.
+- HTTP engine is headless and uses Python standard library networking, TLS, threading and atomic sidecar state.
+- Queue/manager isolate concurrency, scheduling, global bandwidth and lifecycle.
+- SQLite history and JSON settings stay local; signed/query/credential URLs are excluded from persistent history.
+- CustomTkinter is an optional UI dependency; all network work runs outside the UI thread.
+- FTP/FTPS/HLS adapters are isolated from the HTTP engine.
+- Browser extension is optional and user-initiated; desktop listener binds only to 127.0.0.1 and requires exact origin + ephemeral token.
+- Windows packaging uses cx_Freeze and Inno Setup to avoid GPL/LGPL bundles.
 
 ## Phases and exit criteria
-1. HTTP engine, segmentation/fallback, validator-backed partial resume, atomic state, speed, retry, SHA-256, headers/proxy, CLI; fault-injection tests green.
-2. Queue, bounded concurrency, pause/resume/cancel, schedule, global limiter, categories, SQLite history, settings and restart recovery; deterministic tests.
-3. GUI shell, Add URL, queue rows, live progress, Nepali/English, themes; UI responsive and testable.
-4. Speed graph, Hindi, clipboard opt-in, keyboard, tray, notifications, drag/drop, first-run wizard, advanced settings and accessibility.
-5. FTP/FTPS and finite plain HLS; local protocol tests and DRM refusal.
-6. Authenticated loopback browser handoff for ordinary user-selected links; exact origin allowlist and browser integration tests.
-7. cx_Freeze, Inno Setup, Windows CI and release workflow; clean-VM install/upgrade/uninstall.
-8. Security, performance, accessibility, recovery, licence and privacy audit; all release gates green.
-9. Community docs, screenshots, good-first-issues and v1.0 release checklist.
+
+### 1. HTTP/HTTPS engine
+Byte-exact segmented/single-stream downloads, strict Content-Range checks, validator-backed partial resume, atomic state, retry/Retry-After, safe redirects, SHA-256, custom headers/proxy validation, speed/ETA, cancellation and fault-injection tests. Dynamic work stealing is a post-v1.0 optimization, not a release gate.
+
+### 2. Queue and local persistence
+Bounded priority queue, pause/resume/cancel race handling, graceful shutdown, global token bucket, local start/stop schedule, categories, SQLite migrations and settings. Desktop settings expose concurrency, global speed, schedule and download folder. Editable category rules remain a possible follow-up.
+
+### 3. Desktop foundation
+Nepali-first app, Add URL, queue cards, progress bars, history, locale/theme switching, first-run disclaimer/folder flow, About, non-blocking UI and keyboard shortcuts. Manual Windows testing is required.
+
+### 4. Desktop polish
+Live speed graph, Hindi, opt-in clipboard confirmation and themes are in place. Tray, notifications, drag/drop, simple/advanced modes and full accessibility are optional enhancements; do not block v1.0 unless user testing identifies a critical need.
+
+### 5. Protocol adapters
+FTP with explicit plaintext opt-in, certificate-verified FTPS, finite plain HLS only, clear refusal for unsupported/encrypted features and local byte-exact tests. Real-server interoperability review remains.
+
+### 6. Browser handoff
+Optional Chromium/Firefox extension, user-selected context-menu action, exact origin allowlist, ephemeral bearer token and authenticated loopback service. Real browser E2E and permissions review remain.
+
+### 7. Windows packaging
+Reproducible cx_Freeze executable, Inno Setup installer, CI/release workflow, portable data directory, clean-VM install/upgrade/uninstall checks and signing review.
+
+### 8. Hardening and audit
+Current-head CI green, fault-injection and package inspection, privacy/security audit, dependency/asset licence review, accessibility and performance checks. Human review items must be signed off or explicitly block release.
+
+### 9. Community and v1.0
+Contributor docs, issue templates, translations, release notes, screenshots from a tested UI, artifact hashes and install/rollback guidance. Do not tag v1.0 until all critical automated and human gates pass.
+
+## Release gates
+1. Current-head Python 3.12–3.15 CI green (pytest, Ruff and licence notices).
+2. Windows executable and installer built from the release candidate.
+3. Manual Windows 10/11 launch, Devanagari rendering, portable mode, install/upgrade/uninstall and data retention verified on a clean VM.
+4. Chrome/Edge/Firefox extension pairing and loopback security reviewed.
+5. Direct/transitive dependency and bundled asset licence inventory reviewed.
+6. Trademark, privacy, security and legal disclaimers reviewed.
+7. No critical open security, data-loss or correctness issue.
+
+## Source of truth
+Read `CLAUDE.md`, `docs/PROGRESS.md`, `docs/DECISIONS.md` and the relevant `prompts/phase-N.md` before continuing. Update progress, changelog and decisions after substantive changes. The repository, not a chat transcript, is the durable project record.
