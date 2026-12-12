@@ -62,7 +62,7 @@ def _probe(url: str, headers: dict[str, str] | None, timeout: float) -> dict:
             size = int(match.group(1)) if response.status == 206 and match else (int(length) if length else None)
             return {
                 "url": response.geturl(), "size": size,
-                "ranges": size is not None,
+                "ranges": response.status == 206 and match is not None,
                 "etag": response.headers.get("ETag"),
                 "last_modified": response.headers.get("Last-Modified"),
                 "content_disposition": response.headers.get("Content-Disposition"),
@@ -158,13 +158,14 @@ class HttpDownloader:
         part = target.with_name(target.name + ".part")
         state_path = target.with_name(target.name + ".state.json")
         identity = {key: info.get(key) for key in ("url", "size", "etag", "last_modified")}
+        identity["segments"] = self.segments
         state = {}
         if resume and part.exists() and state_path.exists():
             try:
                 candidate = load_state(state_path)
                 if all(candidate.get(key) == value for key, value in identity.items()):
                     state = candidate
-            except (OSError, ValueError, json.JSONDecodeError):
+            except (OSError, ValueError):
                 pass
         if not state:
             part.unlink(missing_ok=True)
@@ -188,8 +189,8 @@ class HttpDownloader:
                     stream.truncate(info["size"])
                 state.update(completed=[], downloaded=0)
                 self._single(info["url"], part, state, state_path, headers)
-        if info["size"] is not None and part.stat().st_size != info["size"]:
-            raise DownloadError("Downloaded file size does not match the server.")
+        if info["size"] is not None and int(state.get("downloaded", 0)) != info["size"]:
+            raise DownloadError("Download is incomplete; the verified byte count does not match the server.")
         os.replace(part, target)
         state_path.unlink(missing_ok=True)
         self._emit(status="completed", path=str(target), downloaded=target.stat().st_size,
@@ -213,6 +214,7 @@ class HttpDownloader:
                 with _open(url, request_headers, self.timeout) as response:
                     if offset and response.status != 206:
                         offset = 0
+                        state["downloaded"] = 0
                     with part.open("r+b" if part.exists() else "wb") as output:
                         output.seek(offset)
                         while True:
@@ -240,7 +242,10 @@ class HttpDownloader:
         size = int(state["size"])
         count = min(self.segments, size)
         width = math.ceil(size / count)
-        completed = set(state.get("completed", []))
+        completed = {int(value) for value in state.get("completed", []) if 0 <= int(value) < count}
+        state["completed"] = sorted(completed)
+        self._downloaded = sum(min(size - index * width, width) for index in completed)
+        state["downloaded"] = self._downloaded
         def worker(index: int) -> None:
             start, end = index * width, min(size - 1, (index + 1) * width - 1)
             if index in completed or start > end:
@@ -273,9 +278,10 @@ class HttpDownloader:
                                     self._meter.add(len(data))
                                     downloaded = self._downloaded
                                 state["downloaded"] = downloaded
-                                self._emit(status="downloading", segment=index, segment_bytes=received,
-                                           downloaded=downloaded, total=size,
-                                           speed=self._meter.snapshot(size-downloaded).current_bps)
+                                with self._lock:
+                                        speed = self._meter.snapshot(size-downloaded).current_bps
+                                    self._emit(status="downloading", segment=index, segment_bytes=received,
+                                               downloaded=downloaded, total=size, speed=speed)
                     with self._lock:
                         completed.add(index)
                         state["completed"] = sorted(completed)
