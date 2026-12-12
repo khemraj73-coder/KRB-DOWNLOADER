@@ -51,7 +51,7 @@ build.bat
 
 ## Portable mode
 
-To keep settings and history beside a portable copy, create an empty file named `portable.flag` next to `KRB DOWNLOADER.exe`. The app will store its `data/` directory beside the executable. Without this marker, settings and history stay in the normal per-user application-data directory.
+To keep settings and history beside a portable copy, create an empty file named `portable.flag` next to `KRB DOWNLOADER.exe`. The app will store its `data/` directory beside the executable. Use this only in a user-writable folder (such as a USB drive or your Downloads folder), not under Program Files. Without this marker, settings and history stay in the normal per-user application-data directory.
 
 ## Desktop features
 
