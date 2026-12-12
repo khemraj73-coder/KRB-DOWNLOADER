@@ -44,5 +44,10 @@
   "history_not_saved": "This link contains a query or credentials, so it is not saved in history.",
   "welcome_title": "Welcome to KRB DOWNLOADER",
   "welcome_text": "Choose where downloads should be saved. Clipboard monitoring and browser handoff stay off until you enable them.",
-  "continue_setup": "Continue"
+  "continue_setup": "Continue",
+  "settings_max_concurrent": "Maximum simultaneous downloads (1–16)",
+  "settings_speed_limit": "Global speed limit (bytes/second; 0 = unlimited)",
+  "save_settings": "Save settings",
+  "settings_restart_note": "Concurrency and speed-limit changes apply after restarting the app.",
+  "settings_saved": "Settings saved."
 }
