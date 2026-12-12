@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import concurrent.futures
 import email.message
-import json
 import math
 import os
 import queue
@@ -223,6 +222,8 @@ class HttpDownloader:
                                 break
                             output.write(data)
                             offset += len(data)
+                            with self._lock:
+                                self._meter.add(len(data))
                             state["downloaded"] = offset
                             self._save(part, state_path, state)
                             self._emit(status="downloading", downloaded=offset, total=state.get("size"),
