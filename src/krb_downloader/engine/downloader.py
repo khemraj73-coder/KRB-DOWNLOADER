@@ -223,10 +223,19 @@ class HttpDownloader:
         self.chunk_size, self.events, self.callback = chunk_size, event_queue, progress_callback
         self.rate_limiter = rate_limiter
         if proxies is not None:
+            if not isinstance(proxies, dict) or not set(proxies).issubset({"http", "https"}):
+                raise ValueError("Proxy mapping must contain only http and/or https.")
             for proxy in proxies.values():
-                parsed_proxy = urllib.parse.urlsplit(proxy)
-                if parsed_proxy.username is not None or parsed_proxy.password is not None:
-                    raise ValueError("Proxy credentials must not be embedded in proxy URLs.")
+                try:
+                    parsed_proxy = urllib.parse.urlsplit(proxy)
+                    _proxy_port = parsed_proxy.port
+                except (TypeError, ValueError) as exc:
+                    raise ValueError("Invalid proxy URL.") from exc
+                if (parsed_proxy.scheme.lower() not in {"http", "https"}
+                        or not parsed_proxy.hostname or parsed_proxy.username is not None
+                        or parsed_proxy.password is not None or parsed_proxy.query
+                        or parsed_proxy.fragment):
+                    raise ValueError("Proxy URLs must be credential-free HTTP/HTTPS URLs.")
         handlers = [SafeRedirectHandler()]
         if proxies is not None:
             handlers.insert(0, urllib.request.ProxyHandler(proxies))
