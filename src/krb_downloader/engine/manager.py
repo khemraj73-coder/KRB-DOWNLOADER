@@ -39,7 +39,7 @@ class DownloadManager:
     def add(self, url: str, destination: Path | str, filename: str | None = None,
             priority: int = 0, category: str = "Other") -> str:
         item_id = uuid.uuid4().hex
-        entry = self.queue.add(item_id, url, str(destination), priority, category, filename)
+        self.queue.add(item_id, url, str(destination), priority, category, filename)
         self._emit(status="queued", id=item_id, url=url, category=category)
         self._wake.set()
         return item_id
