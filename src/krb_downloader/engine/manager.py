@@ -20,7 +20,7 @@ class DownloadManager:
                  schedule: Schedule | None = None) -> None:
         self.queue = DownloadQueue(max_concurrent=max_concurrent)
         self.chunk_size = (256 * 1024 if speed_limit_bps <= 0 else
-                           min(256 * 1024, max(1024, speed_limit_bps // 5)))
+                           min(256 * 1024, max(1, speed_limit_bps // 5)))
         self.limiter = TokenBucket(speed_limit_bps, capacity=self.chunk_size)
         self.callback = event_callback
         self.schedule = schedule or Schedule()
