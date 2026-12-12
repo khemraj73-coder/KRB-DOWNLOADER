@@ -47,8 +47,6 @@ def test_manager_restores_stable_history_id(tmp_path):
         manager.close()
 
 def test_manager_cleans_partial_files_after_explicit_active_cancel(monkeypatch, tmp_path):
-    import time
-
     from krb_downloader.engine import manager as manager_module
     from krb_downloader.engine.downloader import DownloadError
 
