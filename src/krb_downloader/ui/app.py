@@ -7,6 +7,7 @@ import os
 import queue
 import re
 import secrets
+import sys
 import tkinter as tk
 from pathlib import Path
 from urllib.parse import unquote
@@ -22,7 +23,9 @@ from krb_downloader._meta import __app_name__
 from krb_downloader.engine.categories import categorise
 from krb_downloader.engine.manager import DownloadManager
 from krb_downloader.engine.metrics import SpeedHistory
-from krb_downloader.engine.storage import HistoryStore, load_settings, save_settings
+from krb_downloader.engine.storage import (
+    HistoryStore, load_settings, resolve_data_directory, save_settings,
+)
 from krb_downloader.i18n import Translator
 from krb_downloader.integrations.loopback import start_loopback_server
 from krb_downloader.themes import load_theme
@@ -31,8 +34,9 @@ from krb_downloader.themes import load_theme
 class DownloaderApp(ctk.CTk):
     def __init__(self) -> None:
         super().__init__()
-        data_root = Path(os.environ.get("LOCALAPPDATA", Path.home() / ".local" / "share"))
-        self.data_dir = data_root / "KRB DOWNLOADER"
+        app_dir = (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False)
+                   else Path(__file__).resolve().parents[3])
+        self.data_dir = resolve_data_directory(app_dir / "portable.flag")
         self.settings_path = self.data_dir / "settings.json"
         self.settings = load_settings(self.settings_path)
         self.history = HistoryStore(self.data_dir / "history.sqlite3")
