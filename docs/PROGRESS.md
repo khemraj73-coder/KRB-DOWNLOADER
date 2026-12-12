@@ -106,8 +106,8 @@ The current GitHub Actions run is the authority for automated status. A previous
 - Tests use local generated HTTP fixtures and local protocol test doubles; no copyrighted third-party download sources are used.
 - CI evidence is automated build/test evidence only; it does not establish manual Windows GUI, clean-VM installer, independent protocol-server or real-browser validation.
 - Source commit `afe71b9fc6e86ae27bc221f30969e9d30532c73d` passed run 538: Python 3.12–3.15 tests, Ruff, dependency-notice checks, documentation link/version checks, Windows tests, executable build, Inno Setup installer compilation, checksum generation and artifact upload all succeeded. [Run 538](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49024200559).
-- Documentation follow-up commit `67474d71c49c76170f9e784a64ff8e61fc0fbeab` passed run 549: Python 3.12–3.15 tests, Ruff, dependency-notice checks, documentation checks, Windows executable build, Inno Setup installer compilation, SHA-256 generation and artifact upload all succeeded. [Run 549](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49025379278).
-- The Windows CI artifact `KRB-DOWNLOADER-Windows-CI` (26,655,790 bytes) was uploaded successfully; it expires on 2027-03-12. Its artifact SHA-256 digest is recorded by GitHub.
+- Documentation follow-up commit `67474d71c49c76170f9e784a64ff8e61fc0fbeab` passed run 549. The latest main commit `9b9392d054a99601952dc3ce6898bcd5c2f702e0` passed run 556: Python 3.12–3.15 tests, Ruff, dependency-notice checks, documentation checks, Windows executable build, Inno Setup installer compilation, SHA-256 generation and artifact upload all succeeded. [Run 556](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49025913235).
+- The Windows CI artifact `KRB-DOWNLOADER-Windows-CI` (26,655,849 bytes) was uploaded successfully by run 556; it expires on 2027-03-12. GitHub reports artifact archive digest `sha256:1720ce188ac79f3d471365abf8f84b57e861d51e82eb81db1715df9546dc79fb`.
 - No manual Windows desktop, clean-VM installer or real-browser test is claimed in this session.
 
 ## Release blockers / human review
@@ -120,4 +120,4 @@ The current GitHub Actions run is the authority for automated status. A previous
 - Installer signing, trademark/legal review and clean-VM/real-browser/manual validation.
 - Release workflows now generate `Output/SHA256SUMS.txt`; verify the checksum against the published installer during release sign-off.
 - Do not tag or announce v1.0 while any critical automated or human gate remains open.
-- Documentation link/version checks are now part of both CI and tag-release workflows; the latest fully completed baseline run 549 passed.
+- Documentation link/version checks are now part of both CI and tag-release workflows; latest fully completed current-head validation is run 556.
