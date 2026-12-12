@@ -6,9 +6,11 @@ from __future__ import annotations
 import os
 import queue
 import re
+import secrets
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox
+from urllib.parse import urlsplit
 
 try:
     import customtkinter as ctk
@@ -20,6 +22,7 @@ from krb_downloader.engine.manager import DownloadManager
 from krb_downloader.engine.metrics import SpeedHistory
 from krb_downloader.engine.storage import HistoryStore, load_settings, save_settings
 from krb_downloader.i18n import Translator
+from krb_downloader.integrations.loopback import start_loopback_server
 from krb_downloader.themes import load_theme
 
 
@@ -51,6 +54,8 @@ class DownloaderApp(ctk.CTk):
         )
         self.manager.start()
         self._last_clipboard = ""
+        self.handoff_server = None
+        self.handoff_thread = None
         self.title(__app_name__)
         self.geometry("920x700")
         self.minsize(740, 560)
@@ -82,6 +87,9 @@ class DownloaderApp(ctk.CTk):
         self.add_button = ctk.CTkButton(toolbar, text=self.tr("add_url"),
                                         command=self._add_url)
         self.add_button.pack(side="left")
+        self.handoff_button = ctk.CTkButton(
+            toolbar, text=self.tr("browser_handoff"), command=self._configure_handoff)
+        self.handoff_button.pack(side="left", padx=10)
         self.clipboard_checkbox = ctk.CTkCheckBox(
             toolbar, text=self.tr("clipboard_monitor"), command=self._toggle_clipboard)
         self.clipboard_checkbox.pack(side="left", padx=12)
@@ -133,6 +141,7 @@ class DownloaderApp(ctk.CTk):
         self.rows.configure(label_text=self.tr("downloads"))
         self.footer.configure(text=self.tr("disclaimer"))
         self.add_button.configure(text=self.tr("add_url"))
+        self.handoff_button.configure(text=self.tr("browser_handoff"))
         self.clipboard_checkbox.configure(text=self.tr("clipboard_monitor"))
         self.theme_menu.configure(values=[self.tr("theme_dark"), self.tr("theme_light")])
         self.theme_menu.set(self.tr("theme_dark") if self.theme_name == "dark"
@@ -158,6 +167,60 @@ class DownloaderApp(ctk.CTk):
                 if messagebox.askyesno(__app_name__, self.tr("clipboard_prompt"), parent=self):
                     self._start_download(value)
         self.after(1000, self._poll_clipboard)
+
+    def _configure_handoff(self) -> None:
+        dialog = ctk.CTkToplevel(self)
+        dialog.title(self.tr("browser_handoff"))
+        dialog.geometry("560x210")
+        dialog.transient(self)
+        dialog.grab_set()
+        ctk.CTkLabel(dialog, text=self.tr("extension_origin")).pack(
+            anchor="w", padx=18, pady=(18, 6))
+        origin_entry = ctk.CTkEntry(
+            dialog, placeholder_text="chrome-extension://<extension-id>")
+        origin_entry.pack(fill="x", padx=18, pady=6)
+        if self.handoff_server is not None:
+            ctk.CTkLabel(dialog, text="Handoff is currently active on 127.0.0.1:8765").pack(
+                anchor="w", padx=18, pady=6)
+            ctk.CTkButton(dialog, text=self.tr("stop_handoff"),
+                          command=lambda: (self._stop_handoff(), dialog.destroy())).pack(
+                anchor="e", padx=18, pady=12)
+            return
+
+        def start() -> None:
+            origin = origin_entry.get().strip()
+            parsed = urlsplit(origin)
+            if (parsed.scheme not in {"chrome-extension", "moz-extension"}
+                    or not parsed.netloc or parsed.path or parsed.query or parsed.fragment):
+                messagebox.showerror(self.tr("app_title"), self.tr("invalid_url"), parent=dialog)
+                return
+            token = secrets.token_urlsafe(36)
+            try:
+                server, thread = start_loopback_server(
+                    token, {origin},
+                    lambda url, filename: self.manager.add(url, self.download_dir, filename),
+                    port=8765,
+                )
+            except OSError as exc:
+                messagebox.showerror(self.tr("app_title"), str(exc), parent=dialog)
+                return
+            self.handoff_server, self.handoff_thread = server, thread
+            self.clipboard_clear()
+            self.clipboard_append(token)
+            messagebox.showinfo(self.tr("browser_handoff"), self.tr("handoff_ready"), parent=dialog)
+            dialog.destroy()
+
+        ctk.CTkButton(dialog, text=self.tr("start_handoff"), command=start).pack(
+            anchor="e", padx=18, pady=16)
+
+    def _stop_handoff(self) -> None:
+        if self.handoff_server is not None:
+            self.handoff_server.shutdown()
+            self.handoff_server.server_close()
+            if self.handoff_thread is not None:
+                self.handoff_thread.join(timeout=2)
+        self.handoff_server = None
+        self.handoff_thread = None
 
     def _add_url(self) -> None:
         dialog = ctk.CTkToplevel(self)
@@ -269,6 +332,7 @@ class DownloaderApp(ctk.CTk):
             "download_directory": str(self.download_dir),
         })
         save_settings(self.settings_path, self.settings)
+        self._stop_handoff()
         self.manager.close(wait=False)
         self.destroy()
 
