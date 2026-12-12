@@ -1,6 +1,6 @@
 # Privacy
 
-Local-first: no telemetry, analytics, advertising, account or data collection. Download state is stored beside the output file; settings and download history are stored locally in the user's application-data directory.
+Local-first: no telemetry, analytics, advertising, account or data collection. Download state is stored beside the output file; settings and download history are stored locally in the user's application-data directory. Resume state stores URL and request-header fingerprints rather than raw URLs or header values. Query-signed or credential-bearing links are not saved in download history, and older such history entries are purged when read.
 
 Clipboard monitoring is optional and off by default. When enabled, the app checks the local clipboard for HTTP/HTTPS URLs and asks before adding a download. It does not silently download clipboard contents.
 
