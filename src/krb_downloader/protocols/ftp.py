@@ -9,7 +9,7 @@ import urllib.parse
 from pathlib import Path
 from collections.abc import Callable
 
-from krb_downloader.engine.downloader import DownloadError, resolve_conflict
+from krb_downloader.engine.downloader import DownloadError, ensure_safe_partial_paths, resolve_conflict
 
 
 class FTPDownloader:
@@ -47,6 +47,7 @@ class FTPDownloader:
         if conflict == "skip" and target.exists():
             return target
         part = target.with_name(target.name + ".part")
+        ensure_safe_partial_paths(part)
         user = urllib.parse.unquote(parsed.username or "anonymous")
         password = urllib.parse.unquote(parsed.password or "anonymous@")
         if (len(user) > 256 or len(password) > 1024
