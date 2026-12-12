@@ -17,6 +17,12 @@ install.bat
 run.bat
 ```
 
+Windows को executable र installer बनाउन (installer का लागि Inno Setup 6 आवश्यक छ):
+
+```bat
+build.bat
+```
+
 CLI प्रयोग गर्न:
 
 ```bat
