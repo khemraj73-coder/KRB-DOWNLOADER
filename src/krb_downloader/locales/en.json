@@ -41,5 +41,8 @@
   "pause": "Pause",
   "resume": "Resume",
   "cancelled": "Cancelled",
-  "history_not_saved": "This link contains a query or credentials, so it is not saved in history."
+  "history_not_saved": "This link contains a query or credentials, so it is not saved in history.",
+  "welcome_title": "Welcome to KRB DOWNLOADER",
+  "welcome_text": "Choose where downloads should be saved. Clipboard monitoring and browser handoff stay off until you enable them.",
+  "continue_setup": "Continue"
 }
