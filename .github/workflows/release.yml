@@ -16,7 +16,15 @@ jobs:
       - run: python -m ruff check .
       - run: python scripts/check_licenses.py
       - run: python setup.py build_exe
+      - run: choco install innosetup --yes --no-progress
+      - run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\krb_downloader.iss'
       - uses: actions/upload-artifact@v4
         with:
           name: KRB-DOWNLOADER-Windows
-          path: build/KRB-DOWNLOADER/**
+          path: |
+            build/KRB-DOWNLOADER/**
+            Output/KRB-DOWNLOADER-Setup.exe
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: Output/KRB-DOWNLOADER-Setup.exe
