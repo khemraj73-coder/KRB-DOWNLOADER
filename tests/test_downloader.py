@@ -172,7 +172,7 @@ def test_cross_origin_redirect_drops_sensitive_headers():
     assert "Authorization" not in redirected.headers
     assert "Cookie" not in redirected.headers
     assert "Proxy-Authorization" not in redirected.headers
-    assert "X-trace" not in redirected.headers
+    assert redirected.headers["X-trace"] == "keep"
 
 
 def test_same_origin_redirect_keeps_authorization_header():
