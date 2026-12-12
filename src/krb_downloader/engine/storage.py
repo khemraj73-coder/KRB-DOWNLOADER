@@ -125,8 +125,12 @@ class HistoryStore:
             for row in list(db.execute("SELECT id,url FROM downloads")):
                 try:
                     parsed = urlsplit(row["url"])
+                    _ = parsed.port
                     sensitive = bool(
-                        parsed.username or parsed.password or parsed.query or parsed.fragment
+                        parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname
+                        or parsed.username is not None or parsed.password is not None
+                        or parsed.query or parsed.fragment or "?" in row["url"]
+                        or "#" in row["url"]
                     )
                 except ValueError:
                     sensitive = True
