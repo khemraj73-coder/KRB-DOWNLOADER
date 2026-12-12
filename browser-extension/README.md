@@ -13,4 +13,4 @@ This optional extension adds one context-menu action for a link the user explici
 
 The extension has host permission only for `http://127.0.0.1:8765/*`. The desktop listener must bind only to 127.0.0.1, require the bearer token and exact extension-origin allowlist, and reject non-HTTP(S) URLs. The extension does not send data to any remote service.
 
-The extension and desktop handoff are optional and should remain disabled until the user pairs them.
+The extension and desktop handoff are optional and should remain disabled until the user pairs them. A fresh token is generated whenever the desktop handoff is started; pair again after restarting the desktop app or stopping and starting the listener.
