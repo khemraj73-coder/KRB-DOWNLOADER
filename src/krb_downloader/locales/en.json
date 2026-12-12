@@ -26,5 +26,9 @@
   "cancel": "Cancel",
   "close": "Close",
   "advanced": "Advanced",
-  "ready": "Ready"
+  "ready": "Ready",
+  "clipboard_monitor": "Monitor clipboard for links",
+  "theme_dark": "Dark",
+  "theme_light": "Light",
+  "clipboard_prompt": "A direct download link was copied. Add it to KRB DOWNLOADER?"
 }
