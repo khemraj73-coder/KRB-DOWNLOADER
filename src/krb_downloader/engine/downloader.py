@@ -237,7 +237,7 @@ class HttpDownloader:
                         or not parsed_proxy.hostname or parsed_proxy.username is not None
                         or parsed_proxy.password is not None or parsed_proxy.query
                         or parsed_proxy.fragment):
-                    raise ValueError("Proxy URLs must be credential-free HTTP/HTTPS URLs.")
+                    raise ValueError("Proxy credentials are not accepted; use credential-free HTTP/HTTPS URLs.")
         handlers = [SafeRedirectHandler()]
         if proxies is not None:
             handlers.insert(0, urllib.request.ProxyHandler(proxies))
