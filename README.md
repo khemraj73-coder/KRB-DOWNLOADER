@@ -10,7 +10,7 @@ A privacy-first general-purpose download manager. The repository currently imple
 
 ## Project status
 
-Pre-release development. The application is not yet v1.0 or Windows-release-ready. Automated CI must pass on the current commit, and Windows clean-VM, real-browser, accessibility, licence and security reviews remain release gates. See [progress](docs/PROGRESS.md), the [master plan](docs/MASTER_PLAN.md) and the [Nepali quick start](QUICK_START.ne.md).
+Pre-release development. The application is not yet v1.0 or Windows-release-ready. Automated CI must pass on the current commit, and Windows clean-VM, real-browser, accessibility, licence and security reviews remain release gates. See [progress](docs/PROGRESS.md), the [master plan](docs/MASTER_PLAN.md), the [v1.0 release checklist](docs/RELEASE_CHECKLIST.md) and the [Nepali quick start](QUICK_START.ne.md).
 
 ## Install
 
