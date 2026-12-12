@@ -89,6 +89,8 @@ def resolve_conflict(directory: Path, filename: str, conflict: str = "rename") -
     if conflict not in {"rename", "overwrite", "skip", "ask"}:
         raise ValueError("conflict must be ask, rename, overwrite, or skip")
     target = Path(directory) / safe_filename(filename)
+    if target.is_dir() and conflict != "rename":
+        raise DownloadError(f"Destination is a directory, not a file: {target}")
     if not target.exists() or conflict == "overwrite":
         return target
     if conflict == "skip":
