@@ -1,6 +1,11 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Khemraj Bhattarai
 """cx_Freeze build configuration for Windows desktop releases."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+
 from cx_Freeze import Executable, setup
 
 from krb_downloader._meta import __app_name__, __version__
