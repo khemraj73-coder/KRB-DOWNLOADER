@@ -186,6 +186,8 @@ class DownloaderApp(ctk.CTk):
         ctk.CTkLabel(dialog, text=self.tr("welcome_text"),
                      wraplength=510, justify="left").pack(
             anchor="w", padx=20, pady=8)
+        ctk.CTkLabel(dialog, text=self.tr("disclaimer"), wraplength=510,
+                     justify="left").pack(anchor="w", padx=20, pady=4)
         folder_label = ctk.CTkLabel(dialog, text=str(self.download_dir), wraplength=500)
         folder_label.pack(anchor="w", padx=20, pady=8)
 
