@@ -168,3 +168,13 @@ def test_normal_mode_uses_user_data_directory(tmp_path):
     assert resolve_data_directory(marker, local_app_data=tmp_path / "profile") == (
         tmp_path / "profile" / "KRB DOWNLOADER"
     )
+
+
+def test_active_paused_entry_can_be_cancelled():
+    queue = DownloadQueue()
+    queue.add("active", "https://example.test/file", ".")
+    entry = queue.claim()
+    queue.pause(entry.id)
+    queue.cancel(entry.id)
+    queue.finish(entry.id, error="cancelled")
+    assert entry.state == "cancelled"
