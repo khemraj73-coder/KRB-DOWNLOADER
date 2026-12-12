@@ -190,7 +190,13 @@ class HttpDownloader:
         if resume and part.exists() and state_path.exists():
             try:
                 candidate = load_state(state_path)
-                if all(candidate.get(key) == value for key, value in identity.items()):
+                has_validator = bool(identity.get("etag") or identity.get("last_modified"))
+                candidate_downloaded = int(candidate.get("downloaded", 0))
+                if (has_validator
+                        and all(candidate.get(key) == value for key, value in identity.items())
+                        and 0 <= candidate_downloaded
+                        and (info["size"] is None or candidate_downloaded <= info["size"])
+                        and part.stat().st_size >= candidate_downloaded):
                     state = candidate
             except (OSError, ValueError):
                 pass
@@ -287,13 +293,26 @@ class HttpDownloader:
             return
         count = min(self.segments, size)
         width = math.ceil(size / count)
-        completed = {int(value) for value in state.get("completed", [])
-                     if 0 <= int(value) < count}
+        completed = set()
+        raw_completed = state.get("completed", [])
+        if isinstance(raw_completed, list):
+            for value in raw_completed:
+                try:
+                    index = int(value)
+                except (TypeError, ValueError):
+                    continue
+                if 0 <= index < count:
+                    completed.add(index)
         stored_offsets = state.get("segment_offsets", {})
+        if not isinstance(stored_offsets, dict):
+            stored_offsets = {}
         self._segment_progress = {}
         for index in range(count):
             segment_length = min(size - index * width, width)
-            stored = int(stored_offsets.get(str(index), 0))
+            try:
+                stored = int(stored_offsets.get(str(index), 0))
+            except (TypeError, ValueError):
+                stored = 0
             if index in completed:
                 stored = segment_length
             self._segment_progress[index] = min(max(stored, 0), segment_length)
