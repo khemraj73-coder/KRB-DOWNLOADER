@@ -18,7 +18,7 @@ except ImportError as exc:  # pragma: no cover
     raise SystemExit("Install the GUI with: python -m pip install -e '.[gui]'") from exc
 
 from krb_downloader._meta import __app_name__
-from krb_downloader.engine.categories import categorise
+from krb_downloader.engine.downloader import DownloadError
 from krb_downloader.engine.manager import DownloadManager
 from krb_downloader.engine.metrics import SpeedHistory
 from krb_downloader.engine.storage import (
@@ -27,6 +27,7 @@ from krb_downloader.engine.storage import (
 from krb_downloader.i18n import Translator
 from krb_downloader.integrations.loopback import start_loopback_server
 from krb_downloader.themes import load_theme
+from krb_downloader.ui.links import download_metadata
 
 
 class DownloaderApp(ctk.CTk):
@@ -370,19 +371,12 @@ class DownloaderApp(ctk.CTk):
     def _start_download(self, url: str) -> None:
         try:
             if len(url) > 8192 or any(ord(char) < 32 or ord(char) == 127 for char in url):
-                raise ValueError("invalid URL")
-            parsed = urlsplit(url)
-            _port = parsed.port
-        except ValueError:
-            parsed = None
-        if (parsed is None or parsed.scheme.lower() not in {"http", "https"}
-                or not parsed.hostname or parsed.username is not None
-                or parsed.password is not None):
+                raise DownloadError("Invalid download URL.")
+            filename_hint, category = download_metadata(url)
+        except (DownloadError, ValueError):
             messagebox.showerror(self.tr("app_title"), self.tr("invalid_url"), parent=self)
             return
 
-        filename_hint = Path(unquote(parsed.path)).name or parsed.hostname or "download"
-        category = categorise(filename_hint)
         colors = self.theme["colors"]
         card = ctk.CTkFrame(self.rows, corner_radius=10, fg_color=colors["surface"])
         card.pack(fill="x", padx=8, pady=6)
@@ -396,7 +390,8 @@ class DownloaderApp(ctk.CTk):
         progress_bar = ctk.CTkProgressBar(card, progress_color=colors["accent"])
         progress_bar.set(0)
         progress_bar.pack(fill="x", padx=12, pady=(4, 8))
-        item_id = self.manager.add(url, self.download_dir, category=category)
+        item_id = self.manager.add(
+            url, self.download_dir, filename=filename_hint, category=category)
         self.progress_bars[item_id] = progress_bar
         pause_button = ctk.CTkButton(
             action_row, text=self.tr("pause"), width=82,
