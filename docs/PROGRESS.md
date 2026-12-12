@@ -9,7 +9,7 @@ Active pre-release development. The repository now contains an integrated engine
 - [ ] Phase 1 — HTTP/HTTPS engine: segmentation, validator-backed partial resume, state privacy, retries, checksum, headers and proxy support exist; work stealing and broader fault injection remain.
 - [ ] Phase 2 — queue/scheduler/limits/categories/history/settings: manager, pause/resume/cancel, concurrency, limiter, scheduler, persistence and queue restoration exist; more integration and restart tests remain.
 - [ ] Phase 3 — GUI foundation: CustomTkinter shell, Add URL, queue rows, live progress, locale/theme and history exist; manual Windows UI testing remains.
-- [ ] Phase 4 — GUI polish: speed graph, Hindi, live themes, keyboard shortcuts and opt-in clipboard monitor exist; tray, notifications, drag/drop, wizard, advanced settings and accessibility remain.
+- [ ] Phase 4 — GUI polish: speed graph, Hindi, live themes, keyboard shortcuts and opt-in clipboard monitor exist; tray, notifications, drag/drop, advanced mode and accessibility remain.
 - [ ] Phase 5 — FTP/FTPS and plain HLS: adapters and CLI integration exist; local FTP/FTPS integration and broader HLS tests remain.
 - [ ] Phase 6 — browser handoff: opt-in pairing UI, ephemeral token, authenticated loopback server and context-menu extension exist; browser end-to-end and permission review remain.
 - [ ] Phase 7 — packaging: cx_Freeze, Inno Setup and Windows CI/release workflows exist; current-head build and clean-VM install/upgrade/uninstall remain.
@@ -28,7 +28,7 @@ Active pre-release development. The repository now contains an integrated engine
 - [x] Resume state stores URL/header hashes, never raw URL query strings or header values.
 - [x] Sliding-window/EMA/average speed, ETA when known, per-segment speed and progress callbacks.
 - [x] Thread-safe events, pause/resume/cancel controls, CLI.
-- [x] Optional SHA-256 integrity check, custom headers and HTTP/HTTPS proxy configuration.
+- [x] Optional SHA-256 integrity check, custom headers and HTTP/HTTPS proxy configuration; proxy URLs with embedded credentials are rejected.
 - [ ] Dynamic segment reallocation/work stealing.
 - [ ] More fault-injection tests: disk full, validator mutation, server range mutation, long-running pause/resume and corrupted partial files.
 
@@ -38,14 +38,14 @@ Active pre-release development. The repository now contains an integrated engine
 - [x] Shared token-bucket bandwidth limiter and start/stop schedule gate.
 - [x] Extension-based categories, SQLite history and atomic JSON settings.
 - [x] Queued/downloading/paused items restored from local history; HTTP engine resumes matching sidecar state.
-- [ ] UI controls for schedule, categories and full settings/history management.
+- [ ] UI controls for concurrency, global speed limit and download folder; schedule and editable categories remain.
 - [ ] Extensive concurrent cancellation, process-crash and queue-restoration tests.
 
 ### Phase 3/4 — desktop UI
 - [x] Optional CustomTkinter shell and GUI launcher.
 - [x] Nepali default; English and Hindi locales with English fallback.
 - [x] Dark/light JSON themes, live theme switching and schema validation.
-- [x] Add URL, folder selection, queue rows, pause/resume/cancel, local history and settings.
+- [x] Add URL, folder selection, queue rows, pause/resume/cancel, local history, first-run wizard and settings dialog.
 - [x] Live speed/ETA and 60-second speed graph.
 - [x] Keyboard shortcuts Ctrl+N and Ctrl+Q.
 - [x] Clipboard monitoring is opt-in/off by default and asks before adding links.
