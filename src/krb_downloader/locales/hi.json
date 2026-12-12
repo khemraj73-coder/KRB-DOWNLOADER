@@ -37,5 +37,8 @@
   "stop_handoff": "कनेक्शन बंद करें",
   "handoff_token": "कनेक्शन Token",
   "handoff_ready": "कनेक्शन Token कॉपी हो गया। इसे एक्सटेंशन के Options में डालें।",
-  "invalid_origin": "Chrome या Firefox एक्सटेंशन का सटीक Origin दर्ज करें।"
+  "invalid_origin": "Chrome या Firefox एक्सटेंशन का सटीक Origin दर्ज करें।",
+  "pause": "रोकें",
+  "resume": "फिर शुरू करें",
+  "cancelled": "रद्द किया गया"
 }
