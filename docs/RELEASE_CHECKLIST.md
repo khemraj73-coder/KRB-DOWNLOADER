@@ -3,7 +3,7 @@
 Do not publish a v1.0 tag or announce Windows distribution until every required item is checked by a maintainer.
 
 ## Automated gates
-- [x] Current default-branch CI is green on Python 3.12, 3.13, 3.14 and 3.15 (run 541, commit `afe71b9`).
+- [x] Current default-branch CI is green on Python 3.12, 3.13, 3.14 and 3.15 (run 541, commit `e22f0e5`).
 - [x] `python scripts/check_docs.py` passes for local Markdown links and citation/application version parity (run 541).
 - [x] Pytest, Ruff and dependency-notice checks pass on documentation commit `e22f0e5` (run 541); later commits in this documentation update did not change application code.
 - [x] Windows executable and Inno Setup installer build from documentation commit `e22f0e5` (run 541); later commits in this documentation update did not change application code.
