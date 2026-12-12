@@ -315,6 +315,9 @@ class HttpDownloader:
                 key: value for key, value in effective_headers.items()
                 if not SafeRedirectHandler._is_sensitive(key)
             }
+        # The probe already followed redirects; subsequent segment requests go
+        # directly to the final URL, so apply the same cross-origin policy here.
+        headers = effective_headers
         identity = {
             "url_hash": hashlib.sha256(info["url"].encode("utf-8")).hexdigest(),
             "headers_hash": hashlib.sha256("\n".join(
