@@ -35,6 +35,7 @@ class HistoryStore:
 
     def _connect(self) -> sqlite3.Connection:
         connection = sqlite3.connect(self.path, timeout=10)
+        connection.execute("PRAGMA secure_delete=ON")
         connection.row_factory = sqlite3.Row
         return connection
 
@@ -94,6 +95,7 @@ class HistoryStore:
                 "SELECT * FROM downloads ORDER BY created_at DESC LIMIT ?", (limit,)
             )]
             safe_rows = []
+            purged = False
             for row in rows:
                 try:
                     parsed = urlsplit(row["url"])
@@ -102,8 +104,12 @@ class HistoryStore:
                     sensitive = True
                 if sensitive:
                     db.execute("DELETE FROM downloads WHERE id=?", (row["id"],))
+                    purged = True
                 else:
                     safe_rows.append(row)
+            if purged:
+                db.commit()
+                db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             return safe_rows
 
 
@@ -114,7 +120,7 @@ def load_settings(path: Path | str) -> dict[str, Any]:
     try:
         with target.open(encoding="utf-8") as stream:
             loaded = json.load(stream)
-    except (OSError, json.JSONDecodeError):
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
         return dict(DEFAULT_SETTINGS)
     if not isinstance(loaded, dict):
         return dict(DEFAULT_SETTINGS)
