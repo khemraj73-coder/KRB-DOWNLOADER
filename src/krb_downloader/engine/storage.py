@@ -21,6 +21,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "download_directory": "",
     "update_checks": False,
     "clipboard_monitor": False,
+    "first_run": True,
 }
 
 
@@ -133,7 +134,7 @@ def load_settings(path: Path | str) -> dict[str, Any]:
             settings[key] = default
     if not isinstance(settings.get("download_directory"), str):
         settings["download_directory"] = ""
-    for key in ("update_checks", "clipboard_monitor"):
+    for key in ("update_checks", "clipboard_monitor", "first_run"):
         if not isinstance(settings.get(key), bool):
             settings[key] = DEFAULT_SETTINGS[key]
     return settings
