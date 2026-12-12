@@ -1,0 +1,49 @@
+# v1.0 release checklist
+
+Do not publish a v1.0 tag or announce Windows distribution until every required item is checked by a maintainer.
+
+## Automated gates
+- [ ] Current default-branch CI is green on Python 3.12, 3.13, 3.14 and 3.15.
+- [ ] Pytest, Ruff and dependency-notice checks pass on the exact release commit.
+- [ ] Windows executable and Inno Setup installer build from the exact release commit.
+- [ ] Release artifacts include SHA-256 checksums and accurate version metadata.
+- [ ] Package inspection confirms required locales, themes, CustomTkinter resources and TLS certificates are bundled.
+- [ ] No prohibited dependency or unlicensed bundled asset is present.
+
+## Windows manual QA
+- [ ] Clean Windows 10 VM: install, launch, add/download a rights-cleared local test file, close and relaunch.
+- [ ] Clean Windows 11 VM: same smoke test.
+- [ ] Verify Nepali/English/Hindi text, Devanagari rendering, HiDPI and dark/light themes.
+- [ ] Verify pause, resume, cancel, queue recovery, schedule gate, global speed limit and history.
+- [ ] Verify normal per-user data path and portable.flag data path.
+- [ ] Verify upgrade from previous version, uninstall and user-data retention/removal behavior.
+- [ ] Confirm no downloaded file is executed automatically.
+
+## Protocol and browser review
+- [ ] Independent FTP and FTPS interoperability review; verify certificate validation and protected data channel.
+- [ ] Rights-cleared finite HLS sample; verify unsupported/encrypted features are refused.
+- [ ] Chrome and Edge extension pairing and user-selected context-menu action.
+- [ ] Firefox temporary extension pairing; permanent distribution is not claimed without Mozilla signing.
+- [ ] Verify loopback listener, exact origin, Host validation, token lifecycle and extension permissions.
+
+## Security, privacy and legal
+- [ ] Review redirects, proxy/header handling, URL/path safety, state recovery and cancellation cleanup.
+- [ ] Verify no query-signed URLs, credentials, cookies, Authorization values or proxy secrets persist in history/state/settings.
+- [ ] Review direct/transitive dependency and asset licences; update THIRD_PARTY_NOTICES.md.
+- [ ] Trademark search/clearance for “KRB DOWNLOADER”.
+- [ ] Review privacy statement, disclaimers, support contact and distribution jurisdictions.
+- [ ] No critical security, correctness, data-loss or accessibility blocker remains.
+
+## Release metadata and community
+- [ ] Update CHANGELOG.md and release notes.
+- [ ] Verify README/README.ne.md install, upgrade, uninstall and portable-mode instructions.
+- [ ] Confirm issue templates, contributing guide and code of conduct.
+- [ ] Capture original screenshots from a manually tested release build.
+- [ ] Tag only the reviewed commit; publish checksums and rollback instructions.
+
+## Sign-off
+- Maintainer: Khemraj Bhattarai
+- Release version:
+- Release commit:
+- Date:
+- Unresolved risks accepted (if any):
