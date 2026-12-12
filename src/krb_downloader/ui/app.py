@@ -43,6 +43,7 @@ class DownloaderApp(ctk.CTk):
         self.download_dir = Path(self.settings.get("download_directory") or Path.home() / "Downloads")
         self.events: queue.Queue = queue.Queue()
         self.row_by_id: dict[str, ctk.CTkLabel] = {}
+        self.progress_bars: dict[str, ctk.CTkProgressBar] = {}
         self.action_buttons: dict[str, tuple[ctk.CTkButton, ctk.CTkButton]] = {}
         self.cards: list[ctk.CTkFrame] = []
         self.speed_history = SpeedHistory(60)
@@ -140,6 +141,8 @@ class DownloaderApp(ctk.CTk):
         self.graph.configure(background=colors["surface"])
         for card in self.cards:
             card.configure(fg_color=colors["surface"])
+        for bar in self.progress_bars.values():
+            bar.configure(progress_color=colors["accent"])
         self._draw_graph()
 
     def _change_theme(self, value: str) -> None:
@@ -389,8 +392,11 @@ class DownloaderApp(ctk.CTk):
         action_row.pack(fill="x", padx=12, pady=(0, 10))
         status = ctk.CTkLabel(action_row, text=self.tr("status_queued"), anchor="w")
         status.pack(side="left", fill="x", expand=True)
-        item_id = self.manager.add(
-            url, self.download_dir, filename=filename_hint, category=category)
+        progress_bar = ctk.CTkProgressBar(card, progress_color=colors["accent"])
+        progress_bar.set(0)
+        progress_bar.pack(fill="x", padx=12, pady=(4, 8))
+        item_id = self.manager.add(url, self.download_dir, category=category)
+        self.progress_bars[item_id] = progress_bar
         pause_button = ctk.CTkButton(
             action_row, text=self.tr("pause"), width=82,
             command=lambda key=item_id: self._pause_download(key))
@@ -423,6 +429,14 @@ class DownloaderApp(ctk.CTk):
             self.cards.append(card)
             ctk.CTkLabel(card, text=record["url"], anchor="w").pack(
                 fill="x", padx=12, pady=(10, 2))
+            progress_bar = ctk.CTkProgressBar(card, progress_color=colors["accent"])
+            total = record.get("total_bytes")
+            downloaded = record.get("downloaded_bytes", 0)
+            if total:
+                progress_bar.set(min(1.0, downloaded / total))
+            else:
+                progress_bar.set(1.0 if record["state"] == "completed" else 0.0)
+            progress_bar.pack(fill="x", padx=12, pady=(4, 8))
             action_row = ctk.CTkFrame(card, fg_color="transparent")
             action_row.pack(fill="x", padx=12, pady=(0, 10))
             state = record["state"]
@@ -448,6 +462,7 @@ class DownloaderApp(ctk.CTk):
                 command=lambda key=item_id: self._cancel_download(key))
             cancel_button.pack(side="right")
             self.row_by_id[item_id] = status
+            self.progress_bars[item_id] = progress_bar
             self.action_buttons[item_id] = (pause_button, cancel_button)
             if state in {"queued", "downloading", "paused"}:
                 self.manager.add(
@@ -502,6 +517,14 @@ class DownloaderApp(ctk.CTk):
                 state = event.get("status")
                 if state == "downloading":
                     speed = event.get("speed", 0)
+                    progress_bar = self.progress_bars.get(item_id)
+                    total = event.get("total")
+                    if progress_bar:
+                        if total:
+                            progress_bar.stop()
+                            progress_bar.set(min(1.0, event.get("downloaded", 0) / total))
+                        else:
+                            progress_bar.start()
                     self.speed_history.add(float(speed))
                     self._draw_graph()
                     eta = event.get("eta_seconds")
@@ -510,6 +533,10 @@ class DownloaderApp(ctk.CTk):
                     self.history.update(item_id, "downloading", event.get("downloaded", 0),
                                         event.get("total"))
                 elif state == "completed":
+                    progress_bar = self.progress_bars.get(item_id)
+                    if progress_bar:
+                        progress_bar.stop()
+                        progress_bar.set(1)
                     widget.configure(text=f'{self.tr("status_completed")}: {event.get("path", "")}')
                     buttons = self.action_buttons.get(item_id)
                     if buttons:
@@ -518,6 +545,9 @@ class DownloaderApp(ctk.CTk):
                     self.history.update(item_id, "completed", event.get("downloaded", 0),
                                         event.get("total"))
                 elif state == "paused":
+                    progress_bar = self.progress_bars.get(item_id)
+                    if progress_bar:
+                        progress_bar.stop()
                     widget.configure(text=self.tr("pause"))
                     buttons = self.action_buttons.get(item_id)
                     if buttons:
@@ -532,6 +562,9 @@ class DownloaderApp(ctk.CTk):
                         buttons[0].configure(text=self.tr("pause"),
                                              command=lambda key=item_id: self._pause_download(key))
                 elif state == "cancelled":
+                    progress_bar = self.progress_bars.get(item_id)
+                    if progress_bar:
+                        progress_bar.stop()
                     widget.configure(text=self.tr("cancelled"))
                     buttons = self.action_buttons.get(item_id)
                     if buttons:
@@ -540,6 +573,9 @@ class DownloaderApp(ctk.CTk):
                     self.history.update(item_id, "cancelled", event.get("downloaded", 0),
                                         event.get("total"))
                 elif state == "failed":
+                    progress_bar = self.progress_bars.get(item_id)
+                    if progress_bar:
+                        progress_bar.stop()
                     widget.configure(text=f'{self.tr("status_failed")}: {event.get("error", "")}')
                     buttons = self.action_buttons.get(item_id)
                     if buttons:
