@@ -63,7 +63,11 @@ class HistoryStore:
         forbidden = {"password", "token", "authorization", "cookie", "secret"}
         if forbidden.intersection(key.lower() for key in item):
             raise ValueError("Credentials must never be stored in download history")
-        parsed = urlsplit(item["url"])
+        url = item["url"]
+        if (not isinstance(url, str) or len(url) > 8192
+                or any(ord(char) < 32 or ord(char) == 127 for char in url)):
+            raise ValueError("Invalid URL is not stored in history")
+        parsed = urlsplit(url)
         if parsed.username or parsed.password or parsed.query or parsed.fragment:
             raise ValueError("Credential-bearing or query-signed URLs are not stored in history")
         with self._connect() as db:
