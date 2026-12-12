@@ -143,18 +143,20 @@ class TokenBucket:
             return 0.0
         with self._lock:
             now = self.clock()
-            if now > self.updated:
-                self.tokens = min(self.capacity,
-                                  self.tokens + (now - self.updated) * self.rate)
-                self.updated = now
+            if now > self._reserved_until:
+                self.tokens = min(
+                    self.capacity, (now - self._reserved_until) * self.rate
+                )
+                self._reserved_until = now
             if self.tokens >= amount:
                 self.tokens -= amount
                 return 0.0
             deficit = amount - self.tokens
             self.tokens = 0.0
-            wait = max(0.0, self._reserved_until - now) + deficit / self.rate
-            self._reserved_until = max(now, self._reserved_until) + deficit / self.rate
-            return wait
+            start = max(now, self._reserved_until)
+            delay = start - now + deficit / self.rate
+            self._reserved_until = start + deficit / self.rate
+            return delay
 
 
 class Schedule:
