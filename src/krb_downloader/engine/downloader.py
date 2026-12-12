@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import concurrent.futures
 import email.message
+import hashlib
+import hmac
 import http.client
 import email.utils
 from datetime import UTC, datetime
@@ -164,7 +166,7 @@ class HttpDownloader:
 
     def download(self, url: str, directory: Path | str, filename: str | None = None,
                  conflict: str = "rename", headers: dict[str, str] | None = None,
-                 resume: bool = True) -> Path:
+                 resume: bool = True, sha256: str | None = None) -> Path:
         try:
             parsed_url = urllib.parse.urlsplit(url)
             _port = parsed_url.port
@@ -232,6 +234,13 @@ class HttpDownloader:
                 self._single(info["url"], part, state, state_path, headers)
         if info["size"] is not None and int(state.get("downloaded", 0)) != info["size"]:
             raise DownloadError("Download is incomplete; the verified byte count does not match the server.")
+        if sha256 is not None:
+            with part.open("rb") as stream:
+                actual = hashlib.file_digest(stream, "sha256").hexdigest()
+            if not hmac.compare_digest(actual.lower(), sha256.lower()):
+                part.unlink(missing_ok=True)
+                state_path.unlink(missing_ok=True)
+                raise DownloadError("SHA-256 checksum does not match.")
         os.replace(part, target)
         state_path.unlink(missing_ok=True)
         self._emit(status="completed", path=str(target), downloaded=target.stat().st_size,
