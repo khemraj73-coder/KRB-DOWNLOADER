@@ -10,7 +10,7 @@ A privacy-first, general-purpose download manager for direct HTTP/HTTPS files. T
 
 ## Status
 
-Project bootstrap and Phase 1 (core HTTP/HTTPS engine) are in progress. See [docs/PROGRESS.md](docs/PROGRESS.md) and [docs/MASTER_PLAN.md](docs/MASTER_PLAN.md).
+Project bootstrap is complete. Phase 1 (core HTTP/HTTPS engine) is in progress; tests have not yet been executed in this editing environment. See [docs/PROGRESS.md](docs/PROGRESS.md). See [docs/PROGRESS.md](docs/PROGRESS.md) and [docs/MASTER_PLAN.md](docs/MASTER_PLAN.md).
 
 ## Quick start
 
