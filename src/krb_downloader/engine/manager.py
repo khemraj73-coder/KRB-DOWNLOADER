@@ -76,15 +76,24 @@ class DownloadManager:
                         progress_callback=progress,
                     )
                     with self._lock:
+                        if not self._running or self._closed:
+                            self.queue.cancel(entry.id)
+                            self.queue.finish(entry.id, error="Download manager is closing.")
+                            return
                         self._active[entry.id] = downloader
-                    state = next(item for item in self.queue.snapshot()
-                                 if item.id == entry.id).state
-                    if state == "pausing":
-                        downloader.pause()
-                    elif state == "cancelling":
-                        downloader.cancel()
-                    future = self._executor.submit(self._run_one, entry, downloader)
-                    with self._lock:
+                        state = next(item for item in self.queue.snapshot()
+                                     if item.id == entry.id).state
+                        if state == "pausing":
+                            downloader.pause()
+                        elif state == "cancelling":
+                            downloader.cancel()
+                        try:
+                            future = self._executor.submit(self._run_one, entry, downloader)
+                        except RuntimeError:
+                            self._active.pop(entry.id, None)
+                            self.queue.cancel(entry.id)
+                            self.queue.finish(entry.id, error="Download manager is closing.")
+                            return
                         self._futures[entry.id] = future
                     continue
             self._wake.wait(0.25)
