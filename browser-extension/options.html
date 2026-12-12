@@ -5,7 +5,9 @@
   <main>
     <h1>KRB DOWNLOADER</h1>
     <p>Copy this exact origin into the desktop app's Browser link handoff dialog.</p>
-    <p>Extension origin: <code id="origin"></code> <button id="copy-origin" type="button">Copy origin</button></p>
+    <label for="origin">Extension origin</label>
+    <input id="origin" type="text" readonly>
+    <button id="select-origin" type="button">Select origin</button>
     <p>Paste the one-time pairing token shown by the desktop application. It stays in this browser's local extension storage.</p>
     <label for="token">Pairing token</label>
     <input id="token" type="password" autocomplete="off" spellcheck="false">
