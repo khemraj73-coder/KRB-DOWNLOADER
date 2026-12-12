@@ -452,3 +452,12 @@ def test_retry_backoff_wait_is_interruptible_on_cancel(monkeypatch):
     monkeypatch.setattr("krb_downloader.engine.downloader.time.sleep", cancel_during_sleep)
     with pytest.raises(DownloadError, match="cancelled"):
         downloader._sleep(30)
+
+def test_conflict_policy_does_not_treat_existing_directory_as_a_file(tmp_path):
+    directory_target = tmp_path / "folder.bin"
+    directory_target.mkdir()
+    with pytest.raises(DownloadError, match="directory"):
+        resolve_conflict(tmp_path, "folder.bin", "skip")
+    with pytest.raises(DownloadError, match="directory"):
+        resolve_conflict(tmp_path, "folder.bin", "overwrite")
+    assert resolve_conflict(tmp_path, "folder.bin", "rename").name == "folder (1).bin"
