@@ -79,6 +79,35 @@ def safe_filename(name: str) -> str:
     return (name or "download")[:240]
 
 
+def _validate_headers(headers: dict[str, str] | None) -> dict[str, str]:
+    if headers is None:
+        return {}
+    if not isinstance(headers, dict) or len(headers) > 100:
+        raise DownloadError("Invalid HTTP headers.")
+    reserved = {
+        "host", "range", "if-range", "content-length", "transfer-encoding",
+        "connection", "proxy-connection", "proxy-authorization", "user-agent",
+    }
+    validated = {}
+    seen = set()
+    total = 0
+    for name, value in headers.items():
+        if not isinstance(name, str) or not isinstance(value, str):
+            raise DownloadError("HTTP header names and values must be strings.")
+        lowered = name.lower()
+        if (not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+", name)
+                or lowered in reserved or lowered in seen):
+            raise DownloadError(f"Invalid or reserved HTTP header: {name!r}")
+        if len(value) > 8192 or any(ord(char) < 32 or ord(char) == 127 for char in value):
+            raise DownloadError(f"Invalid HTTP header value for {name!r}")
+        total += len(name) + len(value)
+        if total > 32768:
+            raise DownloadError("HTTP headers exceed the maximum allowed size.")
+        seen.add(lowered)
+        validated[name] = value
+    return validated
+
+
 def _open(url: str, headers: dict[str, str] | None = None, timeout: float = 30,
           opener=None):
     merged = {**(headers or {}), "User-Agent": f"KRB-DOWNLOADER/{__version__}"}
