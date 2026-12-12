@@ -31,3 +31,16 @@ def test_theme_json_files_are_valid():
         assert set(data["colors"]) == {
             "background", "surface", "text", "muted", "accent", "accent_hover", "border"
         }
+
+def test_theme_loader_validates_schema():
+    from krb_downloader.themes import load_theme
+
+    assert load_theme("dark")["appearance"] == "dark"
+
+
+def test_theme_loader_rejects_path_traversal():
+    import pytest
+    from krb_downloader.themes import load_theme
+
+    with pytest.raises(ValueError):
+        load_theme("../dark")
