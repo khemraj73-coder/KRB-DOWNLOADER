@@ -85,6 +85,24 @@ def safe_filename(name: str) -> str:
     return (name or "download")[:240]
 
 
+def resolve_conflict(directory: Path, filename: str, conflict: str = "rename") -> Path:
+    target = Path(directory) / safe_filename(filename)
+    if not target.exists() or conflict == "overwrite":
+        return target
+    if conflict == "skip":
+        return target
+    if conflict == "ask":
+        raise DownloadError(f"File already exists: {target}")
+    if conflict != "rename":
+        raise ValueError("conflict must be ask, rename, overwrite, or skip")
+    stem, suffix = target.stem, target.suffix
+    number = 1
+    while target.exists():
+        target = target.with_name(f"{stem} ({number}){suffix}")
+        number += 1
+    return target
+
+
 def _validate_headers(headers: dict[str, str] | None) -> dict[str, str]:
     if headers is None:
         return {}
