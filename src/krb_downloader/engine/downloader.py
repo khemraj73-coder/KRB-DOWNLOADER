@@ -240,6 +240,9 @@ class HttpDownloader:
     def _segmented(self, url: str, part: Path, state: dict, state_path: Path,
                    headers: dict | None) -> None:
         size = int(state["size"])
+        if size == 0:
+            state["downloaded"] = 0
+            return
         count = min(self.segments, size)
         width = math.ceil(size / count)
         completed = {int(value) for value in state.get("completed", []) if 0 <= int(value) < count}
