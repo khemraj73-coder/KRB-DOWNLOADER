@@ -115,7 +115,7 @@ def _validate_headers(headers: dict[str, str] | None) -> dict[str, str]:
     reserved = {
         "host", "range", "if-range", "content-length", "transfer-encoding",
         "connection", "proxy-connection", "proxy-authorization", "user-agent",
-        "keep-alive", "te", "trailer", "upgrade", "expect",
+        "keep-alive", "te", "trailer", "upgrade", "expect", "accept-encoding",
     }
     validated = {}
     seen = set()
@@ -139,7 +139,11 @@ def _validate_headers(headers: dict[str, str] | None) -> dict[str, str]:
 
 def _open(url: str, headers: dict[str, str] | None = None, timeout: float = 30,
           opener=None):
-    merged = {**(headers or {}), "User-Agent": f"KRB-DOWNLOADER/{__version__}"}
+    merged = {
+        "Accept-Encoding": "identity",
+        **(headers or {}),
+        "User-Agent": f"KRB-DOWNLOADER/{__version__}",
+    }
     request = urllib.request.Request(url, headers=merged)
     return opener.open(request, timeout=timeout) if opener else urllib.request.urlopen(
         request, timeout=timeout
@@ -180,6 +184,9 @@ def _probe(url: str, headers: dict[str, str] | None, timeout: float,
     for attempt in range(retries + 1):
         try:
             with _open(url, request_headers, timeout, opener) as response:
+                encoding = response.headers.get("Content-Encoding", "identity").lower()
+                if encoding not in {"", "identity"}:
+                    raise DownloadError("Encoded HTTP responses are not supported.")
                 content_range = response.headers.get("Content-Range", "")
                 match = re.fullmatch(r"bytes 0-0/(\d+)", content_range)
                 length = response.headers.get("Content-Length")
@@ -204,6 +211,9 @@ def _probe(url: str, headers: dict[str, str] | None, timeout: float,
                 raise DownloadError(f"Metadata request failed: {exc}") from exc
             sleep(_retry_delay(exc, attempt))
     with _open(url, headers, timeout, opener) as response:
+        encoding = response.headers.get("Content-Encoding", "identity").lower()
+        if encoding not in {"", "identity"}:
+            raise DownloadError("Encoded HTTP responses are not supported.")
         length = response.headers.get("Content-Length")
         return {
             "url": response.geturl(), "size": int(length) if length else None,
@@ -442,6 +452,9 @@ class HttpDownloader:
                     if validator:
                         request_headers["If-Range"] = validator
                 with _open(url, request_headers, self.timeout, self.opener) as response:
+                    encoding = response.headers.get("Content-Encoding", "identity").lower()
+                    if encoding not in {"", "identity"}:
+                        raise DownloadError("Encoded HTTP responses are not supported.")
                     if offset and response.status != 206:
                         offset = 0
                         state["downloaded"] = 0
@@ -542,6 +555,9 @@ class HttpDownloader:
                     if validator:
                         req_headers["If-Range"] = validator
                     with _open(url, req_headers, self.timeout, self.opener) as response:
+                        encoding = response.headers.get("Content-Encoding", "identity").lower()
+                        if encoding not in {"", "identity"}:
+                            raise DownloadError("Encoded HTTP responses are not supported.")
                         if response.status != 206:
                             raise _RangeUnsupported()
                         match = re.fullmatch(
