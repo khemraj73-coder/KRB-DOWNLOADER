@@ -279,7 +279,7 @@ class HttpDownloader:
                 return
             time.sleep(min(0.2, remaining))
 
-    def _emit(self, **data) -> None
+    def _emit(self, **data) -> None:
         event = {"time": time.time(), **data}
         if self.events is not None:
             self.events.put(event)
