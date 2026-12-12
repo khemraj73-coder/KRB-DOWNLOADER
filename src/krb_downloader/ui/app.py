@@ -321,7 +321,9 @@ class DownloaderApp(ctk.CTk):
             status.pack(side="left", fill="x", expand=True)
             pause_button = ctk.CTkButton(
                 action_row, text=self.tr("resume") if state == "paused" else self.tr("pause"),
-                width=82, command=lambda key=item_id: self._pause_download(key))
+                width=82,
+                command=(lambda key=item_id: self._resume_download(key))
+                if state == "paused" else (lambda key=item_id: self._pause_download(key)))
             pause_button.pack(side="right", padx=(6, 0))
             cancel_button = ctk.CTkButton(
                 action_row, text=self.tr("cancel"), width=82,
