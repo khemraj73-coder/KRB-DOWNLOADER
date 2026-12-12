@@ -78,6 +78,14 @@ class DownloadQueue:
             elif entry.state == "downloading":
                 entry.state = "pausing"
 
+    def cancel(self, entry_id: str) -> None:
+        with self._lock:
+            entry = self._entries[entry_id]
+            if entry.state in {"queued", "paused"}:
+                entry.state = "cancelled"
+            elif entry.state == "downloading":
+                entry.state = "cancelling"
+
     def requeue(self, entry_id: str) -> None:
         with self._lock:
             entry = self._entries[entry_id]
