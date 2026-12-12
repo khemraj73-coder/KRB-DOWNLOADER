@@ -471,3 +471,9 @@ def test_progress_callbacks_are_coalesced_without_dropping_completion(monkeypatc
     downloader._emit(status="downloading", downloaded=100, total=100)
     assert len(events) == 2
     assert events[-1]["downloaded"] == 100
+
+def test_cleanup_partial_is_safe_before_metadata_probe(tmp_path):
+    downloader = HttpDownloader()
+    downloader.cancel()
+    downloader.cleanup_partial()
+    assert not list(tmp_path.iterdir())
