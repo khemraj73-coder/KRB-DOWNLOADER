@@ -24,3 +24,7 @@ def test_skip_existing_file(server, tmp_path):
     existing = tmp_path / "fixture.bin"
     existing.write_bytes(b"preserve")
     assert HttpDownloader().download(server + "/file", tmp_path, conflict="skip").read_bytes() == b"preserve"
+
+def test_server_ignoring_ranges_falls_back(server, tmp_path):
+    result = HttpDownloader(segments=4).download(server + "/no-range", tmp_path)
+    assert result.read_bytes() == PAYLOAD
