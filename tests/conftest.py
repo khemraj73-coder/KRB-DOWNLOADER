@@ -15,6 +15,11 @@ class Handler(BaseHTTPRequestHandler):
     drop_remaining = 0
 
     def do_GET(self):
+        if self.path == "/requires-header" and self.headers.get("X-Download-Key") != "fixture-secret":
+            self.send_response(403)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if self.path == "/redirect":
             self.send_response(302)
             self.send_header("Location", "/file")
