@@ -288,13 +288,16 @@ class DownloaderApp(ctk.CTk):
         cancel_button.pack(side="right")
         self.action_buttons[item_id] = (pause_button, cancel_button)
         self.row_by_id[item_id] = status
-        self.history.add({
-            "id": item_id,
-            "url": url,
-            "filename": Path(url.split("?", 1)[0]).name or "download",
-            "category": "Other",
-            "state": "queued",
-        })
+        try:
+            self.history.add({
+                "id": item_id,
+                "url": url,
+                "filename": Path(url.split("?", 1)[0]).name or "download",
+                "category": "Other",
+                "state": "queued",
+            })
+        except ValueError:
+            status.configure(text=self.tr("history_not_saved"))
 
     def _restore_history(self) -> None:
         records = self.history.list(200)
