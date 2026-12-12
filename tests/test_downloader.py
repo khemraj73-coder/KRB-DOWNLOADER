@@ -338,3 +338,7 @@ def test_shared_conflict_resolution_policies(tmp_path):
         resolve_conflict(tmp_path, "same.bin", "ask")
     with pytest.raises(ValueError):
         resolve_conflict(tmp_path, "new.bin", "invalid")
+
+def test_http_download_rejects_invalid_conflict_policy_when_target_is_absent(server, tmp_path):
+    with pytest.raises(ValueError, match="conflict"):
+        HttpDownloader().download(server + "/file", tmp_path, conflict="invalid")
