@@ -60,3 +60,35 @@ def test_hls_does_not_confuse_uri_text_with_unencrypted_method():
             '#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="METHOD=NONE"\nseg.ts\n#EXT-X-ENDLIST\n',
             "https://media.example.test/list.m3u8",
         )
+
+
+def test_ftp_download_restarts_partial_without_remote_validator(monkeypatch, tmp_path):
+    from krb_downloader.protocols import ftp as ftp_module
+
+    class FakeFTP:
+        def connect(self, host, port, timeout):
+            self.connected = (host, port, timeout)
+
+        def login(self, user, password):
+            self.logged_in = (user, password)
+
+        def size(self, remote_path):
+            return 4
+
+        def retrbinary(self, command, callback, blocksize):
+            self.request = (command, blocksize)
+            callback(b"data")
+
+        def quit(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(ftp_module.ftplib, "FTP", FakeFTP)
+    partial = tmp_path / "file.bin.part"
+    partial.write_bytes(b"stale")
+    result = FTPDownloader().download(
+        "ftp://example.test/file.bin", tmp_path, allow_plaintext=True
+    )
+    assert result.read_bytes() == b"data"
