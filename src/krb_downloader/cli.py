@@ -25,6 +25,7 @@ def main() -> int:
     parser.add_argument("--allow-plain-ftp", action="store_true",
                         help="Explicitly allow unencrypted FTP (unsafe on untrusted networks)")
     parser.add_argument("--filename", help="Override the suggested output filename")
+    parser.add_argument("--sha256", help="Expected SHA-256 digest for HTTP/HTTPS integrity checking")
     args = parser.parse_args()
     if not args.url:
         parser.print_help()
@@ -55,7 +56,7 @@ def main() -> int:
     try:
         if protocol == "http":
             result = HttpDownloader(segments=args.segments, progress_callback=show).download(
-                args.url, args.output, filename=args.filename)
+                args.url, args.output, filename=args.filename, sha256=args.sha256)
         elif protocol in {"ftp", "ftps"}:
             result = FTPDownloader(progress=show).download(
                 args.url, args.output, filename=args.filename,
