@@ -124,10 +124,10 @@ class DownloadManager:
             downloader = self._active.get(item_id)
         if downloader:
             downloader.pause()
-            self.queue.pause(item_id)
-        else:
-            self.queue.pause(item_id)
-        self._emit(status="paused", id=item_id)
+        self.queue.pause(item_id)
+        state = next(item for item in self.queue.snapshot() if item.id == item_id).state
+        if state in {"paused", "pausing"}:
+            self._emit(status="paused", id=item_id)
 
     def resume(self, item_id: str) -> None:
         with self._lock:
@@ -139,7 +139,9 @@ class DownloadManager:
             self.queue.resume_active(item_id)
             self.queue.requeue(item_id)
             self._wake.set()
-        self._emit(status="resumed", id=item_id)
+        state = next(item for item in self.queue.snapshot() if item.id == item_id).state
+        if state in {"queued", "downloading"}:
+            self._emit(status="resumed", id=item_id)
 
     def cancel(self, item_id: str) -> None:
         with self._lock:
@@ -149,7 +151,9 @@ class DownloadManager:
             downloader.cancel()
         else:
             self.queue.cancel(item_id)
-            self._emit(status="cancelled", id=item_id)
+            state = next(item for item in self.queue.snapshot() if item.id == item_id).state
+            if state == "cancelled":
+                self._emit(status="cancelled", id=item_id)
 
     def snapshot(self):
         return self.queue.snapshot()
