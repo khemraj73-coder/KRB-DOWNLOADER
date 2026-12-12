@@ -204,3 +204,18 @@ def test_history_schema_migrates_older_database(tmp_path):
 def test_token_bucket_rejects_negative_capacity():
     with pytest.raises(ValueError, match="capacity"):
         TokenBucket(rate=10, capacity=-1)
+
+def test_schedule_parses_local_iso_datetimes():
+    schedule = Schedule.from_local_iso("2026-12-12 21:00", "2026-12-12 23:00")
+    assert schedule.start_at == datetime(2026, 12, 12, 21, 0)
+    assert schedule.stop_at == datetime(2026, 12, 12, 23, 0)
+
+
+@pytest.mark.parametrize(("start", "stop"), [
+    ("not a date", ""),
+    ("2026-12-12T21:00+03:00", ""),
+    ("2026-12-12 23:00", "2026-12-12 22:00"),
+])
+def test_schedule_rejects_invalid_local_iso_settings(start, stop):
+    with pytest.raises(ValueError):
+        Schedule.from_local_iso(start, stop)
