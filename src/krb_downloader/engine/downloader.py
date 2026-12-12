@@ -127,6 +127,11 @@ class HttpDownloader:
         self.segments, self.retries, self.timeout = segments, retries, timeout
         self.chunk_size, self.events, self.callback = chunk_size, event_queue, progress_callback
         self.rate_limiter = rate_limiter
+        if proxies is not None:
+            for proxy in proxies.values():
+                parsed_proxy = urllib.parse.urlsplit(proxy)
+                if parsed_proxy.username is not None or parsed_proxy.password is not None:
+                    raise ValueError("Proxy credentials must not be embedded in proxy URLs.")
         self.opener = (urllib.request.build_opener(urllib.request.ProxyHandler(proxies))
                        if proxies is not None else None)
         self._cancel, self._pause = threading.Event(), threading.Event()
