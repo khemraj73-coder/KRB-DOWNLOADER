@@ -199,3 +199,8 @@ def test_history_schema_migrates_older_database(tmp_path):
     assert rows[0]["downloaded_bytes"] == 0
     with sqlite3.connect(path) as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+
+
+def test_token_bucket_rejects_negative_capacity():
+    with pytest.raises(ValueError, match="capacity"):
+        TokenBucket(rate=10, capacity=-1)
