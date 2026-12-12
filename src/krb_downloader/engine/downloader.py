@@ -157,8 +157,14 @@ class HttpDownloader:
     def download(self, url: str, directory: Path | str, filename: str | None = None,
                  conflict: str = "rename", headers: dict[str, str] | None = None,
                  resume: bool = True) -> Path:
-        if urllib.parse.urlsplit(url).scheme.lower() not in {"http", "https"}:
-            raise DownloadError("Only direct HTTP/HTTPS URLs are supported in this phase.")
+        try:
+            parsed_url = urllib.parse.urlsplit(url)
+            valid_port = parsed_url.port
+        except ValueError as exc:
+            raise DownloadError("Invalid download URL.") from exc
+        if (parsed_url.scheme.lower() not in {"http", "https"} or not parsed_url.hostname
+                or parsed_url.username is not None or parsed_url.password is not None):
+            raise DownloadError("Use a credential-free direct HTTP/HTTPS URL.")
         directory = Path(directory).expanduser().resolve()
         directory.mkdir(parents=True, exist_ok=True)
         info = _probe(url, headers, self.timeout, self.retries)
