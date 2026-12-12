@@ -212,7 +212,7 @@ class DownloaderApp(ctk.CTk):
                 if not 1 <= concurrent <= 16 or not 0 <= speed <= 1_000_000_000:
                     raise ValueError
             except ValueError:
-                messagebox.showerror(self.tr("settings"), self.tr("invalid_url"), parent=dialog)
+                messagebox.showerror(self.tr("settings"), self.tr("invalid_settings"), parent=dialog)
                 return
             self.settings.update({
                 "max_concurrent": concurrent,
