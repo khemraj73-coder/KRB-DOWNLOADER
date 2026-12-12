@@ -27,5 +27,8 @@ HTTP/HLS requests ask for identity content encoding and refuse compressed repres
 ## 2026-12-12 — fixed-range workers for v1.0
 Keep the HTTP worker count bounded and range boundaries deterministic. Dynamic work stealing adds state migration complexity and is deferred as a post-v1.0 performance optimization unless benchmarks demonstrate a correctness-preserving need.
 
+## 2026-12-12 — Phase 1 validation evidence
+The current `main` commit `e9482ae9ca03f1691dcbf48e52572e4dc1d5f44e` passed GitHub Actions run 527: pytest, Ruff and licence-notice checks on Python 3.12–3.15, plus the Windows executable and Inno Setup installer build. This closes the Phase 1 automated validation gate; it does not replace manual Windows, browser, security or legal review.
+
 ## Deferred enhancements
 System tray, native notifications, drag/drop, simple/advanced modes, editable category rules, per-download speed limits, full accessibility certification and bundled Devanagari fonts remain outside the v1.0 release gate. A font will be bundled only after the exact file and OFL licence are verified.
