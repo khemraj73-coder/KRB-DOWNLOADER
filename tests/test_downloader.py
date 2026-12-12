@@ -92,3 +92,26 @@ def test_dropped_segment_connection_resumes_from_saved_chunk(server, tmp_path):
     width = len(PAYLOAD) // 4
     assert any(int(value.split("=")[1].split("-")[0]) % width == width // 2
                for value in RANGE_REQUESTS if value != "bytes=0-0")
+
+def test_sha256_integrity_check_accepts_matching_digest(server, tmp_path):
+    import hashlib
+
+    digest = hashlib.sha256(PAYLOAD).hexdigest()
+    result = HttpDownloader(segments=4).download(
+        server + "/file", tmp_path, sha256=digest
+    )
+    assert result.read_bytes() == PAYLOAD
+
+
+def test_sha256_integrity_check_rejects_mismatch(server, tmp_path):
+    with pytest.raises(DownloadError, match="SHA-256"):
+        HttpDownloader(segments=4).download(server + "/file", tmp_path, sha256="0" * 64)
+    assert not (tmp_path / "fixture.bin").exists()
+
+
+def test_custom_http_header_is_sent(server, tmp_path):
+    result = HttpDownloader(segments=4).download(
+        server + "/requires-header", tmp_path,
+        headers={"X-Download-Key": "fixture-secret"},
+    )
+    assert result.read_bytes() == PAYLOAD
