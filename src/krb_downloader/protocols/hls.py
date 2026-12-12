@@ -73,6 +73,8 @@ def parse_playlist(text: str, base_url: str) -> list[str]:
                 or parsed.username is not None or parsed.password is not None
                 or parsed.fragment or port == 0):
             raise DownloadError("HLS segments must use credential-free HTTP or HTTPS URLs.")
+        if base.scheme.lower() == "https" and parsed.scheme.lower() != "https":
+            raise DownloadError("HTTPS playlists cannot reference insecure HTTP segments.")
         urls.append(url)
         if len(urls) > MAX_SEGMENTS:
             raise DownloadError(f"HLS playlists are limited to {MAX_SEGMENTS} media segments.")
