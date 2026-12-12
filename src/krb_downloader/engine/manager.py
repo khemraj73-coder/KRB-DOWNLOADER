@@ -77,6 +77,12 @@ class DownloadManager:
                     )
                     with self._lock:
                         self._active[entry.id] = downloader
+                    state = next(item for item in self.queue.snapshot()
+                                 if item.id == entry.id).state
+                    if state == "pausing":
+                        downloader.pause()
+                    elif state == "cancelling":
+                        downloader.cancel()
                     future = self._executor.submit(self._run_one, entry, downloader)
                     with self._lock:
                         self._futures[entry.id] = future
@@ -121,6 +127,7 @@ class DownloadManager:
             downloader.resume()
             self.queue.resume_active(item_id)
         else:
+            self.queue.resume_active(item_id)
             self.queue.requeue(item_id)
             self._wake.set()
         self._emit(status="resumed", id=item_id)
