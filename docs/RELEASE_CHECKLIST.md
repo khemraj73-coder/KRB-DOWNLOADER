@@ -4,10 +4,11 @@ Do not publish a v1.0 tag or announce Windows distribution until every required 
 
 ## Automated gates
 - [x] GitHub Actions Node.js 24-compatible action versions and Inno Setup x64-compatible architecture identifier are configured; latest-head CI validation is tracked below.
-- [x] Current default-branch CI is green on Python 3.12, 3.13, 3.14 and 3.15 (run 556, commit `9b9392d`).
-- [x] `python scripts/check_docs.py` passes for local Markdown links and citation/application version parity (run 556).
-- [x] Pytest, Ruff and dependency-notice checks pass on current-head commit `9b9392d` (run 549).
-- [x] Windows executable and Inno Setup installer build from current-head commit `9b9392d` (run 556).
+- [x] CI run 560 passed on commit `0def974` across Python 3.12–3.15 and the Windows build job, including pytest, Ruff, dependency-notice and documentation checks, executable build, Inno Setup installer compilation and checksum generation.
+- [x] Security audit run 2 passed on commit `dae939a`: CodeQL security-extended analysis and `pip-audit` dependency vulnerability audit both succeeded.
+- [ ] CI run 561 for commit `dae939a` must finish successfully before treating that commit as the validated release candidate; at checklist update time the Windows job was still running.
+- [x] Browser extension permission-scope tests are included in the automated pytest suite; real browser pairing remains a manual gate.
+- [ ] Review CodeQL findings and retain reviewer disposition; a successful workflow is not a substitute for triage or independent penetration testing.
 - [ ] Verify the published installer SHA-256 against `SHA256SUMS.txt` and confirm accurate version metadata. CI/release workflows now generate this checksum file automatically.
 - [ ] Package inspection confirms required locales, themes, CustomTkinter resources and TLS certificates are bundled.
 - [ ] No prohibited dependency or unlicensed bundled asset is present.
