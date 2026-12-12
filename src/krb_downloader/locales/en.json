@@ -48,11 +48,15 @@
   "settings_max_concurrent": "Maximum simultaneous downloads (1–16)",
   "settings_speed_limit": "Global speed limit (bytes/second; 0 = unlimited)",
   "save_settings": "Save settings",
-  "settings_restart_note": "Concurrency and speed-limit changes apply after restarting the app.",
+  "settings_restart_note": "Concurrency, speed limit and schedule changes apply after restarting the app.",
   "settings_saved": "Settings saved.",
   "invalid_settings": "Enter valid settings values.",
   "about": "About",
   "about_summary": "A general-purpose downloader for direct links supplied by the user. Not affiliated with any website, platform or content provider.",
   "maintainer": "Maintainer",
-  "license_label": "Licence"
+  "license_label": "Licence",
+  "settings_schedule_start": "Do not start downloads before (local time)",
+  "settings_schedule_stop": "Stop starting downloads at (local time)",
+  "settings_schedule_help": "Use YYYY-MM-DD HH:MM local time. A stop time prevents new downloads from starting; active downloads continue.",
+  "invalid_schedule": "Enter valid local start and stop times. The stop time must be later than the start time."
 }
