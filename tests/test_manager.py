@@ -26,3 +26,13 @@ def test_manager_runs_and_records_completion(server, tmp_path):
         assert any(event.get("status") == "completed" for event in events)
     finally:
         manager.close()
+
+def test_manager_can_cancel_queued_item(tmp_path):
+    manager = DownloadManager()
+    try:
+        item_id = manager.add("https://example.test/a", tmp_path)
+        manager.cancel(item_id)
+        item = next(item for item in manager.snapshot() if item.id == item_id)
+        assert item.state == "cancelled"
+    finally:
+        manager.close()
