@@ -21,7 +21,8 @@ def test_english_switch():
 def test_ne_and_en_locale_keys_match():
     nepali = json.loads((LOCALE_DIR / "ne.json").read_text(encoding="utf-8"))
     english = json.loads((LOCALE_DIR / "en.json").read_text(encoding="utf-8"))
-    assert nepali.keys() == english.keys()
+    hindi = json.loads((LOCALE_DIR / "hi.json").read_text(encoding="utf-8"))
+    assert nepali.keys() == english.keys() == hindi.keys()
 
 
 def test_theme_json_files_are_valid():
