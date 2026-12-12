@@ -4,13 +4,13 @@ Created and maintained by Khemraj Bhattarai
 
 **Paste a link, press one button, watch it fly.**
 
-A privacy-first general-purpose download manager. Direct HTTP/HTTPS downloads are the core; queueing, a Nepali-first desktop UI, optional FTP/FTPS and plain non-DRM HLS are under active development.
+A privacy-first general-purpose download manager. The repository currently implements direct HTTP/HTTPS downloads, a bounded queue, a Nepali-first desktop UI, optional FTP/verified FTPS, finite unencrypted HLS, user-initiated browser link handoff and a Windows packaging path.
 
 > **Disclaimer:** Provided “as is”, without warranty. This software does not host, index, or provide content. Users are responsible for what they download and must respect copyright, licences, and site terms.
 
 ## Project status
 
-Pre-release development. The HTTP engine, queue primitives, initial desktop shell, localization and protocol adapters are in progress. The application is not yet v1.0 or Windows-release-ready. See [progress](docs/PROGRESS.md) and the [master plan](docs/MASTER_PLAN.md).
+Pre-release development. The application is not yet v1.0 or Windows-release-ready. Automated CI must pass on the current commit, and Windows clean-VM, real-browser, accessibility, licence and security reviews remain release gates. See [progress](docs/PROGRESS.md), the [master plan](docs/MASTER_PLAN.md) and the [Nepali quick start](QUICK_START.ne.md).
 
 ## Install
 
@@ -45,6 +45,10 @@ krb-downloader-gui
 ## Portable mode
 
 To keep settings and history beside a portable copy, create an empty file named `portable.flag` next to `KRB DOWNLOADER.exe`. The app will store its `data/` directory beside the executable. Without this marker, settings and history stay in the normal per-user application-data directory.
+
+## Desktop features
+
+The desktop app includes a first-run disclaimer/folder setup, Nepali/English/Hindi language selection, dark/light themes, queue controls, progress graph, local history, configurable concurrency and global speed limit, local start/stop schedule, About dialog, and optional clipboard confirmation. Browser handoff is opt-in and only sends a link the user explicitly selects from a context menu.
 
 ## Privacy and safety
 
