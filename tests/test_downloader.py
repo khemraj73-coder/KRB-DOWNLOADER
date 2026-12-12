@@ -1,5 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Khemraj Bhattarai
+import hashlib
+
 import pytest
 from conftest import PAYLOAD
 from krb_downloader.engine.downloader import DownloadError, HttpDownloader, safe_filename
