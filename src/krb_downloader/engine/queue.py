@@ -90,7 +90,7 @@ class DownloadQueue:
                 entry.state = "cancelled"
                 self._heap = [item for item in self._heap if item.id != entry_id]
                 heapq.heapify(self._heap)
-            elif entry.state == "downloading":
+            elif entry.state in {"downloading", "pausing"}:
                 entry.state = "cancelling"
 
     def requeue(self, entry_id: str) -> None:
