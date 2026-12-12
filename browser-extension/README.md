@@ -14,3 +14,16 @@ This optional extension adds one context-menu action for a link the user explici
 The extension has host permission only for `http://127.0.0.1:8765/*`. The desktop listener must bind only to 127.0.0.1, require the bearer token and exact extension-origin allowlist, and reject non-HTTP(S) URLs. The extension does not send data to any remote service.
 
 The extension and desktop handoff are optional and should remain disabled until the user pairs them. A fresh token is generated whenever the desktop handoff is started; pair again after restarting the desktop app or stopping and starting the listener.
+
+
+## Firefox (temporary development install)
+
+Firefox uses a separate manifest because its Manifest V3 background worker model differs from Chromium.
+
+1. Open `about:debugging#/runtime/this-firefox`.
+2. Choose **Load Temporary Add-on**.
+3. Select `browser-extension/manifest.firefox.json`.
+4. Open the extension's options page and pair it with the desktop app.
+5. Copy the exact `moz-extension://…` origin from the extension details and enter it in the desktop pairing dialog.
+
+Temporary add-ons are removed when Firefox restarts. For permanent distribution, package and sign the extension through Mozilla Add-ons. This repository does not claim an AMO-reviewed or signed release.
