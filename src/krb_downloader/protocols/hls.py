@@ -23,6 +23,14 @@ def _request(url: str, timeout: float):
 
 
 def parse_playlist(text: str, base_url: str) -> list[str]:
+    try:
+        base = urllib.parse.urlsplit(base_url)
+        base_port = base.port
+    except ValueError as exc:
+        raise DownloadError("HLS playlist base URL is invalid.") from exc
+    if (base.scheme.lower() not in {"http", "https"} or not base.hostname
+            or base.username is not None or base.password is not None or base_port == 0):
+        raise DownloadError("HLS playlist base URL must be credential-free HTTP or HTTPS.")
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if not lines or lines[0] != "#EXTM3U":
         raise DownloadError("This is not a valid HLS playlist.")
@@ -70,8 +78,6 @@ def parse_playlist(text: str, base_url: str) -> list[str]:
             raise DownloadError(f"HLS playlists are limited to {MAX_SEGMENTS} media segments.")
     if not urls:
         raise DownloadError("The HLS playlist contains no media segments.")
-    if len(urls) > 20000:
-        raise DownloadError("The HLS playlist contains too many media segments.")
     return urls
 
 
