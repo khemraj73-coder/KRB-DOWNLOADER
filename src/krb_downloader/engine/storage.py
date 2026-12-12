@@ -9,6 +9,7 @@ import sqlite3
 from contextlib import contextmanager
 from collections.abc import Iterator
 import tempfile
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -140,6 +141,18 @@ class HistoryStore:
             )]
 
 
+def parse_local_datetime(value: str) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError("Schedule values must be ISO local date-times.") from exc
+    if parsed.tzinfo is not None:
+        raise ValueError("Schedule values must use local time without a timezone suffix.")
+    return parsed
+
+
 def load_settings(path: Path | str) -> dict[str, Any]:
     target = Path(path)
     if not target.exists():
@@ -170,6 +183,19 @@ def load_settings(path: Path | str) -> dict[str, Any]:
     for key in ("schedule_start_at", "schedule_stop_at"):
         if not isinstance(settings.get(key), str):
             settings[key] = ""
+        try:
+            parse_local_datetime(settings[key])
+        except ValueError:
+            settings[key] = ""
+    try:
+        start_at = parse_local_datetime(settings["schedule_start_at"])
+        stop_at = parse_local_datetime(settings["schedule_stop_at"])
+        if start_at and stop_at and stop_at <= start_at:
+            settings["schedule_start_at"] = ""
+            settings["schedule_stop_at"] = ""
+    except ValueError:
+        settings["schedule_start_at"] = ""
+        settings["schedule_stop_at"] = ""
     for key in ("update_checks", "clipboard_monitor", "first_run"):
         if not isinstance(settings.get(key), bool):
             settings[key] = DEFAULT_SETTINGS[key]
