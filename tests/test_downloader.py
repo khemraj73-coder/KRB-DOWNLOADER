@@ -270,7 +270,7 @@ def test_cross_origin_redirect_strips_auth_like_custom_headers():
 @pytest.mark.parametrize("headers", [
     {"Range": "bytes=0-1"},
     {"Host": "attacker.example"},
-    {"X-Test": "value\\r\\nInjected: yes"},
+    {"X-Test": "value\r\nInjected: yes"},
     {"Bad Header": "value"},
 ])
 def test_invalid_or_transport_control_headers_are_rejected(server, tmp_path, headers):
@@ -286,7 +286,7 @@ def test_windows_reserved_filenames_are_made_safe():
     {"Range": "bytes=0-1"},
     {"User-Agent": "Browser/1.0"},
     {"Host": "evil.example.test"},
-    {"X-Test": "value\\r\\nInjected: yes"},
+    {"X-Test": "value\r\nInjected: yes"},
     {"X-Test": "a", "x-test": "b"},
     {"Transfer-Encoding": "chunked"},
 ])
