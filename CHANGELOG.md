@@ -10,3 +10,9 @@
 - Added cx_Freeze Windows build, Inno Setup installer, Windows CI/release workflows and portable.flag data-directory mode.
 - Added tests for queue/storage, localization/themes, Retry-After, manager execution, protocol refusal and loopback security.
 - Project remains pre-release; see docs/PROGRESS.md for incomplete requirements and unverified Windows/manual checks.
+
+
+## Unreleased — HTTP engine hardening
+- Fixed transient metadata-probe retry handling so it uses the injected, deterministic sleep callback.
+- Made segment retry backoff respect pause and cancellation controls.
+- Added regression tests for metadata-probe connection failures, HTTP-date Retry-After and malformed persisted segment offsets.
