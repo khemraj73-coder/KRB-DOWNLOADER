@@ -1,19 +1,20 @@
-# Phase 3 — GUI foundation
+# Phase 3 — Finish desktop GUI foundation
 
 ## Objective
-Build the Nepali-first CustomTkinter desktop shell and connect it to the engine without blocking the UI.
+Polish the desktop UI foundation and verify responsive engine/UI integration.
 
 ## Files to read
 Read CLAUDE.md, docs/PROGRESS.md, docs/UX_GUIDELINES.md, docs/ARCHITECTURE.md, engine APIs, docs/THEMES.md and docs/TRANSLATING.md.
 
-## Tasks
-Implement main window, sidebar, download rows, Add URL dialog, clipboard prefill, thread-safe event queue polled at 5–10 Hz, JSON theme loader, and ne/en locale loader with English fallback. Every user-facing string must use i18n.
+## Remaining tasks
+- Verify all UI events (queued/downloading/paused/resumed/completed/failed/cancelled) and restored history rows.
+- Add a first-run welcome/disclaimer/download-folder wizard.
+- Improve Add URL validation and conflict/filename feedback.
+- Keep all network work off the UI thread and ensure UI polling stays responsive.
+- Run a native Windows GUI smoke test and Nepali text rendering review when a real Windows desktop is available.
 
 ## Required tests
-Locale completeness/fallback, theme schema, event controller/polling tests and UI smoke test where a display is available.
+Locale completeness/fallback, theme schema, queue event/controller tests, malformed URL validation and headless import tests. Clearly distinguish automated CI from manual GUI checks.
 
 ## Definition of done
-Nepali default, English switch, live theme switching without restart, no network work on UI thread, tests/lint pass and docs updated.
-
-## Stop and report
-Complete Phase 3 only, update docs, stop and report. Do not begin Phase 4.
+Nepali default, English/Hindi switching, no UI-thread networking, no secret persistence, tests/lint green, Windows manual checklist accurately recorded.
