@@ -266,7 +266,19 @@ class HttpDownloader:
         if self._cancel.is_set():
             raise DownloadError("Download cancelled.")
 
-    def _emit(self, **data) -> None:
+    def _throttle(self, amount: int) -> None:
+        if self.rate_limiter is None:
+            return
+        delay = max(0.0, float(self.rate_limiter(amount)))
+        deadline = time.monotonic() + delay
+        while True:
+            self._wait()
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return
+            time.sleep(min(0.2, remaining))
+
+    def _emit(self, **data) -> None
         event = {"time": time.time(), **data}
         if self.events is not None:
             self.events.put(event)
@@ -414,9 +426,7 @@ class HttpDownloader:
                                 if dropped:
                                     raise ConnectionError("Connection dropped during download.")
                                 break
-                            delay = self.rate_limiter(len(data)) if self.rate_limiter else 0
-                            if delay:
-                                time.sleep(delay)
+                            self._throttle(len(data))
                             output.write(data)
                             output.flush()
                             os.fsync(output.fileno())
@@ -516,9 +526,7 @@ class HttpDownloader:
                                 ))
                                 if not data:
                                     raise ConnectionError("Connection dropped during segment.")
-                                delay = self.rate_limiter(len(data)) if self.rate_limiter else 0
-                                if delay:
-                                    time.sleep(delay)
+                                self._throttle(len(data))
                                 output.write(data)
                                 output.flush()
                                 os.fsync(output.fileno())
