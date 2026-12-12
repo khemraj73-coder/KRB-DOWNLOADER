@@ -9,6 +9,7 @@ import re
 import secrets
 import tkinter as tk
 from pathlib import Path
+from urllib.parse import unquote
 from tkinter import filedialog, messagebox
 from urllib.parse import urlsplit
 
@@ -18,6 +19,7 @@ except ImportError as exc:  # pragma: no cover
     raise SystemExit("Install the GUI with: python -m pip install -e '.[gui]'") from exc
 
 from krb_downloader._meta import __app_name__
+from krb_downloader.engine.categories import categorise
 from krb_downloader.engine.manager import DownloadManager
 from krb_downloader.engine.metrics import SpeedHistory
 from krb_downloader.engine.storage import HistoryStore, load_settings, save_settings
@@ -331,8 +333,8 @@ class DownloaderApp(ctk.CTk):
             self.history.add({
                 "id": item_id,
                 "url": url,
-                "filename": Path(url.split("?", 1)[0]).name or "download",
-                "category": "Other",
+                "filename": filename_hint,
+                "category": category,
                 "state": "queued",
             })
         except ValueError:
@@ -376,7 +378,7 @@ class DownloaderApp(ctk.CTk):
             self.action_buttons[item_id] = (pause_button, cancel_button)
             if state in {"queued", "downloading", "paused"}:
                 self.manager.add(
-                    record["url"], self.download_dir, filename=record["filename"],
+                    record["url"], self.download_dir,
                     category=record["category"], item_id=item_id,
                 )
                 if state == "paused":
