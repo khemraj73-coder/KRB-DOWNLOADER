@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Khemraj Bhattarai
+from datetime import datetime, timedelta
+
+import pytest
+
+from krb_downloader.engine.categories import categorise
+from krb_downloader.engine.queue import DownloadQueue, Schedule, TokenBucket
+from krb_downloader.engine.storage import HistoryStore, load_settings, save_settings
+
+
+def test_priority_queue_and_concurrency():
+    queue = DownloadQueue(max_concurrent=1)
+    queue.add("low", "https://example.test/low", ".", priority=0)
+    queue.add("high", "https://example.test/high", ".", priority=10)
+    first = queue.claim()
+    assert first.id == "high"
+    assert queue.claim() is None
+    queue.finish(first.id)
+    assert queue.claim().id == "low"
+
+
+def test_paused_queue_item_can_be_requeued():
+    queue = DownloadQueue()
+    queue.add("one", "https://example.test/a", ".")
+    queue.pause("one")
+    queue.requeue("one")
+    assert queue.claim().id == "one"
+
+
+def test_token_bucket_uses_injected_clock():
+    now = [10.0]
+    bucket = TokenBucket(rate=10, capacity=10, clock=lambda: now[0])
+    assert bucket.consume(10) == 0
+    assert bucket.consume(5) == pytest.approx(0.5)
+    now[0] += 0.5
+    assert bucket.consume(5) == 0
+
+
+def test_schedule_uses_injected_clock():
+    now = [datetime(2026, 1, 1, 10)]
+    schedule = Schedule(now[0] + timedelta(hours=1), now[0] + timedelta(hours=2),
+                        clock=lambda: now[0])
+    assert not schedule.may_start()
+    now[0] += timedelta(hours=1)
+    assert schedule.may_start()
+    now[0] += timedelta(hours=1)
+    assert schedule.should_stop()
+
+
+def test_categories_and_custom_rules():
+    assert categorise("photo.PNG") == "Images"
+    assert categorise("custom.foo", {"Custom": [".foo"]}) == "Custom"
+    assert categorise("unknown.bin") == "Other"
+
+
+def test_history_persistence_and_no_secrets(tmp_path):
+    store = HistoryStore(tmp_path / "history.db")
+    store.add({"id": "1", "url": "https://example.test/a", "filename": "a.bin",
+               "state": "queued"})
+    assert store.list()[0]["id"] == "1"
+    with pytest.raises(ValueError):
+        store.add({"id": "2", "url": "x", "filename": "x", "password": "never"})
+
+
+def test_settings_atomic_roundtrip(tmp_path):
+    path = tmp_path / "settings.json"
+    assert load_settings(path)["language"] == "ne"
+    save_settings(path, {"language": "en", "segments": 4})
+    assert load_settings(path)["segments"] == 4
