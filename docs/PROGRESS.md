@@ -10,7 +10,7 @@ The current GitHub Actions run is the authority for automated status. A previous
 
 ## Phase checklist
 
-- [ ] Phase 1 — HTTP/HTTPS engine: implementation and expanded local fault-injection coverage are present; wait for current-head CI. Dynamic work stealing is deferred as a post-v1.0 performance optimization.
+- [x] Phase 1 — HTTP/HTTPS engine: byte-exact, resume, retry, redirect, privacy and partial-path safety coverage is implemented; current-head Python 3.12–3.15 CI and Windows packaging job passed on 2026-12-12. Dynamic work stealing is deferred as a post-v1.0 performance optimization.
 - [ ] Phase 2 — queue, scheduler, bandwidth, categories and persistence: queue and settings UI are present; finish remaining category-rule editing and concurrency/restart stress coverage.
 - [ ] Phase 3 — desktop foundation: Add URL, queue cards, progress, history, first-run and About flows are present; native Windows UI and Nepali font rendering still need manual review.
 - [ ] Phase 4 — usability/accessibility: graph, themes, locales, keyboard shortcuts and opt-in clipboard are present; tray, notifications, drag/drop, advanced mode and full accessibility are deferred.
@@ -37,8 +37,8 @@ The current GitHub Actions run is the authority for automated status. A previous
 - [x] Sliding-window/EMA/average speed, ETA only when size is known, per-segment speed and thread-safe events.
 - [x] Pause/resume/cancel, cancellation cleanup and cooperative global bandwidth limiting.
 - [x] Custom headers and HTTP/HTTPS proxy support; proxy credentials and malformed proxy URLs are rejected.
-- [ ] Wait for current-head Python 3.12–3.15 CI to pass.
-- [ ] Add additional long-duration pause/resume, disk-full and adversarial server tests as required by CI/security review.
+- [x] Current-head Python 3.12–3.15 CI passed (pytest, Ruff and licence-notice check; run 527, commit `e9482ae9ca03f1691dcbf48e52572e4dc1d5f44e`).
+- [x] Existing local tests cover disk-space refusal, interrupted reads/retries, validator mutation, corrupted state, invalid ranges and fallback; add further long-duration/adversarial cases only when a concrete gap is identified in later security review.
 - [ ] Dynamic work stealing/segment reallocation is intentionally deferred; fixed range workers remain bounded.
 
 ### Phase 2 — queue and local data
@@ -89,9 +89,9 @@ The current GitHub Actions run is the authority for automated status. A previous
 
 ## Validation and evidence
 
-- GitHub Actions runs pytest, Ruff and the dependency-notice check across Python 3.12–3.15; Windows packaging is a separate job.
+- GitHub Actions run 527 passed on current `main` commit `e9482ae9ca03f1691dcbf48e52572e4dc1d5f44e` (2026-12-12): pytest, Ruff and dependency-notice checks passed on Python 3.12, 3.13, 3.14 and 3.15; the Windows packaging job also built the executable and Inno Setup installer successfully. [Run 527](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49020412832).
 - Tests use local generated HTTP fixtures and local protocol test doubles; no copyrighted third-party download sources are used.
-- Earlier CI runs passed the Python matrix and an earlier Windows run produced the executable/installer. Those results do not establish that the current HEAD is green.
+- This is automated build/test evidence only; it does not establish manual Windows GUI, clean-VM installer or real-browser validation.
 - No manual Windows desktop, clean-VM installer or real-browser test is claimed in this session.
 
 ## Release blockers / human review
