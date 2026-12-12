@@ -96,6 +96,7 @@ class HttpDownloader:
         self._pause.set()
         self._lock = threading.Lock()
         self._downloaded = 0
+        self._segment_progress: dict[int, int] = {}
         self._meter = SpeedMeter()
 
     def pause(self) -> None:
@@ -247,13 +248,17 @@ class HttpDownloader:
         width = math.ceil(size / count)
         completed = {int(value) for value in state.get("completed", []) if 0 <= int(value) < count}
         state["completed"] = sorted(completed)
-        self._downloaded = sum(min(size - index * width, width) for index in completed)
+        self._segment_progress = {index: min(size - index * width, width) for index in completed}
+        self._downloaded = sum(self._segment_progress.values())
         state["downloaded"] = self._downloaded
         def worker(index: int) -> None:
             start, end = index * width, min(size - 1, (index + 1) * width - 1)
             if index in completed or start > end:
                 return
             for attempt in range(self.retries + 1):
+                with self._lock:
+                    self._segment_progress[index] = 0
+                    self._downloaded = sum(self._segment_progress.values())
                 try:
                     req_headers = dict(headers or {})
                     req_headers["Range"] = f"bytes={start}-{end}"
@@ -277,7 +282,8 @@ class HttpDownloader:
                                 output.write(data)
                                 received += len(data)
                                 with self._lock:
-                                    self._downloaded += len(data)
+                                    self._segment_progress[index] = received
+                                    self._downloaded = sum(self._segment_progress.values())
                                     self._meter.add(len(data))
                                     downloaded = self._downloaded
                                 state["downloaded"] = downloaded
