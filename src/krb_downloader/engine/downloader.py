@@ -261,6 +261,12 @@ class HttpDownloader:
         self._cancel.set()
         self._pause.set()
 
+    def cleanup_partial(self) -> None:
+        """Remove an explicitly cancelled transfer's partial data and resume state."""
+        for path in (self._part_path, self._state_path):
+            if path is not None:
+                path.unlink(missing_ok=True)
+
     def _wait(self) -> None:
         while not self._pause.wait(0.2):
             if self._cancel.is_set():
@@ -326,6 +332,7 @@ class HttpDownloader:
             return target
         part = target.with_name(target.name + ".part")
         state_path = target.with_name(target.name + ".state.json")
+        self._part_path, self._state_path = part, state_path
         effective_headers = dict(headers or {})
         if SafeRedirectHandler._origin(url) != SafeRedirectHandler._origin(info["url"]):
             effective_headers = {
