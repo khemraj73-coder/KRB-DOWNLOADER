@@ -430,3 +430,14 @@ def test_cancelled_download_keeps_validator_backed_resume_state(server, tmp_path
     assert 0 < state["downloaded"] < len(PAYLOAD)
     result = HttpDownloader(segments=1).download(server + "/file", tmp_path)
     assert result.read_bytes() == PAYLOAD
+
+
+def test_throttle_wait_is_interruptible_on_cancel(monkeypatch):
+    downloader = HttpDownloader(rate_limiter=lambda _amount: 10.0)
+
+    def cancel_during_sleep(_delay):
+        downloader.cancel()
+
+    monkeypatch.setattr("krb_downloader.engine.downloader.time.sleep", cancel_during_sleep)
+    with pytest.raises(DownloadError, match="cancelled"):
+        downloader._throttle(1024)
