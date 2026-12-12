@@ -483,3 +483,86 @@ def test_cleanup_partial_is_safe_before_metadata_probe(tmp_path):
     downloader.cancel()
     downloader.cleanup_partial()
     assert not list(tmp_path.iterdir())
+
+
+def test_metadata_probe_retries_transient_oserror(monkeypatch):
+    import krb_downloader.engine.downloader as module
+
+    calls = []
+    sleeps = []
+
+    class Response:
+        status = 206
+        headers = {
+            "Content-Range": "bytes 0-0/10",
+            "Content-Length": "1",
+            "ETag": '"probe-v1"',
+        }
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def geturl(self):
+            return "https://example.test/file.bin"
+
+    def fake_open(*_args, **_kwargs):
+        calls.append(True)
+        if len(calls) == 1:
+            raise OSError("temporary connection reset")
+        return Response()
+
+    monkeypatch.setattr(module, "_open", fake_open)
+    info = module._probe(
+        "https://example.test/file.bin", {}, 1, retries=1,
+        sleep=sleeps.append,
+    )
+    assert len(calls) == 2
+    assert sleeps == [0.5]
+    assert info["size"] == 10
+    assert info["ranges"] is True
+
+
+def test_retry_after_http_date_is_honoured():
+    import email.utils
+    from datetime import UTC, datetime, timedelta
+    from email.message import Message
+    from urllib.error import HTTPError
+
+    from krb_downloader.engine.downloader import _retry_delay
+
+    headers = Message()
+    headers["Retry-After"] = email.utils.format_datetime(
+        datetime.now(UTC) + timedelta(seconds=3), usegmt=True
+    )
+    error = HTTPError("https://example.test/file", 429, "Too Many Requests", headers, None)
+    delay = _retry_delay(error, 0)
+    assert 0 <= delay <= 3.1
+
+
+def test_invalid_segment_offsets_are_clamped_before_resume(server, tmp_path):
+    import hashlib
+    from krb_downloader.engine.state import save_state
+
+    size = len(PAYLOAD)
+    width = (size + 3) // 4
+    target = tmp_path / "fixture.bin"
+    part = target.with_name(target.name + ".part")
+    state_path = target.with_name(target.name + ".state.json")
+    with part.open("wb") as stream:
+        stream.truncate(size)
+    save_state(state_path, {
+        "url_hash": hashlib.sha256((server + "/file").encode("utf-8")).hexdigest(),
+        "headers_hash": hashlib.sha256(b"").hexdigest(),
+        "size": size,
+        "etag": '"fixture-v1"',
+        "last_modified": None,
+        "segments": 4,
+        "completed": [],
+        "segment_offsets": {"0": width + 999999, "1": -50, "2": "not-a-number"},
+        "downloaded": 0,
+    })
+    result = HttpDownloader(segments=4).download(server + "/file", tmp_path)
+    assert result.read_bytes() == PAYLOAD
