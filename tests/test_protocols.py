@@ -234,3 +234,7 @@ def test_ftps_uses_verified_tls_and_protected_data_channel(monkeypatch, tmp_path
 def test_ftp_plaintext_requires_explicit_opt_in():
     with pytest.raises(DownloadError, match="unencrypted"):
         FTPDownloader().download("ftp://ftp.example.test/file.bin", ".")
+
+def test_hls_rejects_encoded_playlist_or_segment_responses(server, tmp_path):
+    with pytest.raises(DownloadError, match="Encoded HLS responses"):
+        HLSDownloader().download(server + "/encoded", tmp_path)
