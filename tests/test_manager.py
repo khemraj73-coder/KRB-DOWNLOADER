@@ -21,7 +21,7 @@ def test_manager_runs_and_records_completion(server, tmp_path):
         manager.start()
         assert done.wait(10)
         item = next(item for item in manager.snapshot() if item.id == item_id)
-        assert item.state == "completed"
+        assert item.state == "completed", events
         assert (tmp_path / "fixture.bin").read_bytes() == PAYLOAD
         assert any(event.get("status") == "completed" for event in events)
     finally:
