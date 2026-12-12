@@ -11,6 +11,8 @@ from collections.abc import Callable
 from krb_downloader._meta import __version__
 from krb_downloader.engine.downloader import DownloadError, SafeRedirectHandler, resolve_conflict
 
+MAX_SEGMENTS = 10_000
+
 
 def _request(url: str, timeout: float):
     request = urllib.request.Request(url, headers={
@@ -64,6 +66,8 @@ def parse_playlist(text: str, base_url: str) -> list[str]:
                 or parsed.fragment or port == 0):
             raise DownloadError("HLS segments must use credential-free HTTP or HTTPS URLs.")
         urls.append(url)
+        if len(urls) > MAX_SEGMENTS:
+            raise DownloadError(f"HLS playlists are limited to {MAX_SEGMENTS} media segments.")
     if not urls:
         raise DownloadError("The HLS playlist contains no media segments.")
     if len(urls) > 20000:
