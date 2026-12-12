@@ -315,6 +315,7 @@ class HttpDownloader:
                 or parsed_url.username is not None or parsed_url.password is not None):
             raise DownloadError("Use a credential-free direct HTTP/HTTPS URL.")
         headers = _validate_headers(headers)
+        self._wait()
         directory = Path(directory).expanduser().resolve()
         directory.mkdir(parents=True, exist_ok=True)
         info = _probe(url, headers, self.timeout, self.retries, self.opener, self._sleep)
