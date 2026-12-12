@@ -44,6 +44,7 @@ class DownloaderApp(ctk.CTk):
         self.events: queue.Queue = queue.Queue()
         self.row_by_id: dict[str, ctk.CTkLabel] = {}
         self.progress_bars: dict[str, ctk.CTkProgressBar] = {}
+        self.indeterminate_progress: set[str] = set()
         self.action_buttons: dict[str, tuple[ctk.CTkButton, ctk.CTkButton]] = {}
         self.cards: list[ctk.CTkFrame] = []
         self.speed_history = SpeedHistory(60)
@@ -517,10 +518,13 @@ class DownloaderApp(ctk.CTk):
                     total = event.get("total")
                     if progress_bar:
                         if total:
-                            progress_bar.stop()
+                            if item_id in self.indeterminate_progress:
+                                progress_bar.stop()
+                                self.indeterminate_progress.discard(item_id)
                             progress_bar.set(min(1.0, event.get("downloaded", 0) / total))
-                        else:
+                        elif item_id not in self.indeterminate_progress:
                             progress_bar.start()
+                            self.indeterminate_progress.add(item_id)
                     self.speed_history.add(float(speed))
                     self._draw_graph()
                     eta = event.get("eta_seconds")
@@ -536,6 +540,7 @@ class DownloaderApp(ctk.CTk):
                     progress_bar = self.progress_bars.get(item_id)
                     if progress_bar:
                         progress_bar.stop()
+                        self.indeterminate_progress.discard(item_id)
                         progress_bar.set(1)
                     widget.configure(text=f'{self.tr("status_completed")}: {event.get("path", "")}')
                     buttons = self.action_buttons.get(item_id)
@@ -548,6 +553,7 @@ class DownloaderApp(ctk.CTk):
                     progress_bar = self.progress_bars.get(item_id)
                     if progress_bar:
                         progress_bar.stop()
+                        self.indeterminate_progress.discard(item_id)
                     widget.configure(text=self.tr("pause"))
                     buttons = self.action_buttons.get(item_id)
                     if buttons:
@@ -565,6 +571,7 @@ class DownloaderApp(ctk.CTk):
                     progress_bar = self.progress_bars.get(item_id)
                     if progress_bar:
                         progress_bar.stop()
+                        self.indeterminate_progress.discard(item_id)
                     widget.configure(text=self.tr("cancelled"))
                     buttons = self.action_buttons.get(item_id)
                     if buttons:
@@ -576,6 +583,7 @@ class DownloaderApp(ctk.CTk):
                     progress_bar = self.progress_bars.get(item_id)
                     if progress_bar:
                         progress_bar.stop()
+                        self.indeterminate_progress.discard(item_id)
                     widget.configure(text=f'{self.tr("status_failed")}: {event.get("error", "")}')
                     buttons = self.action_buttons.get(item_id)
                     if buttons:
