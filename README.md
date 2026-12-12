@@ -42,6 +42,13 @@ python -m pip install -e ".[gui]"
 krb-downloader-gui
 ```
 
+Windows executable and installer build (Inno Setup 6 is needed for the installer):
+
+```bat
+build.bat
+```
+
+
 ## Portable mode
 
 To keep settings and history beside a portable copy, create an empty file named `portable.flag` next to `KRB DOWNLOADER.exe`. The app will store its `data/` directory beside the executable. Without this marker, settings and history stay in the normal per-user application-data directory.
