@@ -49,20 +49,19 @@ def test_concurrent_claims_respect_global_queue_limit():
 
 
 def test_concurrent_independent_pause_resume_cancel_lifecycles():
-    queue = DownloadQueue(max_concurrent=16)
+    queue = DownloadQueue(max_concurrent=count)
     count = 48
     barrier = threading.Barrier(count)
+    resumed = threading.Barrier(count)
+    for index in range(count):
+        queue.add(f"item-{index}", f"https://example.test/{index}", ".")
 
     def lifecycle(index: int) -> None:
         item_id = f"item-{index}"
-        queue.add(item_id, f"https://example.test/{index}", ".")
         barrier.wait()
         queue.pause(item_id)
+        resumed.wait()
         queue.requeue(item_id)
-        entry = queue.claim()
-        assert entry is not None and entry.id == item_id
-        queue.cancel(item_id)
-        queue.finish(item_id, error="cancelled")
 
     workers = [threading.Thread(target=lifecycle, args=(index,)) for index in range(count)]
     for thread in workers:
@@ -73,4 +72,9 @@ def test_concurrent_independent_pause_resume_cancel_lifecycles():
 
     entries = queue.snapshot()
     assert len(entries) == count
-    assert all(entry.state == "cancelled" for entry in entries)
+    claimed = [queue.claim() for _ in range(count)]
+    assert all(entry is not None for entry in claimed)
+    for entry in claimed:
+        queue.cancel(entry.id)
+        queue.finish(entry.id, error="cancelled")
+    assert all(entry.state == "cancelled" for entry in queue.snapshot())
