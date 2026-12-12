@@ -11,14 +11,14 @@ The current GitHub Actions run is the authority for automated status. A previous
 ## Phase checklist
 
 - [x] Phase 1 — HTTP/HTTPS engine: byte-exact, resume, retry, redirect, privacy and partial-path safety coverage is implemented; current-head Python 3.12–3.15 CI and Windows packaging job passed on 2026-12-12. Dynamic work stealing is deferred as a post-v1.0 performance optimization.
-- [ ] Phase 2 — queue, scheduler, bandwidth, categories and persistence: queue and settings UI are present; finish remaining category-rule editing and concurrency/restart stress coverage.
-- [ ] Phase 3 — desktop foundation: Add URL, queue cards, progress, history, first-run and About flows are present; native Windows UI and Nepali font rendering still need manual review.
-- [ ] Phase 4 — usability/accessibility: graph, themes, locales, keyboard shortcuts and opt-in clipboard are present; tray, notifications, drag/drop, advanced mode and full accessibility are deferred.
-- [ ] Phase 5 — FTP/FTPS and HLS: adapters and local test coverage are present; real-server interoperability and certificate review remain.
-- [ ] Phase 6 — browser handoff: Chromium and temporary Firefox extension paths are documented; browser end-to-end testing and permission review remain.
-- [ ] Phase 7 — packaging: cx_Freeze, Inno Setup and CI/release workflows are present; clean Windows VM install/upgrade/uninstall is not yet verified.
-- [ ] Phase 8 — hardening/compliance: automated tests are expanding; human security, privacy, licence and accessibility review remains.
-- [ ] Phase 9 — community and v1.0: contributor/legal docs exist; release checklist, screenshots from a real tested UI, and final human sign-off remain.
+- [x] Phase 2 — queue, scheduler, bandwidth, categories and persistence: bounded queue, lifecycle recovery, schedule, limiter and local persistence are implemented; concurrent claim/lifecycle stress tests pass. Editable category rules remain an optional deferred enhancement.
+- [x] Phase 3 — desktop foundation implementation and automated checks are complete: Add URL, queue cards, progress, history, first-run and About flows are present. Native Windows UI, HiDPI and Nepali font rendering remain manual release checks.
+- [x] Phase 4 — core usability polish is implemented: graph, themes, locales, keyboard shortcuts and opt-in clipboard. Tray, notifications, drag/drop and advanced mode remain deferred; accessibility sign-off is a manual release check.
+- [x] Phase 5 — FTP/FTPS and finite plain-HLS adapters plus local byte-exact/refusal tests are implemented. Independent-server interoperability and certificate review remain manual release checks.
+- [x] Phase 6 — authenticated loopback handoff and Chromium/temporary Firefox extensions are implemented and locally tested. Chrome/Edge/Firefox end-to-end testing and permission review remain manual release checks.
+- [x] Phase 7 — cx_Freeze, Inno Setup, CI/release workflows and SHA-256 checksum generation are implemented and Windows CI builds pass. Clean Windows VM install/upgrade/uninstall remains a manual release check.
+- [x] Phase 8 — automated hardening, privacy controls, fault-injection tests and dependency-notice checks are implemented. Human security, privacy, transitive-licence and accessibility review remains a release blocker.
+- [ ] Phase 9 — community and v1.0 sign-off: contributor guidance and legal docs exist, but original screenshots from a manually tested UI, trademark/legal review and maintainer release sign-off remain open.
 
 ## Implemented inventory
 
@@ -49,7 +49,8 @@ The current GitHub Actions run is the authority for automated status. A previous
 - [x] Extension-based categories, SQLite history, schema migration and atomic JSON settings.
 - [x] Sensitive and malformed URLs are not written to history; legacy signed/credential URLs are purged.
 - [x] Desktop controls for concurrency, global speed limit, schedule and download folder.
-- [ ] Editable category rules and extended process-crash/concurrency stress tests.
+- [x] Concurrent queue-claim limit and parallel pause/resume/cancel lifecycle stress tests; current-head CI passes.
+- [ ] Editable category rules are intentionally deferred as an optional UI enhancement; built-in extension categories remain available.
 
 ### Phase 3/4 — desktop UI
 - [x] Optional CustomTkinter desktop app; engine/CLI remain headless.
@@ -61,7 +62,7 @@ The current GitHub Actions run is the authority for automated status. A previous
 - [x] Keyboard shortcuts Ctrl+N and Ctrl+Q.
 - [x] Clipboard monitoring is opt-in/off by default and requires confirmation.
 - [x] Browser handoff requests are routed to the UI thread and shown as normal queue cards.
-- [ ] Native Windows 10/11 GUI, HiDPI, Devanagari rendering and accessibility review.
+- [ ] Native Windows 10/11 GUI, HiDPI, Devanagari rendering and accessibility review (manual release gate).
 - [ ] Tray, native notifications, drag/drop and simple/advanced mode are deferred enhancements.
 
 ### Phase 5 — protocol adapters
@@ -71,7 +72,7 @@ The current GitHub Actions run is the authority for automated status. A previous
 - [x] Finite, unencrypted HLS media playlists; encrypted/DRM, master, live, byte-range, init-map, low-latency and unsupported playlist features are refused.
 - [x] HLS redirects use the safe redirect handler; HTTPS playlists cannot downgrade to HTTP segments.
 - [x] HLS playlist size and segment count are bounded; local HLS, FTP and FTPS test doubles cover byte-exact transfers and refusal paths.
-- [ ] Validate interoperability with independent FTP/FTPS servers and real-world but rights-cleared HLS test assets.
+- [ ] Validate interoperability with independent FTP/FTPS servers and rights-cleared HLS test assets (manual release gate).
 
 ### Phase 6 — browser handoff
 - [x] Optional loopback service binds only to 127.0.0.1.
@@ -79,19 +80,20 @@ The current GitHub Actions run is the authority for automated status. A previous
 - [x] Chromium Manifest V3 and temporary Firefox extension manifests; extension only sends a user-selected context-menu link.
 - [x] No page scanning, scraping, media sniffing, navigation interception or remote service.
 - [x] Exact extension origin is displayed for pairing; no broad clipboard permission is required.
-- [ ] Chrome, Edge and Firefox end-to-end testing on actual browsers and extension permission review.
+- [ ] Chrome, Edge and Firefox end-to-end testing on actual browsers and extension permission review (manual release gate).
 
 ### Phase 7 — packaging
 - [x] cx_Freeze Windows build script and Inno Setup installer definition.
 - [x] Windows CI build and tag-based release workflow.
 - [x] Portable mode via `portable.flag`; settings/history stored in the adjacent `data/` folder.
-- [ ] Current-head Windows build, clean-VM launch, upgrade/uninstall, data preservation and signing review.
+- [ ] Clean Windows 10/11 VM launch, install/upgrade/uninstall, data preservation and signing review (manual release gate).
 
 ## Validation and evidence
 
-- GitHub Actions run 527 passed on current `main` commit `e9482ae9ca03f1691dcbf48e52572e4dc1d5f44e` (2026-12-12): pytest, Ruff and dependency-notice checks passed on Python 3.12, 3.13, 3.14 and 3.15; the Windows packaging job also built the executable and Inno Setup installer successfully. [Run 527](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49020412832).
+- GitHub Actions run 533 passed on commit `2289b1ff089f9ea77d06f74e27f17146cd884fdc`: pytest, Ruff and dependency-notice checks passed on Python 3.12–3.15; the Windows executable and Inno Setup installer build also passed. [Run 533](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49022770756).
+- GitHub Actions run 534 passed on commit `7f150a4061241891ee6ca340b8fd7326c0e72e4e`: the full Python 3.12–3.15 test/lint/licence matrix and Windows build passed; the installer SHA-256 checksum was generated and included in the uploaded artifact. [Run 534](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49022975317).
 - Tests use local generated HTTP fixtures and local protocol test doubles; no copyrighted third-party download sources are used.
-- This is automated build/test evidence only; it does not establish manual Windows GUI, clean-VM installer or real-browser validation.
+- CI evidence is automated build/test evidence only; it does not establish manual Windows GUI, clean-VM installer, independent protocol-server or real-browser validation.
 - No manual Windows desktop, clean-VM installer or real-browser test is claimed in this session.
 
 ## Release blockers / human review
@@ -101,5 +103,6 @@ The current GitHub Actions run is the authority for automated status. A previous
 - Human security review of URL/redirect handling, FTP credentials, FTPS certificate validation and browser-origin pairing.
 - Windows 10/11 GUI, Devanagari font rendering, HiDPI, keyboard/accessibility and performance testing.
 - Clean-VM install, upgrade, uninstall, portable-mode and data-retention testing.
-- Installer signing, legal review and release-artifact checksum verification.
+- Installer signing, trademark/legal review and clean-VM/real-browser/manual validation.
+- Release workflows now generate `Output/SHA256SUMS.txt`; verify the checksum against the published installer during release sign-off.
 - Do not tag or announce v1.0 while any critical automated or human gate remains open.

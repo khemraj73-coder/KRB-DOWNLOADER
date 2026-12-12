@@ -65,6 +65,10 @@ The desktop app includes a first-run disclaimer/folder setup, Nepali/English/Hin
 - Encrypted/DRM, live and unsupported HLS playlists are refused. FTP transfers restart rather than resume when no stable remote validator is available. Plain FTP is disabled unless explicitly enabled by the caller because it is unencrypted; FTPS verifies certificates.
 - Downloaded files are never executed automatically.
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md), the [contributor starter tasks](docs/GOOD_FIRST_ISSUES.md), and the [translation guide](docs/TRANSLATING.md). Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+
 ## Contact
 
 Khemraj Bhattarai — Khemraj73@gmail.com

@@ -32,3 +32,9 @@ The current `main` commit `e9482ae9ca03f1691dcbf48e52572e4dc1d5f44e` passed GitH
 
 ## Deferred enhancements
 System tray, native notifications, drag/drop, simple/advanced modes, editable category rules, per-download speed limits, full accessibility certification and bundled Devanagari fonts remain outside the v1.0 release gate. A font will be bundled only after the exact file and OFL licence are verified.
+
+## 2026-12-12 — queue stress coverage and category-rule scope
+Keep built-in extension categories deterministic and safe for v1.0. A user-editable category-rule editor is deferred until a validated, accessible UI can be designed; custom rules are not accepted from untrusted settings. Added parallel queue-claim and lifecycle stress tests to verify the concurrency cap and cancellation transitions.
+
+## 2026-12-12 — installer integrity metadata
+Windows CI and release workflows generate a SHA-256 checksum file beside the Inno Setup installer and include it in uploaded/released artifacts. A successful checksum-generation step does not replace maintainer verification of the exact published file.

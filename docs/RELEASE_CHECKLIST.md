@@ -6,7 +6,7 @@ Do not publish a v1.0 tag or announce Windows distribution until every required 
 - [ ] Current default-branch CI is green on Python 3.12, 3.13, 3.14 and 3.15.
 - [ ] Pytest, Ruff and dependency-notice checks pass on the exact release commit.
 - [ ] Windows executable and Inno Setup installer build from the exact release commit.
-- [ ] Release artifacts include SHA-256 checksums and accurate version metadata.
+- [ ] Verify the published installer SHA-256 against `SHA256SUMS.txt` and confirm accurate version metadata. CI/release workflows now generate this checksum file automatically.
 - [ ] Package inspection confirms required locales, themes, CustomTkinter resources and TLS certificates are bundled.
 - [ ] No prohibited dependency or unlicensed bundled asset is present.
 

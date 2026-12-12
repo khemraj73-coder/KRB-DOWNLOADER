@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Added concurrent queue stress coverage for the global active-download limit and parallel pause/resume/cancel lifecycles; Python 3.12–3.15 CI and Windows packaging passed (run 533).
+- Windows CI and release workflows now generate and publish `SHA256SUMS.txt` alongside the installer; run 534 verified checksum generation and artifact upload.
 - Verified Phase 1 against current `main`: GitHub Actions run 527 passed pytest, Ruff and licence-notice checks on Python 3.12–3.15, plus the Windows executable and Inno Setup installer build (commit `e9482ae9ca03f1691dcbf48e52572e4dc1d5f44e`).
 - Added direct HTTP/HTTPS downloads with bounded range workers, strict Content-Range checks, single-stream fallback, validator-backed partial resume and atomic sidecar state.
 - Added Retry-After/429 handling, interruptible retries, safe redirects, cross-origin secret-header stripping, custom header/proxy validation, HTTPS downgrade protection and identity-only content encoding.
