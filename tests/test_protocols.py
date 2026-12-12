@@ -152,3 +152,8 @@ def test_https_hls_playlist_rejects_http_segments():
             "#EXTM3U\\n#EXTINF:4,\\nhttp://media.example.test/segment.ts\\n#EXT-X-ENDLIST\\n",
             "https://media.example.test/list.m3u8",
         )
+
+def test_hls_downloads_local_finite_media_playlist(server, tmp_path):
+    result = HLSDownloader().download(server + "/playlist.m3u8", tmp_path)
+    assert result.name == "playlist.ts"
+    assert result.read_bytes() == PAYLOAD
