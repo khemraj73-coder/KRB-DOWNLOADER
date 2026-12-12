@@ -15,7 +15,7 @@ classifiers = ["Programming Language :: Python :: 3", "License :: OSI Approved :
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.8"]
-gui = ["customtkinter>=5.2"]
+gui = ["customtkinter>=5.2", "darkdetect>=0.8"]
 build = ["cx-Freeze>=7.2"]
 
 [project.scripts]
