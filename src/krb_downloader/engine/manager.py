@@ -162,7 +162,8 @@ class DownloadManager:
         with self._lock:
             self._running = False
             self._closed = True
-            for downloader in self._active.values():
+            for item_id, downloader in self._active.items():
+                self.queue.pause(item_id)
                 downloader.cancel()
         self._wake.set()
         if self._dispatcher and self._dispatcher is not threading.current_thread():
