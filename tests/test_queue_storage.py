@@ -109,3 +109,13 @@ def test_active_cancellation_is_terminal_cancelled():
     queue.cancel(entry.id)
     queue.finish(entry.id, error="cancelled")
     assert entry.state == "cancelled"
+
+def test_history_rejects_signed_urls(tmp_path):
+    store = HistoryStore(tmp_path / "history.db")
+    with pytest.raises(ValueError, match="query-signed"):
+        store.add({
+            "id": "signed",
+            "url": "https://example.test/file?token=secret",
+            "filename": "file",
+        })
+    assert store.list() == []
