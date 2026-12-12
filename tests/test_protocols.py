@@ -2,9 +2,11 @@
 # Copyright (c) 2026 Khemraj Bhattarai
 import pytest
 
+from conftest import PAYLOAD
+
 from krb_downloader.engine.downloader import DownloadError
 from krb_downloader.protocols.ftp import FTPDownloader
-from krb_downloader.protocols.hls import parse_playlist
+from krb_downloader.protocols.hls import HLSDownloader, parse_playlist
 
 
 def test_plain_hls_media_playlist():
