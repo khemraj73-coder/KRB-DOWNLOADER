@@ -93,9 +93,15 @@ class HistoryStore:
         if (not isinstance(url, str) or len(url) > 8192
                 or any(ord(char) < 32 or ord(char) == 127 for char in url)):
             raise ValueError("Invalid URL is not stored in history")
-        parsed = urlsplit(url)
-        if parsed.username or parsed.password or parsed.query or parsed.fragment:
-            raise ValueError("Credential-bearing or query-signed URLs are not stored in history")
+        try:
+            parsed = urlsplit(url)
+            _ = parsed.port
+        except ValueError as exc:
+            raise ValueError("Invalid URL is not stored in download history") from exc
+        if (parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname
+                or parsed.username is not None or parsed.password is not None
+                or parsed.query or parsed.fragment or "?" in url or "#" in url):
+            raise ValueError("Credential-bearing or query-signed URLs are not stored in download history")
         with self._connect() as db:
             db.execute("""
                 INSERT INTO downloads
