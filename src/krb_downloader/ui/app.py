@@ -44,6 +44,7 @@ class DownloaderApp(ctk.CTk):
         self.translator = Translator(self.settings.get("language", "ne"))
         self.download_dir = Path(self.settings.get("download_directory") or Path.home() / "Downloads")
         self.events: queue.Queue = queue.Queue()
+        self._history_unstored: set[str] = set()
         self.handoff_requests: queue.Queue[str] = queue.Queue()
         self.row_by_id: dict[str, ctk.CTkLabel] = {}
         self.progress_bars: dict[str, ctk.CTkProgressBar] = {}
@@ -478,6 +479,7 @@ class DownloaderApp(ctk.CTk):
                 "state": "queued",
             })
         except ValueError:
+            self._history_unstored.add(item_id)
             status.configure(text=self.tr("history_not_saved"))
 
     def _restore_history(self) -> None:
@@ -567,6 +569,12 @@ class DownloaderApp(ctk.CTk):
             coords.extend((x, y))
         self.graph.create_line(*coords, fill=colors["accent"], width=2, smooth=True)
 
+    def _update_history(self, item_id: str, state: str, downloaded: int,
+                        total: int | None = None, error: str | None = None) -> None:
+        if item_id in self._history_unstored:
+            return
+        self.history.update(item_id, state, downloaded, total, error)
+
     def _poll_events(self) -> None:
         try:
             while True:
@@ -604,7 +612,7 @@ class DownloaderApp(ctk.CTk):
                                     if total else "")
                     widget.configure(text=f'{self.tr("status_downloading")}{percent_text} · '
                                            f'{speed:.0f} B/s{eta_text}')
-                    self.history.update(item_id, "downloading", event.get("downloaded", 0),
+                    self._update_history(item_id, "downloading", event.get("downloaded", 0),
                                         event.get("total"))
                 elif state == "completed":
                     progress_bar = self.progress_bars.get(item_id)
