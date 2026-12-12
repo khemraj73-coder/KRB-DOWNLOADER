@@ -21,6 +21,7 @@ except ImportError as exc:  # pragma: no cover
 from krb_downloader._meta import __app_name__, __author__, __email__, __version__
 from krb_downloader.engine.downloader import DownloadError
 from krb_downloader.engine.manager import DownloadManager
+from krb_downloader.engine.queue import Schedule
 from krb_downloader.engine.metrics import SpeedHistory
 from krb_downloader.engine.storage import (
     HistoryStore, load_settings, resolve_data_directory, save_settings,
@@ -57,10 +58,20 @@ class DownloaderApp(ctk.CTk):
             self.theme_name = "dark"
             self.theme = load_theme("dark")
         ctk.set_appearance_mode(self.theme["appearance"])
+        try:
+            schedule = Schedule.from_local_iso(
+                self.settings.get("schedule_start_at", ""),
+                self.settings.get("schedule_stop_at", ""),
+            )
+        except ValueError:
+            schedule = Schedule()
+            self.settings["schedule_start_at"] = ""
+            self.settings["schedule_stop_at"] = ""
         self.manager = DownloadManager(
             max_concurrent=int(self.settings.get("max_concurrent", 3)),
             speed_limit_bps=int(self.settings.get("speed_limit_bps", 0)),
             event_callback=self.events.put,
+            schedule=schedule,
         )
         self._last_clipboard = ""
         self.handoff_server = None
@@ -215,7 +226,7 @@ class DownloaderApp(ctk.CTk):
     def _settings_dialog(self) -> None:
         dialog = ctk.CTkToplevel(self)
         dialog.title(self.tr("settings"))
-        dialog.geometry("560x300")
+        dialog.geometry("640x430")
         dialog.transient(self)
         dialog.grab_set()
         dialog.grid_columnconfigure(1, weight=1)
@@ -229,8 +240,20 @@ class DownloaderApp(ctk.CTk):
         speed_entry = ctk.CTkEntry(dialog)
         speed_entry.insert(0, str(self.settings.get("speed_limit_bps", 0)))
         speed_entry.grid(row=1, column=1, sticky="ew", padx=18, pady=8)
-        folder_label = ctk.CTkLabel(dialog, text=str(self.download_dir), wraplength=420)
-        folder_label.grid(row=2, column=1, sticky="w", padx=18, pady=8)
+        ctk.CTkLabel(dialog, text=self.tr("settings_schedule_start")).grid(
+            row=2, column=0, sticky="w", padx=18, pady=8)
+        start_entry = ctk.CTkEntry(dialog, placeholder_text="YYYY-MM-DD HH:MM")
+        start_entry.insert(0, self.settings.get("schedule_start_at", ""))
+        start_entry.grid(row=2, column=1, sticky="ew", padx=18, pady=8)
+        ctk.CTkLabel(dialog, text=self.tr("settings_schedule_stop")).grid(
+            row=3, column=0, sticky="w", padx=18, pady=8)
+        stop_entry = ctk.CTkEntry(dialog, placeholder_text="YYYY-MM-DD HH:MM")
+        stop_entry.insert(0, self.settings.get("schedule_stop_at", ""))
+        stop_entry.grid(row=3, column=1, sticky="ew", padx=18, pady=8)
+        ctk.CTkLabel(dialog, text=self.tr("settings_schedule_help"), wraplength=570).grid(
+            row=4, column=0, columnspan=2, sticky="w", padx=18, pady=4)
+        folder_label = ctk.CTkLabel(dialog, text=str(self.download_dir), wraplength=500)
+        folder_label.grid(row=5, column=1, sticky="w", padx=18, pady=8)
 
         def browse() -> None:
             selected = filedialog.askdirectory(
@@ -248,10 +271,20 @@ class DownloaderApp(ctk.CTk):
             except ValueError:
                 messagebox.showerror(self.tr("settings"), self.tr("invalid_settings"), parent=dialog)
                 return
+            schedule_start = start_entry.get().strip()
+            schedule_stop = stop_entry.get().strip()
+            try:
+                Schedule.from_local_iso(schedule_start, schedule_stop)
+            except ValueError:
+                messagebox.showerror(
+                    self.tr("settings"), self.tr("invalid_schedule"), parent=dialog)
+                return
             self.settings.update({
                 "max_concurrent": concurrent,
                 "speed_limit_bps": speed,
                 "download_directory": str(self.download_dir),
+                "schedule_start_at": schedule_start,
+                "schedule_stop_at": schedule_stop,
             })
             save_settings(self.settings_path, self.settings)
             dialog.destroy()
@@ -259,9 +292,9 @@ class DownloaderApp(ctk.CTk):
                 self.tr("settings_saved"), self.tr("settings_restart_note"), parent=self)
 
         ctk.CTkButton(dialog, text=self.tr("browse"), command=browse).grid(
-            row=2, column=0, padx=18, pady=8)
+            row=5, column=0, padx=18, pady=8)
         ctk.CTkButton(dialog, text=self.tr("save_settings"), command=save).grid(
-            row=3, column=1, sticky="e", padx=18, pady=18)
+            row=6, column=1, sticky="e", padx=18, pady=18)
 
     def _first_run_wizard(self) -> None:
         if not self.winfo_exists():
