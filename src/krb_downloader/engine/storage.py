@@ -14,7 +14,7 @@ from typing import Any
 
 DEFAULT_SETTINGS: dict[str, Any] = {
     "language": "ne",
-    "theme": "system",
+    "theme": "dark",
     "max_concurrent": 3,
     "segments": 8,
     "speed_limit_bps": 0,
@@ -110,12 +110,33 @@ def load_settings(path: Path | str) -> dict[str, Any]:
     target = Path(path)
     if not target.exists():
         return dict(DEFAULT_SETTINGS)
-    with target.open(encoding="utf-8") as stream:
-        loaded = json.load(stream)
+    try:
+        with target.open(encoding="utf-8") as stream:
+            loaded = json.load(stream)
+    except (OSError, json.JSONDecodeError):
+        return dict(DEFAULT_SETTINGS)
     if not isinstance(loaded, dict):
-        raise ValueError("Settings must be a JSON object")
-    return {**DEFAULT_SETTINGS, **loaded}
-
+        return dict(DEFAULT_SETTINGS)
+    settings = {**DEFAULT_SETTINGS, **loaded}
+    if settings.get("language") not in {"ne", "en", "hi"}:
+        settings["language"] = "ne"
+    if settings.get("theme") not in {"dark", "light"}:
+        settings["theme"] = "dark"
+    for key, default, minimum, maximum in (
+        ("max_concurrent", 3, 1, 16),
+        ("segments", 8, 1, 32),
+        ("speed_limit_bps", 0, 0, 1_000_000_000),
+    ):
+        try:
+            settings[key] = min(max(int(settings[key]), minimum), maximum)
+        except (TypeError, ValueError):
+            settings[key] = default
+    if not isinstance(settings.get("download_directory"), str):
+        settings["download_directory"] = ""
+    for key in ("update_checks", "clipboard_monitor"):
+        if not isinstance(settings.get(key), bool):
+            settings[key] = DEFAULT_SETTINGS[key]
+    return settings
 
 def save_settings(path: Path | str, settings: dict[str, Any]) -> None:
     target = Path(path)
