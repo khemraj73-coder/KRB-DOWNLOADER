@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "KRB DOWNLOADER — Link Handoff",
+  "version": "0.1.0",
+  "description": "Send a user-selected direct file link to the local KRB DOWNLOADER app.",
+  "permissions": [
+    "contextMenus",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8765/*"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "options_page": "options.html",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "krb-downloader@khemraj73-coder",
+      "strict_min_version": "128.0"
+    }
+  }
+}
