@@ -1,19 +1,21 @@
-# Phase 2 — Queue and persistence
+# Phase 2 — Finish queue, scheduler and persistence
 
 ## Objective
-Add a prioritized download queue, concurrency controls, scheduler, speed limits, categories, history and settings.
+Complete queue orchestration and reliable restart recovery.
 
 ## Files to read
-Read CLAUDE.md, docs/PROGRESS.md, docs/MASTER_PLAN.md, docs/ARCHITECTURE.md, the complete current engine and its tests.
+Read CLAUDE.md, docs/PROGRESS.md, docs/MASTER_PLAN.md, docs/ARCHITECTURE.md, engine modules and all queue/storage tests.
 
-## Tasks
-Implement queue states and priorities, maximum simultaneous tasks, scheduled start/stop and completion actions, global/per-download token-bucket speed limits, editable category rules, SQLite history and atomic JSON settings. Never store credentials in plaintext.
+## Remaining tasks
+- Test queue restoration after process interruption, including paused, queued, downloading, failed and cancelled states.
+- Finish start/stop scheduling semantics and queue completion actions.
+- Add per-download speed limits alongside the global token bucket.
+- Add category-rule editing and complete settings/history controls in the desktop UI.
+- Verify concurrent pause/resume/cancel races and bounded concurrency.
+- Ensure history never stores query strings, URL credentials, cookies, Authorization or proxy credentials.
 
 ## Required tests
-Queue ordering/concurrency, scheduler with injected clock, limiter behaviour, category rules, SQLite persistence/migrations and settings atomicity.
+Injected-clock scheduler and limiter tests; concurrency, stable-ID restoration, cancellation races, SQLite schema/migration and atomic settings tests.
 
 ## Definition of done
-All Phase 2 requirements implemented, tests and lint pass, migration/setting behaviour documented, PROGRESS/CHANGELOG/DECISIONS updated.
-
-## Stop and report
-Complete Phase 2 only. Update docs, stop and report. Do not begin Phase 3.
+Queue state and persistence are deterministic, secrets remain local/non-persistent, tests and Ruff pass, docs are updated.
