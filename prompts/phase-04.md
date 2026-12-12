@@ -1,19 +1,21 @@
-# Phase 4 — GUI polish
+# Phase 4 — Complete GUI polish and accessibility
 
 ## Objective
-Complete advanced usability features and Hindi localization.
+Finish the remaining desktop usability and accessibility features.
 
 ## Files to read
 Read CLAUDE.md, docs/PROGRESS.md, docs/UX_GUIDELINES.md, docs/THEMES.md, docs/TRANSLATING.md and all UI modules.
 
-## Tasks
-Implement 60-second speed graph, segment visualiser, tray, notifications, clipboard monitor, drag/drop, settings, first-run wizard, simple/advanced modes, hi locale, keyboard shortcuts, HiDPI and accessibility. Bundle Noto Sans Devanagari only after OFL licence verification and include its licence.
+## Remaining tasks
+- Add optional system tray and native notifications using licence-compatible dependencies.
+- Add safe drag/drop URL/file-list support.
+- Add simple/advanced modes and settings for per-download speed, queue concurrency, scheduling and categories.
+- Add HiDPI handling, keyboard navigation, accessible labels/focus/contrast and screen-reader-friendly status.
+- Review first-run wizard, clipboard opt-in and all locales.
+- Bundle a Devanagari font only after exact file and OFL licence verification; otherwise rely on system fonts.
 
 ## Required tests
-Graph data, tray lifecycle, clipboard opt-in, drop validation, wizard persistence, all-locale key parity and accessibility checks.
+Graph data, tray lifecycle, clipboard opt-in, drop validation, wizard persistence, locale parity, accessibility checklist and Windows UI checks where possible.
 
 ## Definition of done
-All features tested; font/assets licences verified; tests/lint pass and docs updated.
-
-## Stop and report
-Complete Phase 4 only, update docs, stop and report. Do not begin Phase 5.
+All implemented features have tests and are documented; unsupported native features remain explicit release blockers.
