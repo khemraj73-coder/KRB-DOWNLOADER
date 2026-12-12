@@ -221,3 +221,12 @@ def test_schedule_parses_local_iso_datetimes():
 def test_schedule_rejects_invalid_local_iso_settings(start, stop):
     with pytest.raises(ValueError):
         Schedule.from_local_iso(start, stop)
+
+
+def test_graceful_shutdown_preserves_active_item_as_paused():
+    queue = DownloadQueue()
+    queue.add("active", "https://example.test/file", ".")
+    entry = queue.claim()
+    queue.pause(entry.id)
+    queue.finish(entry.id, error="manager closing")
+    assert entry.state == "paused"
