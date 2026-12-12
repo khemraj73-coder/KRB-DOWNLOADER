@@ -86,6 +86,8 @@ def safe_filename(name: str) -> str:
 
 
 def resolve_conflict(directory: Path, filename: str, conflict: str = "rename") -> Path:
+    if conflict not in {"rename", "overwrite", "skip", "ask"}:
+        raise ValueError("conflict must be ask, rename, overwrite, or skip")
     target = Path(directory) / safe_filename(filename)
     if not target.exists() or conflict == "overwrite":
         return target
