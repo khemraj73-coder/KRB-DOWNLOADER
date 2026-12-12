@@ -152,3 +152,19 @@ def test_settings_are_sanitised_and_corrupt_file_recovers(tmp_path):
     assert settings["clipboard_monitor"] is False
     path.write_text("{broken", encoding="utf-8")
     assert load_settings(path)["language"] == "ne"
+
+def test_portable_mode_uses_data_next_to_marker(tmp_path):
+    from krb_downloader.engine.storage import resolve_data_directory
+
+    marker = tmp_path / "portable.flag"
+    marker.touch()
+    assert resolve_data_directory(marker) == tmp_path / "data"
+
+
+def test_normal_mode_uses_user_data_directory(tmp_path):
+    from krb_downloader.engine.storage import resolve_data_directory
+
+    marker = tmp_path / "portable.flag"
+    assert resolve_data_directory(marker, local_app_data=tmp_path / "profile") == (
+        tmp_path / "profile" / "KRB DOWNLOADER"
+    )
