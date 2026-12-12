@@ -6,6 +6,7 @@ AppId={{7BDF27B0-9C7E-4D4A-9B8B-7A30A6F9C0C1}
 AppName=KRB DOWNLOADER
 AppVersion={#AppVersion}
 AppPublisher=Khemraj Bhattarai
+LicenseFile=..\LICENSE
 AppPublisherURL=https://github.com/khemraj73-coder/KRB-DOWNLOADER
 DefaultDirName={autopf}\KRB DOWNLOADER
 DefaultGroupName=KRB DOWNLOADER
