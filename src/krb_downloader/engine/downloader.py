@@ -512,11 +512,15 @@ class HttpDownloader:
                 stored = int(stored_offsets.get(str(index), 0))
             except (TypeError, ValueError):
                 stored = 0
-            if index in completed:
+            if stored < 0 or stored > segment_length:
+                stored = 0
+            if index in completed and stored == segment_length:
                 stored = segment_length
-            self._segment_progress[index] = min(max(stored, 0), segment_length)
-            if self._segment_progress[index] == segment_length:
+            self._segment_progress[index] = stored
+            if stored == segment_length:
                 completed.add(index)
+            else:
+                completed.discard(index)
         self._downloaded = sum(self._segment_progress.values())
         state["completed"] = sorted(completed)
         state["segment_offsets"] = {
