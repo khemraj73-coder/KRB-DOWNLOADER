@@ -66,6 +66,7 @@ def test_history_persistence_and_no_secrets(tmp_path):
 def test_settings_atomic_roundtrip(tmp_path):
     path = tmp_path / "settings.json"
     assert load_settings(path)["language"] == "ne"
+    assert load_settings(path)["first_run"] is True
     save_settings(path, {"language": "en", "segments": 4})
     assert load_settings(path)["segments"] == 4
 
