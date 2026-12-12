@@ -119,4 +119,4 @@ The current GitHub Actions run is the authority for automated status. A previous
 - Installer signing, trademark/legal review and clean-VM/real-browser/manual validation.
 - Release workflows now generate `Output/SHA256SUMS.txt`; verify the checksum against the published installer during release sign-off.
 - Do not tag or announce v1.0 while any critical automated or human gate remains open.
-- Documentation link/version checks are now part of both CI and tag-release workflows; the current-head run 538 passed.
+- Documentation link/version checks are now part of both CI and tag-release workflows; the current-head run 541 passed.
