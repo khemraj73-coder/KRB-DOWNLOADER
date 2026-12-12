@@ -41,3 +41,6 @@ Windows CI and release workflows generate a SHA-256 checksum file beside the Inn
 
 ## 2026-12-12 — Phase 2–8 engineering completion evidence
 The core implementation, automated local tests and Windows packaging workflow are recorded as complete. Manual Windows VM, real-browser, independent protocol-server, accessibility, security, licence and legal reviews remain explicit v1.0 release blockers. Community/release sign-off is not complete until those external checks and original tested-UI screenshots are supplied.
+
+## 2026-12-12 — documentation integrity gate
+Validate repository-local Markdown links and ensure CITATION.cff version matches the single application version source in CI and the Windows release workflow. This catches broken contributor/release navigation and stale citation metadata before packaging. It does not replace manual legal, licence or platform review.

@@ -17,6 +17,7 @@ jobs:
       - run: python -m pytest
       - run: python -m ruff check .
       - run: python scripts/check_licenses.py
+      - run: python scripts/check_docs.py
       - run: python freeze.py build_exe
       - run: choco install innosetup --yes --no-progress
       - name: Export application version
