@@ -50,5 +50,9 @@
   "save_settings": "Save settings",
   "settings_restart_note": "Concurrency and speed-limit changes apply after restarting the app.",
   "settings_saved": "Settings saved.",
-  "invalid_settings": "Enter valid settings values."
+  "invalid_settings": "Enter valid settings values.",
+  "about": "About",
+  "about_summary": "A general-purpose downloader for direct links supplied by the user. Not affiliated with any website, platform or content provider.",
+  "maintainer": "Maintainer",
+  "license_label": "Licence"
 }
