@@ -3,14 +3,12 @@
 const tokenInput = document.getElementById("token");
 const status = document.getElementById("status");
 const origin = new URL(chrome.runtime.getURL("")).origin;
-document.getElementById("origin").textContent = origin;
-document.getElementById("copy-origin").addEventListener("click", async () => {
-  try {
-    await navigator.clipboard.writeText(origin);
-    status.textContent = "Extension origin copied.";
-  } catch {
-    status.textContent = "Please select and copy the origin text manually.";
-  }
+const originInput = document.getElementById("origin");
+originInput.value = origin;
+document.getElementById("select-origin").addEventListener("click", () => {
+  originInput.focus();
+  originInput.select();
+  status.textContent = "Origin selected. Copy it and paste it into the desktop app.";
 });
 chrome.storage.local.get("token").then(({ token }) => {
   if (token) tokenInput.value = token;
