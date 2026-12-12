@@ -133,6 +133,7 @@ class TokenBucket:
         self.tokens = self.capacity
         self.clock = clock
         self.updated = clock()
+        self._reserved_until = self.updated
         self._lock = threading.Lock()
 
     def consume(self, amount: int) -> float:
@@ -142,14 +143,17 @@ class TokenBucket:
             return 0.0
         with self._lock:
             now = self.clock()
-            self.tokens = min(self.capacity, self.tokens + max(0, now - self.updated) * self.rate)
-            self.updated = now
+            if now > self.updated:
+                self.tokens = min(self.capacity,
+                                  self.tokens + (now - self.updated) * self.rate)
+                self.updated = now
             if self.tokens >= amount:
                 self.tokens -= amount
                 return 0.0
-            wait = (amount - self.tokens) / self.rate
+            deficit = amount - self.tokens
             self.tokens = 0.0
-            self.updated = now + wait
+            wait = max(0.0, self._reserved_until - now) + deficit / self.rate
+            self._reserved_until = max(now, self._reserved_until) + deficit / self.rate
             return wait
 
 
