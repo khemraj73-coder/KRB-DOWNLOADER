@@ -4,36 +4,44 @@ Created and maintained by Khemraj Bhattarai
 
 **Paste a link, press one button, watch it fly.**
 
-A privacy-first, general-purpose download manager for direct HTTP/HTTPS files. The engine is UI-independent and designed for Windows 10/11, with cross-platform support where practical.
+A privacy-first general-purpose download manager. Direct HTTP/HTTPS downloads are the core; queueing, a Nepali-first desktop UI, optional FTP/FTPS and plain non-DRM HLS are under active development.
 
 > **Disclaimer:** Provided “as is”, without warranty. This software does not host, index, or provide content. Users are responsible for what they download and must respect copyright, licences, and site terms.
 
-## Status
+## Project status
 
-Project bootstrap is complete. Phase 1 (core HTTP/HTTPS engine) is in progress. Tests have not yet been executed in this editing environment. See [docs/PROGRESS.md](docs/PROGRESS.md) and [docs/MASTER_PLAN.md](docs/MASTER_PLAN.md).
+Pre-release development. The HTTP engine, queue primitives, initial desktop shell, localization and protocol adapters are in progress. The application is not yet v1.0 or Windows-release-ready. See [progress](docs/PROGRESS.md) and the [master plan](docs/MASTER_PLAN.md).
 
-## Quick start
+## Install
 
-Python 3.12+ is required. Python 3.15 compatibility is not yet verified; see the progress log.
+Python 3.12+:
 
 ```bat
 install.bat
-run.bat --help
 ```
 
-For manual setup:
+CLI:
 
 ```bat
-python -m venv .venv
-.venv\Scripts\activate
-python -m pip install -e ".[dev]"
 python -m krb_downloader --help
+python -m krb_downloader https://example.org/file.zip -o "%USERPROFILE%\\Downloads"
 ```
+
+Optional desktop UI:
+
+```bat
+python -m pip install -e ".[gui]"
+krb-downloader-gui
+```
+
+## Privacy and safety
+
+- No telemetry or analytics; download history/settings remain local.
+- TLS verification is enabled by default.
+- No torrents, site extractors, scraping, DRM circumvention, login/paywall/captcha bypass or rate-limit bypass.
+- Encrypted/DRM HLS is refused. Plain FTP is disabled unless explicitly enabled by the caller because it is unencrypted.
+- Downloaded files are never executed automatically.
 
 ## Contact
 
 Khemraj Bhattarai — Khemraj73@gmail.com
-
----
-
-Created and maintained by **Khemraj Bhattarai**.
