@@ -1,18 +1,24 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Khemraj Bhattarai
 """cx_Freeze build configuration for Windows desktop releases."""
-import sys
+import ast
 from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
 from cx_Freeze import Executable, setup
 
-from krb_downloader._meta import __app_name__, __version__
-
+metadata_path = Path("src/krb_downloader/_meta.py")
+module = ast.parse(metadata_path.read_text(encoding="utf-8"))
+metadata = {
+    target.id: ast.literal_eval(value)
+    for node in module.body
+    if isinstance(node, ast.Assign)
+    for target in node.targets
+    if isinstance(target, ast.Name) and target.id in {"__app_name__", "__version__"}
+    for value in [node.value]
+}
 setup(
-    name=__app_name__,
-    version=__version__,
+    name=metadata["__app_name__"],
+    version=metadata["__version__"],
     description="Privacy-first general-purpose download manager",
     options={
         "build_exe": {
