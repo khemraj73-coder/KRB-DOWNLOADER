@@ -194,8 +194,8 @@ class Schedule:
                 or (stop_at and not re.fullmatch(pattern, stop_at))):
             raise ValueError("Schedule times must use YYYY-MM-DD HH:MM local format.")
         try:
-            start = datetime.strptime(start_at, "%Y-%m-%d %H:%M") if start_at else None
-            stop = datetime.strptime(stop_at, "%Y-%m-%d %H:%M") if stop_at else None
+            start = datetime.fromisoformat(start_at) if start_at else None
+            stop = datetime.fromisoformat(stop_at) if stop_at else None
         except (TypeError, ValueError) as exc:
             raise ValueError("Schedule times must use YYYY-MM-DD HH:MM local format.") from exc
         if (start is not None and start.tzinfo is not None
