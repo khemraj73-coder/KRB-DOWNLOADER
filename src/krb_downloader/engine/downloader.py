@@ -249,6 +249,8 @@ class HttpDownloader:
         self._lock = threading.Lock()
         self._downloaded = 0
         self._segment_progress: dict[int, int] = {}
+        self._part_path: Path | None = None
+        self._state_path: Path | None = None
         self._meter = SpeedMeter()
 
     def pause(self) -> None:
