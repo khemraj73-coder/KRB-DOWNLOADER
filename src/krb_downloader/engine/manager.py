@@ -73,7 +73,8 @@ class DownloadManager:
 
     def _run_one(self, entry: Any) -> None:
         def progress(event: dict[str, Any]) -> None:
-            self._emit(id=entry.id, **event)
+            if event.get("status") == "downloading":
+                self._emit(id=entry.id, **event)
         downloader = HttpDownloader(rate_limiter=self.limiter.consume, progress_callback=progress)
         with self._lock:
             self._active[entry.id] = downloader
