@@ -8,6 +8,7 @@ import re
 import secrets
 import sys
 import tkinter as tk
+import uuid
 from pathlib import Path
 from tkinter import filedialog, messagebox
 from urllib.parse import urlsplit
@@ -42,6 +43,7 @@ class DownloaderApp(ctk.CTk):
         self.translator = Translator(self.settings.get("language", "ne"))
         self.download_dir = Path(self.settings.get("download_directory") or Path.home() / "Downloads")
         self.events: queue.Queue = queue.Queue()
+        self.handoff_requests: queue.Queue[str] = queue.Queue()
         self.row_by_id: dict[str, ctk.CTkLabel] = {}
         self.progress_bars: dict[str, ctk.CTkProgressBar] = {}
         self.indeterminate_progress: set[str] = set()
@@ -336,7 +338,7 @@ class DownloaderApp(ctk.CTk):
             try:
                 server, thread = start_loopback_server(
                     token, {origin},
-                    lambda url, _filename: self._start_download(url),
+                    self._queue_handoff,
                     port=8765,
                 )
             except OSError as exc:
@@ -350,6 +352,11 @@ class DownloaderApp(ctk.CTk):
 
         ctk.CTkButton(dialog, text=self.tr("start_handoff"), command=start).pack(
             anchor="e", padx=18, pady=16)
+
+    def _queue_handoff(self, url: str, _filename: str | None = None) -> str:
+        request_id = uuid.uuid4().hex
+        self.handoff_requests.put(url)
+        return request_id
 
     def _stop_handoff(self) -> None:
         if self.handoff_server is not None:
@@ -529,6 +536,12 @@ class DownloaderApp(ctk.CTk):
         self.graph.create_line(*coords, fill=colors["accent"], width=2, smooth=True)
 
     def _poll_events(self) -> None:
+        try:
+            while True:
+                url = self.handoff_requests.get_nowait()
+                self._start_download(url)
+        except queue.Empty:
+            pass
         try:
             while True:
                 event = self.events.get_nowait()
