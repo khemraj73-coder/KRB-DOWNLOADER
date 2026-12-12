@@ -118,6 +118,9 @@ class DownloaderApp(ctk.CTk):
         self.theme_menu.set(self.tr("theme_dark") if self.theme_name == "dark"
                             else self.tr("theme_light"))
         self.theme_menu.pack(side="right", padx=12)
+        self.about_button = ctk.CTkButton(
+            toolbar, text=self.tr("about"), width=80, command=self._about_dialog)
+        self.about_button.pack(side="right", padx=6)
         if self.settings.get("clipboard_monitor", False):
             self.clipboard_checkbox.select()
 
