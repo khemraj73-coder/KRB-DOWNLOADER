@@ -59,7 +59,8 @@ def _probe(url: str, headers: dict[str, str] | None, timeout: float) -> dict:
         with _open(url, request_headers, timeout) as response:
             content_range = response.headers.get("Content-Range", "")
             match = re.fullmatch(r"bytes 0-0/(\d+)", content_range)
-            size = int(match.group(1)) if response.status == 206 and match else None
+            length = response.headers.get("Content-Length")
+            size = int(match.group(1)) if response.status == 206 and match else (int(length) if length else None)
             return {
                 "url": response.geturl(), "size": size,
                 "ranges": size is not None,
@@ -236,7 +237,7 @@ class HttpDownloader:
     def _segmented(self, url: str, part: Path, state: dict, state_path: Path,
                    headers: dict | None) -> None:
         size = int(state["size"])
-        count = min(self.segments, max(1, math.ceil(size / (1024 * 1024))))
+        count = min(self.segments, size)
         width = math.ceil(size / count)
         completed = set(state.get("completed", []))
         def worker(index: int) -> None:
