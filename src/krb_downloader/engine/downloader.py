@@ -52,6 +52,17 @@ class SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         return parsed.scheme.lower(), (parsed.hostname or "").lower(), default_port if port is None else port
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        try:
+            source = urllib.parse.urlsplit(req.full_url)
+            target = urllib.parse.urlsplit(newurl)
+            _ = target.port
+        except ValueError as exc:
+            raise DownloadError("Redirect URL is invalid.") from exc
+        if (target.scheme.lower() not in {"http", "https"} or not target.hostname
+                or target.username is not None or target.password is not None):
+            raise DownloadError("Redirect target must be a credential-free HTTP/HTTPS URL.")
+        if source.scheme.lower() == "https" and target.scheme.lower() != "https":
+            raise DownloadError("HTTPS-to-HTTP redirects are blocked to protect transport security.")
         redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
         if redirected is None or self._origin(req.full_url) == self._origin(newurl):
             return redirected
