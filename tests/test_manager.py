@@ -36,3 +36,12 @@ def test_manager_can_cancel_queued_item(tmp_path):
         assert item.state == "cancelled"
     finally:
         manager.close()
+
+def test_manager_restores_stable_history_id(tmp_path):
+    manager = DownloadManager()
+    try:
+        item_id = manager.add("https://example.test/a", tmp_path, item_id="history-123")
+        assert item_id == "history-123"
+        assert manager.snapshot()[0].id == "history-123"
+    finally:
+        manager.close()
