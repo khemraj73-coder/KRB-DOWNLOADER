@@ -1,9 +1,12 @@
 # Third-party notices
 
-Phase 1 uses only the Python standard library (PSF License). No third-party runtime package, font or icon set is bundled.
+Phase 1 runtime uses only Python standard library (PSF License). Development/build dependencies are not shipped with the application.
 
-| Component | Licence | Source | Use |
+| Component | Licence | Source | Purpose |
 |---|---|---|---|
-| Python standard library | PSF License | https://docs.python.org/3/license.html | HTTP, threading, SQLite, CLI, tests |
+| Python standard library | PSF License | https://docs.python.org/3/license.html | HTTP, threading, JSON, SQLite, CLI |
+| pytest | MIT | https://github.com/pytest-dev/pytest | Test runner (development only) |
+| Ruff | MIT | https://github.com/astral-sh/ruff | Linting (development only) |
+| setuptools | MIT | https://github.com/pypa/setuptools | Build backend |
 
-Future components must use MIT, BSD, Apache-2.0, PSF, ISC or OFL licences and be listed here. CI performs a declared-dependency notice check; transitive and bundled artefacts still require manual release review.
+Future runtime dependencies, fonts and icon sets must use MIT, BSD, Apache-2.0, PSF, ISC or OFL licences and be listed here. CI checks declared dependency notices; transitive and bundled assets still need human review.
