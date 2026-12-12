@@ -45,7 +45,7 @@ Active pre-release development. The repository now contains the first integrated
 - [x] Dark/light JSON theme resources and schema validation.
 - [x] Add URL dialog, folder selection, bounded background queue and live speed/ETA.
 - [x] Local settings and SQLite history are connected to the desktop shell.
-- [ ] Live theme switching, speed graph, tray, notifications, clipboard monitor, drag/drop, first-run wizard, simple/advanced modes, keyboard shortcuts, HiDPI and accessibility.
+- [ ] Live theme switching, 60-second speed graph, opt-in clipboard monitor and keyboard shortcuts.
 - [ ] Manual Windows GUI smoke test and native Devanagari rendering review.
 
 ### Phase 5 — protocol adapters
@@ -68,7 +68,7 @@ Active pre-release development. The repository now contains the first integrated
 
 ## Validation
 - GitHub Actions tests Python 3.12–3.15, runs pytest, Ruff and dependency-notice checks.
-- One complete earlier CI run passed all four Python versions, tests, Ruff and licence checks. Later protocol, loopback and packaging changes are being revalidated; do not assume current HEAD is green until the newest run finishes.
+- One complete CI run passed all four Python versions, tests, Ruff and licence checks, and one Windows run successfully built the app and installer. A later UI update exposed a Windows freezer dependency issue; the fix is being revalidated on current HEAD.
 - Windows packaging now runs in a separate Windows CI job. Linux CI cannot replace native GUI and clean-VM tests.
 - No claim is made that a human has performed Windows desktop testing in this session.
 
