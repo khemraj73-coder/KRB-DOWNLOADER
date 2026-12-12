@@ -1,21 +1,23 @@
-# Phase 2 — Finish queue, scheduler and persistence
+# Phase 2 — Queue and local persistence verification
 
 ## Objective
-Complete queue orchestration and reliable restart recovery.
+Finish deterministic queue lifecycle, local persistence, scheduling and bandwidth controls.
 
 ## Files to read
-Read CLAUDE.md, docs/PROGRESS.md, docs/MASTER_PLAN.md, docs/ARCHITECTURE.md, engine modules and all queue/storage tests.
+Read CLAUDE.md, docs/PROGRESS.md, docs/MASTER_PLAN.md, docs/ARCHITECTURE.md, engine modules and queue/storage tests.
+
+## Current implementation
+Priority/FIFO queue, bounded concurrency, pause/resume/cancel, shutdown recovery, global token bucket, local start/stop schedule, extension-based categories, SQLite schema migration, atomic settings and history restoration.
 
 ## Remaining tasks
-- Test queue restoration after process interruption, including paused, queued, downloading, failed and cancelled states.
-- Finish start/stop scheduling semantics and queue completion actions.
-- Add per-download speed limits alongside the global token bucket.
-- Add category-rule editing and complete settings/history controls in the desktop UI.
-- Verify concurrent pause/resume/cancel races and bounded concurrency.
+- Test queue restoration after process interruption for queued, downloading, paused, failed and cancelled records.
+- Stress concurrent pause/resume/cancel and manager shutdown races.
+- Verify schedule gate semantics at start and stop boundaries.
+- Add editable category rules only if they can be persisted safely and exposed accessibly.
 - Ensure history never stores query strings, URL credentials, cookies, Authorization or proxy credentials.
 
 ## Required tests
-Injected-clock scheduler and limiter tests; concurrency, stable-ID restoration, cancellation races, SQLite schema/migration and atomic settings tests.
+Injected-clock scheduler and limiter tests; concurrency, stable-ID restoration, cancellation cleanup, SQLite schema migration and atomic settings tests.
 
 ## Definition of done
-Queue state and persistence are deterministic, secrets remain local/non-persistent, tests and Ruff pass, docs are updated.
+Queue state is deterministic, paused work remains resumable after shutdown, explicit cancel cleans partial data, secrets remain non-persistent, tests/lint pass and docs are updated.
