@@ -75,7 +75,9 @@ class Handler(BaseHTTPRequestHandler):
             start, end = 0, len(payload) - 1
             if value:
                 RANGE_REQUESTS.append(value)
-                start, end = map(int, value.removeprefix("bytes=").split("-"))
+                start_text, end_text = value.removeprefix("bytes=").split("-", 1)
+                start = int(start_text)
+                end = int(end_text) if end_text else len(payload) - 1
                 end = min(end, len(payload) - 1)
                 self.send_response(206)
                 if self.path == "/wrong-range" and value != "bytes=0-0":
