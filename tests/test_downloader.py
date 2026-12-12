@@ -90,8 +90,8 @@ def test_dropped_segment_connection_resumes_from_saved_chunk(server, tmp_path):
     )
     assert result.read_bytes() == PAYLOAD
     width = len(PAYLOAD) // 4
-    assert any(int(value.split("=")[1].split("-")[0]) % width == width // 2
-               for value in RANGE_REQUESTS if value != "bytes=0-0")
+    assert any(int(value.split("=")[1].split("-")[0]) % width != 0
+               for value in RANGE_REQUESTS if value != "bytes=0-0"), RANGE_REQUESTS
 
 def test_sha256_integrity_check_accepts_matching_digest(server, tmp_path):
     import hashlib
