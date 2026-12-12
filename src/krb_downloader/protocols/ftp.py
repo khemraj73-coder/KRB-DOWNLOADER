@@ -49,8 +49,10 @@ class FTPDownloader:
         part = target.with_name(target.name + ".part")
         user = urllib.parse.unquote(parsed.username or "anonymous")
         password = urllib.parse.unquote(parsed.password or "anonymous@")
-        if any(ord(char) < 32 or ord(char) == 127 for char in user + password):
-            raise DownloadError("FTP credentials contain invalid control characters.")
+        if (len(user) > 256 or len(password) > 1024
+                or len(remote_path) > 4096
+                or any(ord(char) < 32 or ord(char) == 127 for char in user + password)):
+            raise DownloadError("FTP credentials or remote path exceed safe limits.")
         client = (ftplib.FTP_TLS(context=ssl.create_default_context())
                   if scheme == "ftps" else ftplib.FTP())
         transferred = 0
