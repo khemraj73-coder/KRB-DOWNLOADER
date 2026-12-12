@@ -1,18 +1,14 @@
 # Changelog
 
 ## Unreleased
-- Added a direct HTTP/HTTPS segmented downloader with retries, HTTP-date/numeric Retry-After handling, validator-backed partial-segment recovery, speed metrics, SHA-256 verification, custom headers, proxy support and CLI.
-- Resume state stores URL/header fingerprints instead of raw URLs or secrets; query/fragment/credential URLs are excluded from persistent history.
-- Added a priority queue, bounded DownloadManager, shared bandwidth limiter, scheduling gate, categories, SQLite history and atomic settings.
-- Added a Nepali-first CustomTkinter desktop app with live progress, 60-second speed graph, live dark/light themes, Nepali/English/Hindi languages, first-run wizard, settings dialog, keyboard shortcuts, history restoration and opt-in clipboard monitoring.
-- Added optional authenticated loopback browser pairing and a user-initiated link context-menu extension.
-- Added initial FTP/verified FTPS adapter and a plain finite HLS media-playlist downloader that refuses encrypted, DRM, live and master playlists.
+- Added direct HTTP/HTTPS downloads with bounded range workers, strict Content-Range checks, single-stream fallback, validator-backed partial resume and atomic sidecar state.
+- Added Retry-After/429 handling, interruptible retries, safe redirects, cross-origin secret-header stripping, custom header/proxy validation and HTTPS downgrade protection.
+- Added SHA-256 verification, safe Windows filenames, conflict policies, unknown-size progress, sliding-window/EMA speed and ETA.
+- Added pause/resume/cancel, cancellation cleanup, bounded priority queue, graceful shutdown recovery, global bandwidth limiting and local start/stop scheduling.
+- Added SQLite history with schema migration, secure deletion and purging of signed, credential-bearing or malformed legacy URLs; JSON settings remain local and atomic.
+- Added Nepali-first CustomTkinter desktop UI with English/Hindi, dark/light themes, queue cards, progress bars, 60-second graph, local history, first-run wizard, settings, About, keyboard shortcuts and opt-in clipboard confirmation.
+- Added optional browser link handoff using a user-selected context-menu link, exact extension-origin pairing, ephemeral bearer token and authenticated 127.0.0.1 service; Chromium and temporary Firefox manifests are included.
+- Added FTP with explicit plaintext opt-in, certificate-verified FTPS and finite unencrypted HLS media playlists. Unsupported/encrypted HLS features are refused; local protocol fixtures cover byte-exact transfers.
 - Added cx_Freeze Windows build, Inno Setup installer, Windows CI/release workflows and portable.flag data-directory mode.
-- Added tests for queue/storage, localization/themes, Retry-After, manager execution, protocol refusal and loopback security.
-- Project remains pre-release; see docs/PROGRESS.md for incomplete requirements and unverified Windows/manual checks.
-
-
-## Unreleased — HTTP engine hardening
-- Fixed transient metadata-probe retry handling so it uses the injected, deterministic sleep callback.
-- Made segment retry backoff respect pause and cancellation controls.
-- Added regression tests for metadata-probe connection failures, HTTP-date Retry-After and malformed persisted segment offsets.
+- Expanded local tests for resume corruption, ETag changes, disk space, redirects, header safety, cancellation, queue races, storage migration, FTP/FTPS, HLS and browser handoff.
+- Project remains pre-release. Current-head CI and human Windows/browser/security/licence review must pass before v1.0; see docs/PROGRESS.md.
