@@ -51,9 +51,11 @@ def parse_playlist(text: str, base_url: str) -> list[str]:
         if line.startswith("#"):
             continue
         url = urllib.parse.urljoin(base_url, line)
+        if (len(url) > 8192 or any(ord(char) < 32 or ord(char) == 127 for char in url)):
+            raise DownloadError("HLS segment URL is invalid.")
         try:
             parsed = urllib.parse.urlsplit(url)
-            _port = parsed.port
+            port = parsed.port
         except ValueError as exc:
             raise DownloadError("HLS segment URL is invalid.") from exc
         if (parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname
@@ -82,7 +84,7 @@ class HLSDownloader:
         except ValueError as exc:
             raise DownloadError("HLS playlist URL is invalid.") from exc
         if (parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname
-                or parsed.username is not None or parsed.password is not None):
+                or parsed.username is not None or parsed.password is not None or port == 0):
             raise DownloadError("HLS playlist URL must be credential-free HTTP or HTTPS.")
         with _request(playlist_url, self.timeout) as response:
             raw = response.read(5 * 1024 * 1024 + 1)
