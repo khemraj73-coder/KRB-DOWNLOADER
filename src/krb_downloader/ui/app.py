@@ -59,9 +59,9 @@ class DownloaderApp(ctk.CTk):
         toolbar = ctk.CTkFrame(self, fg_color="transparent")
         toolbar.grid(row=1, column=0, sticky="ew", padx=20, pady=8)
         ctk.CTkButton(toolbar, text=self.tr("add_url"), command=self._add_url).pack(side="left")
-        self.language = ctk.CTkOptionMenu(toolbar, values=["नेपाली", "English"],
+        self.language = ctk.CTkOptionMenu(toolbar, values=["नेपाली", "English", "हिन्दी"],
                                           command=self._change_language)
-        self.language.set("नेपाली" if self.translator.language == "ne" else "English")
+        self.language.set({"ne": "नेपाली", "en": "English", "hi": "हिन्दी"}.get(self.translator.language, "नेपाली"))
         self.language.pack(side="right")
         self.rows = ctk.CTkScrollableFrame(self, label_text=self.tr("downloads"), corner_radius=16)
         self.rows.grid(row=2, column=0, sticky="nsew", padx=20, pady=8)
@@ -70,7 +70,7 @@ class DownloaderApp(ctk.CTk):
         self.footer.grid(row=3, column=0, sticky="ew", padx=20, pady=(8, 18))
 
     def _change_language(self, value: str) -> None:
-        self.translator.set_language("ne" if value == "नेपाली" else "en")
+        self.translator.set_language({"नेपाली": "ne", "English": "en", "हिन्दी": "hi"}[value])
         self.rows.configure(label_text=self.tr("downloads"))
         self.footer.configure(text=self.tr("disclaimer"))
 
