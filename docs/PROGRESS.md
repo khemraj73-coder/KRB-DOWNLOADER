@@ -47,7 +47,7 @@ Active pre-release development. The repository now contains an integrated engine
 - [x] Nepali default; English and Hindi locales with English fallback.
 - [x] Dark/light JSON themes, live theme switching and schema validation.
 - [x] Add URL, folder selection, queue rows, pause/resume/cancel, local history, first-run wizard and settings dialog.
-- [x] Live speed/ETA and 60-second speed graph.
+- [x] Live speed/ETA, determinate and indeterminate per-download progress bars, and 60-second speed graph.
 - [x] Keyboard shortcuts Ctrl+N and Ctrl+Q.
 - [x] Clipboard monitoring is opt-in/off by default and asks before adding links.
 - [ ] Tray, notifications, drag/drop, first-run wizard, simple/advanced mode, accessibility and native Devanagari review.
