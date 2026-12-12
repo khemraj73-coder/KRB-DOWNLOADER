@@ -36,7 +36,7 @@ def main() -> int:
 
     try:
         parsed_url = urlsplit(args.url)
-        parsed_url.port
+        _port = parsed_url.port
     except ValueError:
         parser.error("Invalid URL")
     scheme = parsed_url.scheme.lower()
@@ -68,7 +68,7 @@ def main() -> int:
     if args.proxy:
         try:
             proxy_url = urlsplit(args.proxy)
-            proxy_url.port
+            _proxy_port = proxy_url.port
         except ValueError:
             parser.error("Invalid proxy URL")
         if proxy_url.scheme not in {"http", "https"} or not proxy_url.hostname:
