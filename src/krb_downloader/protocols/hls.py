@@ -1,0 +1,94 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Khemraj Bhattarai
+"""Plain, unencrypted HLS media-playlist downloader. DRM and live playlists are refused."""
+from __future__ import annotations
+
+import re
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from collections.abc import Callable
+
+from krb_downloader._meta import __version__
+from krb_downloader.engine.downloader import DownloadError, safe_filename
+
+
+def _request(url: str, timeout: float):
+    request = urllib.request.Request(url, headers={
+        "User-Agent": f"KRB-DOWNLOADER/{__version__}",
+    })
+    return urllib.request.urlopen(request, timeout=timeout)
+
+
+def parse_playlist(text: str, base_url: str) -> list[str]:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if not lines or lines[0] != "#EXTM3U":
+        raise DownloadError("This is not a valid HLS playlist.")
+    if any(line.startswith("#EXT-X-STREAM-INF") or
+           line.startswith("#EXT-X-I-FRAME-STREAM-INF") for line in lines):
+        raise DownloadError("Master playlists are not supported; use a direct media playlist.")
+    if any(line.startswith("#EXT-X-KEY:") and "METHOD=NONE" not in line
+           for line in lines):
+        raise DownloadError("Encrypted or DRM-protected HLS is not supported.")
+    if any(line.startswith("#EXT-X-SESSION-KEY") for line in lines):
+        raise DownloadError("Encrypted or DRM-protected HLS is not supported.")
+    if any(line.startswith("#EXT-X-BYTERANGE") for line in lines):
+        raise DownloadError("HLS byte-range playlists are not supported.")
+    if "#EXT-X-ENDLIST" not in lines:
+        raise DownloadError("Live HLS playlists are not supported.")
+    urls = []
+    for line in lines[1:]:
+        if line.startswith("#"):
+            continue
+        url = urllib.parse.urljoin(base_url, line)
+        if urllib.parse.urlsplit(url).scheme.lower() not in {"http", "https"}:
+            raise DownloadError("HLS segments must use HTTP or HTTPS.")
+        urls.append(url)
+    if not urls:
+        raise DownloadError("The HLS playlist contains no media segments.")
+    return urls
+
+
+class HLSDownloader:
+    def __init__(self, timeout: float = 30,
+                 progress: Callable[[dict], None] | None = None) -> None:
+        self.timeout = timeout
+        self.progress = progress
+
+    def download(self, playlist_url: str, directory: Path | str,
+                 filename: str | None = None) -> Path:
+        if urllib.parse.urlsplit(playlist_url).scheme.lower() not in {"http", "https"}:
+            raise DownloadError("HLS playlist URL must use HTTP or HTTPS.")
+        with _request(playlist_url, self.timeout) as response:
+            raw = response.read(5 * 1024 * 1024 + 1)
+            if len(raw) > 5 * 1024 * 1024:
+                raise DownloadError("HLS playlist exceeds the 5 MiB safety limit.")
+            final_url = response.geturl()
+        urls = parse_playlist(raw.decode("utf-8-sig"), final_url)
+        directory = Path(directory).expanduser().resolve()
+        directory.mkdir(parents=True, exist_ok=True)
+        name = safe_filename(filename or (Path(urllib.parse.urlsplit(final_url).path).stem + ".ts"))
+        target = directory / name
+        part = target.with_name(target.name + ".part")
+        downloaded = 0
+        try:
+            with part.open("wb") as output:
+                for index, url in enumerate(urls, start=1):
+                    with _request(url, self.timeout) as response:
+                        while True:
+                            chunk = response.read(256 * 1024)
+                            if not chunk:
+                                break
+                            output.write(chunk)
+                            downloaded += len(chunk)
+                    if self.progress:
+                        self.progress({"status": "downloading", "segment": index,
+                                       "segments": len(urls), "downloaded": downloaded})
+            part.replace(target)
+        except BaseException:
+            part.unlink(missing_ok=True)
+            raise
+        if self.progress:
+            self.progress({"status": "completed", "path": str(target),
+                           "downloaded": downloaded, "segments": len(urls)})
+        return target
