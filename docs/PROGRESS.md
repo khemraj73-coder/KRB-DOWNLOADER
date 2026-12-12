@@ -26,6 +26,8 @@ The current GitHub Actions run is the authority for automated status. A previous
 - [x] Direct HTTP/HTTPS transport with verified TLS and truthful `KRB-DOWNLOADER/<version>` User-Agent.
 - [x] Bounded 1–32 range workers, default 8, strict Content-Range validation and single-stream fallback.
 - [x] Redirect validation: credential-free HTTP(S) only, HTTPS downgrade blocked, sensitive custom headers stripped on cross-origin redirects.
+- [x] Identity content encoding is requested; unexpected compressed HTTP/HLS responses are refused to protect byte-range and output integrity.
+- [x] HTTP/FTP/HLS partial outputs reject pre-planted symlinks, directories and hard-linked files.
 - [x] Header name/value/size validation; reserved transport headers cannot be overridden.
 - [x] Numeric and HTTP-date Retry-After, 429 handling, bounded backoff and interruptible waits.
 - [x] Validator-backed resume with ETag/Last-Modified, atomic sidecar state and fsync-before-offset updates.
