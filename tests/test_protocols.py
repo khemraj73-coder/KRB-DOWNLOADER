@@ -159,3 +159,80 @@ def test_hls_downloads_local_finite_media_playlist(server, tmp_path):
     result = HLSDownloader().download(server + "/playlist.m3u8", tmp_path)
     assert result.name == "playlist.ts"
     assert result.read_bytes() == PAYLOAD
+
+def test_ftp_transfer_uses_local_fake_and_checks_size(monkeypatch, tmp_path):
+    import ftplib
+
+    from conftest import PAYLOAD
+    from krb_downloader.protocols import ftp as ftp_module
+
+    class FakeFTP:
+        def connect(self, host, port, timeout):
+            assert host == "ftp.example.test"
+            assert port == 21
+
+        def login(self, user, password):
+            assert user == "anonymous"
+
+        def size(self, path):
+            return len(PAYLOAD)
+
+        def retrbinary(self, command, callback, blocksize):
+            assert command == "RETR /file.bin"
+            callback(PAYLOAD)
+
+        def quit(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(ftp_module.ftplib, "FTP", FakeFTP)
+    result = FTPDownloader().download(
+        "ftp://ftp.example.test/file.bin", tmp_path, allow_plaintext=True
+    )
+    assert result.read_bytes() == PAYLOAD
+
+
+def test_ftps_uses_verified_tls_and_protected_data_channel(monkeypatch, tmp_path):
+    import ssl
+
+    from conftest import PAYLOAD
+    from krb_downloader.protocols import ftp as ftp_module
+
+    class FakeFTPS:
+        def __init__(self, context):
+            assert context.verify_mode == ssl.CERT_REQUIRED
+            assert context.check_hostname is True
+            self.protected = False
+
+        def connect(self, host, port, timeout):
+            pass
+
+        def login(self, user, password):
+            pass
+
+        def prot_p(self):
+            self.protected = True
+
+        def size(self, path):
+            return len(PAYLOAD)
+
+        def retrbinary(self, command, callback, blocksize):
+            assert self.protected
+            callback(PAYLOAD)
+
+        def quit(self):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(ftp_module.ftplib, "FTP_TLS", FakeFTPS)
+    result = FTPDownloader().download("ftps://ftp.example.test/file.bin", tmp_path)
+    assert result.read_bytes() == PAYLOAD
+
+
+def test_ftp_plaintext_requires_explicit_opt_in():
+    with pytest.raises(DownloadError, match="unencrypted"):
+        FTPDownloader().download("ftp://ftp.example.test/file.bin", ".")
