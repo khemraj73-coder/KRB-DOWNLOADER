@@ -65,6 +65,8 @@ class DownloadManager:
                 if entry is not None:
                     def progress(event: dict[str, Any], item_id: str = entry.id) -> None:
                         if event.get("status") == "downloading":
+                            self.queue.record_progress(item_id, event.get("downloaded", 0),
+                                                       event.get("total"))
                             self._emit(id=item_id, **event)
                     downloader = HttpDownloader(rate_limiter=self.limiter.consume,
                                                  progress_callback=progress)
@@ -82,10 +84,15 @@ class DownloadManager:
             filename = getattr(entry, "filename", None)
             path = downloader.download(entry.url, entry.destination, filename=filename)
             self.queue.finish(entry.id)
-            self._emit(status="completed", id=entry.id, path=str(path))
+            size = path.stat().st_size
+            self.queue.record_progress(entry.id, size, size)
+            self._emit(status="completed", id=entry.id, path=str(path),
+                       downloaded=size, total=size)
         except Exception as exc:
             self.queue.finish(entry.id, error=str(exc))
-            self._emit(status="failed", id=entry.id, error=str(exc))
+            item = next(item for item in self.queue.snapshot() if item.id == entry.id)
+            self._emit(status=item.state, id=entry.id, error=str(exc),
+                       downloaded=item.downloaded, total=item.total)
         finally:
             with self._lock:
                 self._active.pop(entry.id, None)
