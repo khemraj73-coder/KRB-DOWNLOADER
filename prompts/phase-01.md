@@ -1,21 +1,23 @@
-# Phase 1 — Finish and harden HTTP/HTTPS engine
+# Phase 1 — HTTP/HTTPS engine verification
 
 ## Objective
-Complete the direct HTTP/HTTPS engine beyond the current implementation. Preserve validator-backed partial-segment recovery, privacy-safe URL/header fingerprints, SHA-256, custom headers and proxy support.
+Keep the direct HTTP/HTTPS engine byte-correct, resilient and safe. The main implementation is present; focus on current-head validation and any defects exposed by tests.
 
 ## Files to read
 Read CLAUDE.md, docs/PROGRESS.md, docs/MASTER_PLAN.md, docs/ARCHITECTURE.md, docs/DECISIONS.md, the full engine and tests.
 
-## Remaining tasks
-- Implement fair dynamic segment reallocation/work stealing for slow or failed segments without corrupting range boundaries.
-- Complete fault injection: 429/Retry-After, redirects, dropped connections, wrong Content-Range/length, ETag/Last-Modified mutation, pause/resume/cancel, corrupted state and disk-full.
-- Verify power-loss ordering: file bytes must be flushed before state offsets advance; resume only with matching URL/header fingerprints and server validators.
-- Validate unknown-size, zero-byte, very small and large files; 1–32 segments; servers that ignore/change Range.
-- Review checksum failure cleanup, conflict policies, custom headers, proxy errors and secret redaction.
-- Keep tests localhost/self-generated only; never execute downloaded files.
+## Current implementation
+Range workers (default 8, bounded 1–32), strict Content-Range checks, single-stream fallback, validator-backed partial resume, atomic state, fsync ordering, Retry-After, 429, safe redirects, SHA-256, custom headers, proxy support, speed/ETA, pause/resume/cancel and cancellation cleanup.
 
-## Required tests
-Full pytest/Ruff and Python 3.12–3.15 CI; add deterministic tests for every remaining edge case. No network-dependent public test fixtures.
+## Remaining tasks
+- Run and repair current-head Python 3.12–3.15 CI.
+- Review disk-full, ETag/Last-Modified mutation, corrupted state, interrupted reads, unknown-size/empty/small files, invalid ranges, redirects, header validation, proxy and cancellation coverage.
+- Add deterministic tests for any uncovered correctness/security defect.
+- Preserve the privacy rule: no raw query URLs, credentials or header values in state/history/logs.
+- Keep all fixtures local and generated; never execute downloaded files.
+
+## Explicitly deferred
+Dynamic segment reallocation/work stealing is a post-v1.0 performance optimization. Do not add it without benchmarks and a state-format migration plan.
 
 ## Definition of done
-Byte-exact downloads and safe resume across simulated interruptions; no raw URLs/header secrets in state; all automated checks green. Update PROGRESS, CHANGELOG and DECISIONS.
+Current-head tests/Ruff/licence checks are green; byte-exact downloads and validator-backed recovery pass; no known critical defect remains. Update PROGRESS, CHANGELOG and DECISIONS.
