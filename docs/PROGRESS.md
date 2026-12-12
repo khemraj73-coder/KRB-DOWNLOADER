@@ -18,7 +18,7 @@ The current GitHub Actions run is the authority for automated status. A previous
 - [x] Phase 6 — authenticated loopback handoff and Chromium/temporary Firefox extensions are implemented and locally tested. Chrome/Edge/Firefox end-to-end testing and permission review remain manual release checks.
 - [x] Phase 7 — cx_Freeze, Inno Setup, CI/release workflows and SHA-256 checksum generation are implemented and Windows CI builds pass. Clean Windows VM install/upgrade/uninstall remains a manual release check.
 - [x] Phase 8 — automated hardening, privacy controls, fault-injection tests and dependency-notice checks are implemented. Human security, privacy, transitive-licence and accessibility review remains a release blocker.
-- [x] Phase 9 — community documentation and automated release-readiness checks are implemented: contributor guide, good-first-issue guide, translation/theme guides, issue/PR templates, citation metadata and release notes template. Human QA, trademark/legal review, original screenshots and maintainer sign-off remain release blockers; therefore v1.0 is not signed off.
+- [x] Phase 9 — community documentation, hands-on manual QA guide and automated release-readiness checks are implemented: contributor guide, good-first-issue guide, translation/theme guides, issue/PR templates, citation metadata and release notes template. Human QA, trademark/legal review, original screenshots and maintainer sign-off remain release blockers; therefore v1.0 is not signed off.
 
 ## Implemented inventory
 
@@ -92,6 +92,7 @@ The current GitHub Actions run is the authority for automated status. A previous
 - [x] Contributor guide, code of conduct, security policy, privacy statement, legal boundaries, good-first-issue guide, translation/theme guides and issue/PR templates.
 - [x] Citation metadata, changelog and release-notes template.
 - [x] Added `scripts/check_docs.py` to validate repository-local Markdown link targets and keep `CITATION.cff` version aligned with the application version; CI and release workflows run it.
+- [x] Added `docs/MANUAL_QA_GUIDE.md` with Windows install/upgrade/uninstall, UI/accessibility, queue, browser, protocol and evidence-record procedures; actual execution remains a human release gate.
 - [ ] Original screenshots from an actual manually tested Windows release build.
 - [ ] Human trademark, privacy/legal, security and transitive-licence sign-off.
 - [ ] Maintainer sign-off after all manual release gates pass.
