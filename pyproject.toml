@@ -4,9 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "krb-downloader"
-version = "0.1.0"
 description = "A privacy-first general-purpose download manager"
 readme = "README.md"
+dynamic = ["version"]
 requires-python = ">=3.12"
 license = { text = "MIT" }
 authors = [{ name = "Khemraj Bhattarai", email = "Khemraj73@gmail.com" }]
@@ -33,3 +33,6 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "UP", "B"]
 ignore = ["E501"]
+
+[tool.setuptools.dynamic]
+version = { attr = "krb_downloader._meta.__version__" }
