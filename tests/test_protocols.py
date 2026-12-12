@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Khemraj Bhattarai
+import pytest
+
+from krb_downloader.engine.downloader import DownloadError
+from krb_downloader.protocols.ftp import FTPDownloader
+from krb_downloader.protocols.hls import parse_playlist
+
+
+def test_plain_hls_media_playlist():
+    urls = parse_playlist(
+        "#EXTM3U\n#EXTINF:4.0,\nseg-1.ts\n#EXTINF:4.0,\nseg-2.ts\n#EXT-X-ENDLIST\n",
+        "https://media.example.test/path/list.m3u8",
+    )
+    assert urls == [
+        "https://media.example.test/path/seg-1.ts",
+        "https://media.example.test/path/seg-2.ts",
+    ]
+
+
+@pytest.mark.parametrize("key", [
+    "#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"",
+    "#EXT-X-SESSION-KEY:METHOD=SAMPLE-AES",
+])
+def test_hls_encryption_is_refused(key):
+    with pytest.raises(DownloadError, match="Encrypted"):
+        parse_playlist(f"#EXTM3U\n{key}\nseg.ts\n#EXT-X-ENDLIST\n",
+                       "https://media.example.test/list.m3u8")
+
+
+def test_hls_live_and_master_playlists_are_refused():
+    with pytest.raises(DownloadError, match="Live"):
+        parse_playlist("#EXTM3U\n#EXTINF:4,\nseg.ts\n",
+                       "https://media.example.test/list.m3u8")
+    with pytest.raises(DownloadError, match="Master"):
+        parse_playlist("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nchild.m3u8\n",
+                       "https://media.example.test/list.m3u8")
+
+
+def test_plain_ftp_requires_explicit_opt_in(tmp_path):
+    with pytest.raises(DownloadError, match="unencrypted"):
+        FTPDownloader().download("ftp://example.test/file.bin", tmp_path)
+
+
+def test_ftp_rejects_invalid_scheme(tmp_path):
+    with pytest.raises(DownloadError):
+        FTPDownloader().download("magnet:?xt=abc", tmp_path)
