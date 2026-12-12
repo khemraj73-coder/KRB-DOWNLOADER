@@ -496,22 +496,16 @@ class HttpDownloader:
         raw_completed = state.get("completed", [])
         if isinstance(raw_completed, list):
             for value in raw_completed:
-                try:
-                    index = int(value)
-                except (TypeError, ValueError):
-                    continue
-                if 0 <= index < count:
-                    completed.add(index)
+                if type(value) is int and 0 <= value < count:
+                    completed.add(value)
         stored_offsets = state.get("segment_offsets", {})
         if not isinstance(stored_offsets, dict):
             stored_offsets = {}
         self._segment_progress = {}
         for index in range(count):
             segment_length = min(size - index * width, width)
-            try:
-                stored = int(stored_offsets.get(str(index), 0))
-            except (TypeError, ValueError):
-                stored = 0
+            raw_offset = stored_offsets.get(str(index), 0)
+            stored = raw_offset if type(raw_offset) is int else 0
             if stored < 0 or stored > segment_length:
                 stored = 0
             if index in completed and stored == segment_length:
