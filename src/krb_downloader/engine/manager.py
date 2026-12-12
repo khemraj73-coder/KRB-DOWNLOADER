@@ -114,6 +114,7 @@ class DownloadManager:
             downloader = self._active.get(item_id)
         if downloader:
             downloader.resume()
+            self.queue.resume_active(item_id)
         else:
             self.queue.requeue(item_id)
             self._wake.set()
