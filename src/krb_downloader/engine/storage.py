@@ -6,10 +6,12 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+from contextlib import contextmanager
+from collections.abc import Iterator
 import tempfile
 from pathlib import Path
-from urllib.parse import urlsplit
 from typing import Any
+from urllib.parse import urlsplit
 
 
 DEFAULT_SETTINGS: dict[str, Any] = {
@@ -33,11 +35,19 @@ class HistoryStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._initialise()
 
-    def _connect(self) -> sqlite3.Connection:
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
         connection = sqlite3.connect(self.path, timeout=10)
         connection.execute("PRAGMA secure_delete=ON")
         connection.row_factory = sqlite3.Row
-        return connection
+        try:
+            yield connection
+            connection.commit()
+        except BaseException:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
 
     def _initialise(self) -> None:
         with self._connect() as db:
@@ -149,6 +159,7 @@ def load_settings(path: Path | str) -> dict[str, Any]:
             settings[key] = DEFAULT_SETTINGS[key]
     return settings
 
+
 def save_settings(path: Path | str, settings: dict[str, Any]) -> None:
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -165,6 +176,7 @@ def save_settings(path: Path | str, settings: dict[str, Any]) -> None:
         except FileNotFoundError:
             pass
         raise
+
 
 def resolve_data_directory(portable_marker: Path | str, app_name: str = "KRB DOWNLOADER",
                            local_app_data: Path | str | None = None,
