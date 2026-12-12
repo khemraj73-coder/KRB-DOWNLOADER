@@ -9,3 +9,14 @@ dist/
 *.part
 *.state.json
 downloads/
+/Output/
+/output/
+data/
+*.sqlite3
+*.db
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+.env
+.env.*
