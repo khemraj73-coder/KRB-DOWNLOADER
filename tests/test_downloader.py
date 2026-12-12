@@ -336,3 +336,5 @@ def test_shared_conflict_resolution_policies(tmp_path):
     assert resolve_conflict(tmp_path, "same.bin", "rename").name == "same (1).bin"
     with pytest.raises(DownloadError):
         resolve_conflict(tmp_path, "same.bin", "ask")
+    with pytest.raises(ValueError):
+        resolve_conflict(tmp_path, "new.bin", "invalid")
