@@ -39,6 +39,10 @@ python -m pip install -e ".[gui]"
 krb-downloader-gui
 ```
 
+## Portable mode
+
+To keep settings and history beside a portable copy, create an empty file named `portable.flag` next to `KRB DOWNLOADER.exe`. The app will store its `data/` directory beside the executable. Without this marker, settings and history stay in the normal per-user application-data directory.
+
 ## Privacy and safety
 
 - No telemetry or analytics; download history/settings remain local.
