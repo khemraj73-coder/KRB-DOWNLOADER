@@ -1,6 +1,6 @@
 # Third-party notices
 
-Phase 1 runtime uses only Python standard library (PSF License). Development/build dependencies are not shipped with the application.
+The core engine uses only the Python standard library (PSF License). CustomTkinter and darkdetect are optional GUI runtime dependencies; cx_Freeze is build-only. Development/build dependencies are not part of the source-only CLI install.
 
 | Component | Licence | Source | Purpose |
 |---|---|---|---|
