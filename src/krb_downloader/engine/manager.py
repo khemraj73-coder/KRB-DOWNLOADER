@@ -111,6 +111,8 @@ class DownloadManager:
         except Exception as exc:
             self.queue.finish(entry.id, error=str(exc))
             item = next(item for item in self.queue.snapshot() if item.id == entry.id)
+            if item.state == "cancelled":
+                downloader.cleanup_partial()
             self._emit(status=item.state, id=entry.id, error=str(exc),
                        downloaded=item.downloaded, total=item.total)
         finally:
