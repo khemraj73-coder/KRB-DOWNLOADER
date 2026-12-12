@@ -140,3 +140,13 @@ def test_resume_state_never_persists_raw_url_or_headers(server, tmp_path):
 def test_proxy_credentials_are_not_accepted():
     with pytest.raises(ValueError, match="credentials"):
         HttpDownloader(proxies={"http": "http://user:secret@proxy.example.test:8080"})
+
+
+def test_application_user_agent_cannot_be_overridden(server, tmp_path):
+    from conftest import USER_AGENTS
+
+    HttpDownloader(segments=2).download(
+        server + "/file", tmp_path, headers={"User-Agent": "Impersonating-Browser/1.0"}
+    )
+    assert USER_AGENTS
+    assert all(value.startswith("KRB-DOWNLOADER/") for value in USER_AGENTS)
