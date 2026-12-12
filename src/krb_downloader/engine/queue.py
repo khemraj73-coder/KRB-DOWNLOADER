@@ -67,7 +67,10 @@ class DownloadQueue:
         with self._lock:
             entry = self._entries[entry_id]
             self._active.discard(entry_id)
-            entry.state = "failed" if error else "completed"
+            if entry.state == "cancelling":
+                entry.state = "cancelled"
+            else:
+                entry.state = "failed" if error else "completed"
             entry.error = error
 
     def pause(self, entry_id: str) -> None:
@@ -75,6 +78,8 @@ class DownloadQueue:
             entry = self._entries[entry_id]
             if entry.state == "queued":
                 entry.state = "paused"
+                self._heap = [item for item in self._heap if item.id != entry_id]
+                heapq.heapify(self._heap)
             elif entry.state == "downloading":
                 entry.state = "pausing"
 
@@ -83,6 +88,8 @@ class DownloadQueue:
             entry = self._entries[entry_id]
             if entry.state in {"queued", "paused"}:
                 entry.state = "cancelled"
+                self._heap = [item for item in self._heap if item.id != entry_id]
+                heapq.heapify(self._heap)
             elif entry.state == "downloading":
                 entry.state = "cancelling"
 
@@ -95,6 +102,13 @@ class DownloadQueue:
             entry.sort_key = (entry.sort_key[0], self._sequence)
             entry.state, entry.error = "queued", None
             heapq.heappush(self._heap, entry)
+
+    def record_progress(self, entry_id: str, downloaded: int,
+                        total: int | None = None) -> None:
+        with self._lock:
+            entry = self._entries[entry_id]
+            entry.downloaded = max(0, int(downloaded))
+            entry.total = None if total is None else max(0, int(total))
 
     def snapshot(self) -> list[QueueEntry]:
         with self._lock:
