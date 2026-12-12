@@ -23,7 +23,7 @@ setup(
     options={
         "build_exe": {
             "build_exe": "build/KRB-DOWNLOADER",
-            "packages": ["krb_downloader", "customtkinter"],
+            "packages": ["krb_downloader", "customtkinter", "darkdetect"],
             "path": [str(Path("src").resolve())],
             "include_files": [
                 ("src/krb_downloader/locales", "lib/krb_downloader/locales"),
