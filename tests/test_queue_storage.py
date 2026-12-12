@@ -133,3 +133,19 @@ def test_history_list_purges_legacy_signed_urls(tmp_path):
     assert store.list() == []
     with sqlite3.connect(path) as db:
         assert db.execute("SELECT COUNT(*) FROM downloads").fetchone()[0] == 0
+
+def test_settings_are_sanitised_and_corrupt_file_recovers(tmp_path):
+    path = tmp_path / "settings.json"
+    path.write_text(
+        '{"max_concurrent": 999, "segments": "broken", "theme": "system", '
+        '"speed_limit_bps": -5, "clipboard_monitor": "yes"}',
+        encoding="utf-8",
+    )
+    settings = load_settings(path)
+    assert settings["max_concurrent"] == 16
+    assert settings["segments"] == 8
+    assert settings["theme"] == "dark"
+    assert settings["speed_limit_bps"] == 0
+    assert settings["clipboard_monitor"] is False
+    path.write_text("{broken", encoding="utf-8")
+    assert load_settings(path)["language"] == "ne"
