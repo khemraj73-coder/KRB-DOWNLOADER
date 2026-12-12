@@ -30,5 +30,11 @@
   "clipboard_monitor": "क्लिपबोर्डमा लिङ्क जाँच गर्नुहोस्",
   "theme_dark": "गाढा",
   "theme_light": "उज्यालो",
-  "clipboard_prompt": "डाउनलोड लिङ्क प्रतिलिपि गरिएको छ। KRB DOWNLOADER मा थप्ने?"
+  "clipboard_prompt": "डाउनलोड लिङ्क प्रतिलिपि गरिएको छ। KRB DOWNLOADER मा थप्ने?",
+  "browser_handoff": "ब्राउजर लिङ्क जडान",
+  "extension_origin": "ब्राउजर एक्सटेन्सनको Origin",
+  "start_handoff": "जोड्ने प्रक्रिया सुरु गर्नुहोस्",
+  "stop_handoff": "जडान बन्द गर्नुहोस्",
+  "handoff_token": "जोड्ने Token",
+  "handoff_ready": "जोड्ने Token प्रतिलिपि भयो। यसलाई एक्सटेन्सनको Options मा राख्नुहोस्।"
 }
