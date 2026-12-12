@@ -88,7 +88,15 @@ The current GitHub Actions run is the authority for automated status. A previous
 - [x] Portable mode via `portable.flag`; settings/history stored in the adjacent `data/` folder.
 - [ ] Clean Windows 10/11 VM launch, install/upgrade/uninstall, data preservation and signing review (manual release gate).
 
-### Phase 9 — community and release preparation\n- [x] Contributor guide, code of conduct, security policy, privacy statement, legal boundaries, good-first-issue guide, translation/theme guides and issue/PR templates.\n- [x] Citation metadata, changelog and release-notes template.\n- [x] Added `scripts/check_docs.py` to validate repository-local Markdown link targets and keep `CITATION.cff` version aligned with the application version; CI and release workflows run it.\n- [ ] Original screenshots from an actual manually tested Windows release build.\n- [ ] Human trademark, privacy/legal, security and transitive-licence sign-off.\n- [ ] Maintainer sign-off after all manual release gates pass.\n\n## Validation and evidence
+### Phase 9 — community and release preparation
+- [x] Contributor guide, code of conduct, security policy, privacy statement, legal boundaries, good-first-issue guide, translation/theme guides and issue/PR templates.
+- [x] Citation metadata, changelog and release-notes template.
+- [x] Added `scripts/check_docs.py` to validate repository-local Markdown link targets and keep `CITATION.cff` version aligned with the application version; CI and release workflows run it.
+- [ ] Original screenshots from an actual manually tested Windows release build.
+- [ ] Human trademark, privacy/legal, security and transitive-licence sign-off.
+- [ ] Maintainer sign-off after all manual release gates pass.
+
+## Validation and evidence
 
 - GitHub Actions run 533 passed on commit `2289b1ff089f9ea77d06f74e27f17146cd884fdc`: pytest, Ruff and dependency-notice checks passed on Python 3.12–3.15; the Windows executable and Inno Setup installer build also passed. [Run 533](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49022770756).
 - GitHub Actions run 534 passed on commit `7f150a4061241891ee6ca340b8fd7326c0e72e4e`: the full Python 3.12–3.15 test/lint/licence matrix and Windows build passed; the installer SHA-256 checksum was generated and included in the uploaded artifact. [Run 534](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49022975317).
@@ -96,7 +104,9 @@ The current GitHub Actions run is the authority for automated status. A previous
 - GitHub Actions run 536 passed on commit `8a856abce090c283f4e128587425f664027ee9a9`: the Python 3.12–3.15 matrix, Windows tests, executable build, installer compilation, checksum generation and artifact upload all passed. [Run 536](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49023462036).
 - Tests use local generated HTTP fixtures and local protocol test doubles; no copyrighted third-party download sources are used.
 - CI evidence is automated build/test evidence only; it does not establish manual Windows GUI, clean-VM installer, independent protocol-server or real-browser validation.
-- Current main before the documentation-check addition passed run 537: all Python 3.12–3.15 jobs and the Windows executable/installer job succeeded. [Run 537](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49023672665).\n- No manual Windows desktop, clean-VM installer or real-browser test is claimed in this session.
+- Current main commit `afe71b9fc6e86ae27bc221f30969e9d30532c73d` passed run 538: Python 3.12–3.15 tests, Ruff, dependency-notice checks, documentation link/version checks, Windows tests, executable build, Inno Setup installer compilation, checksum generation and artifact upload all succeeded. [Run 538](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49024200559).
+- The Windows CI artifact `KRB-DOWNLOADER-Windows-CI` (26,655,789 bytes) was uploaded successfully; it expires on 2027-03-12. Its artifact SHA-256 digest is recorded by GitHub.
+- No manual Windows desktop, clean-VM installer or real-browser test is claimed in this session.
 
 ## Release blockers / human review
 
@@ -107,4 +117,5 @@ The current GitHub Actions run is the authority for automated status. A previous
 - Clean-VM install, upgrade, uninstall, portable-mode and data-retention testing.
 - Installer signing, trademark/legal review and clean-VM/real-browser/manual validation.
 - Release workflows now generate `Output/SHA256SUMS.txt`; verify the checksum against the published installer during release sign-off.
-- Do not tag or announce v1.0 while any critical automated or human gate remains open.\n- Documentation link/version checks are now part of both CI and tag-release workflows; the new current-head workflow must pass before treating this check as validated.
+- Do not tag or announce v1.0 while any critical automated or human gate remains open.
+- Documentation link/version checks are now part of both CI and tag-release workflows; the current-head run 538 passed.
