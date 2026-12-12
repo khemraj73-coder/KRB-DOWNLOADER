@@ -26,13 +26,21 @@ def parse_playlist(text: str, base_url: str) -> list[str]:
     if any(line.startswith("#EXT-X-STREAM-INF") or
            line.startswith("#EXT-X-I-FRAME-STREAM-INF") for line in lines):
         raise DownloadError("Master playlists are not supported; use a direct media playlist.")
-    if any(line.startswith("#EXT-X-KEY:") and "METHOD=NONE" not in line
-           for line in lines):
-        raise DownloadError("Encrypted or DRM-protected HLS is not supported.")
+    for line in lines:
+        if line.startswith("#EXT-X-KEY:"):
+            attributes = line.split(":", 1)[1].split(",")
+            method = next((part.split("=", 1)[1].strip().strip('"')
+                           for part in attributes if part.strip().upper().startswith("METHOD=")),
+                          None)
+            if method is None or method.upper() != "NONE":
+                raise DownloadError("Encrypted or DRM-protected HLS is not supported.")
     if any(line.startswith("#EXT-X-SESSION-KEY") for line in lines):
         raise DownloadError("Encrypted or DRM-protected HLS is not supported.")
-    if any(line.startswith("#EXT-X-BYTERANGE") for line in lines):
-        raise DownloadError("HLS byte-range playlists are not supported.")
+    if any(line.startswith((
+        "#EXT-X-BYTERANGE", "#EXT-X-MAP", "#EXT-X-PART", "#EXT-X-PRELOAD-HINT",
+        "#EXT-X-SERVER-CONTROL", "#EXT-X-RENDITION-REPORT", "#EXT-X-MEDIA:",
+    )) for line in lines):
+        raise DownloadError("This HLS playlist uses an unsupported feature.");
     if any(line.startswith("#EXT-X-MAP:") for line in lines):
         raise DownloadError("HLS initialization maps are not supported by this transport.")
     if "#EXT-X-ENDLIST" not in lines:
