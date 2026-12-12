@@ -25,7 +25,12 @@ CLI:
 ```bat
 python -m krb_downloader --help
 python -m krb_downloader https://example.org/file.zip -o "%USERPROFILE%\\Downloads"
+python -m krb_downloader https://example.org/file.zip --sha256 <64-hex-digest>
+python -m krb_downloader https://example.org/file.zip --header "Authorization: Bearer <token>"
+python -m krb_downloader https://example.org/file.zip --proxy http://127.0.0.1:8080
 ```
+
+Custom headers and proxy credentials are used only in memory for the request and are not written to resume state or history. Use care when passing secrets on command lines because the operating system may expose process arguments.
 
 Optional desktop UI:
 
