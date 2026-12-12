@@ -66,8 +66,21 @@ class HistoryStore:
                     error TEXT
                 )
             """)
+            existing = {row["name"] for row in db.execute("PRAGMA table_info(downloads)")}
+            migrations = {
+                "category": "TEXT NOT NULL DEFAULT 'Other'",
+                "total_bytes": "INTEGER",
+                "downloaded_bytes": "INTEGER NOT NULL DEFAULT 0",
+                "created_at": "TEXT",
+                "completed_at": "TEXT",
+                "error": "TEXT",
+            }
+            for column, definition in migrations.items():
+                if column not in existing:
+                    db.execute(f"ALTER TABLE downloads ADD COLUMN {column} {definition}")
+            db.execute("UPDATE downloads SET created_at=CURRENT_TIMESTAMP WHERE created_at IS NULL")
             db.execute("CREATE INDEX IF NOT EXISTS idx_downloads_created ON downloads(created_at)")
-            db.execute("PRAGMA user_version = 1")
+            db.execute("PRAGMA user_version = 2")
 
     def add(self, item: dict[str, Any]) -> None:
         forbidden = {"password", "token", "authorization", "cookie", "secret"}
