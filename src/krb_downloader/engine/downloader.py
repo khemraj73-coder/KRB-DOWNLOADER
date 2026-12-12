@@ -202,7 +202,7 @@ def _probe(url: str, headers: dict[str, str] | None, timeout: float,
         except (OSError, TimeoutError) as exc:
             if attempt >= retries:
                 raise DownloadError(f"Metadata request failed: {exc}") from exc
-            self._sleep(_retry_delay(exc, attempt))
+            sleep(_retry_delay(exc, attempt))
     with _open(url, headers, timeout, opener) as response:
         length = response.headers.get("Content-Length")
         return {
@@ -599,7 +599,7 @@ class HttpDownloader:
                 except Exception as exc:
                     if self._cancel.is_set() or attempt == self.retries:
                         raise DownloadError(str(exc)) from exc
-                    time.sleep(_retry_delay(exc, attempt))
+                    self._sleep(_retry_delay(exc, attempt))
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=count) as pool:
             futures = [pool.submit(worker, index) for index in range(count)]
