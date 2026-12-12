@@ -370,6 +370,8 @@ class DownloaderApp(ctk.CTk):
 
     def _start_download(self, url: str) -> None:
         try:
+            if len(url) > 8192 or any(ord(char) < 32 or ord(char) == 127 for char in url):
+                raise ValueError("invalid URL")
             parsed = urlsplit(url)
             _port = parsed.port
         except ValueError:
