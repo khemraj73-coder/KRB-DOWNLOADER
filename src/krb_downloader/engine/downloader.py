@@ -203,6 +203,9 @@ class HttpDownloader:
         state_path = target.with_name(target.name + ".state.json")
         identity = {
             "url_hash": hashlib.sha256(info["url"].encode("utf-8")).hexdigest(),
+            "headers_hash": hashlib.sha256("\n".join(
+                f"{key.lower()}:{value}" for key, value in sorted((headers or {}).items())
+            ).encode("utf-8")).hexdigest(),
             "size": info.get("size"),
             "etag": info.get("etag"),
             "last_modified": info.get("last_modified"),
