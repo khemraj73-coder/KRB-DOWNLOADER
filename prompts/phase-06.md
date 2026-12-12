@@ -1,19 +1,20 @@
-# Phase 6 — Browser handoff
+# Phase 6 — Finish browser handoff
 
 ## Objective
-Provide optional browser integration for ordinary direct file links only.
+Verify secure user-initiated browser-to-desktop handoff for ordinary direct file links.
 
 ## Files to read
-Read CLAUDE.md, docs/PROGRESS.md, docs/LEGAL_AND_COMPLIANCE.md, SECURITY.md and the engine API.
+Read CLAUDE.md, docs/PROGRESS.md, docs/LEGAL_AND_COMPLIANCE.md, SECURITY.md, browser-extension/README.md and loopback server code.
 
-## Tasks
-Build Chrome/Edge/Firefox extension that sends explicitly selected ordinary file URLs to the desktop app over a loopback-only authenticated channel. No video-site sniffing, scraping, content extraction or automatic interception without consent. Restrict origins and validate messages.
+## Remaining tasks
+- Test Chrome and Edge MV3; investigate Firefox support without broadening permissions.
+- Review exact extension-origin allowlisting, Host checks, token lifecycle, request limits and malformed JSON.
+- Confirm listener binds only to 127.0.0.1 and stops cleanly.
+- Verify no page scanning, media sniffing, navigation interception, scraping or remote service calls.
+- Document extension ID retrieval, pairing and re-pairing after app restart.
 
 ## Required tests
-Origin allowlist, authentication/token lifecycle, loopback binding, malformed payloads and extension permission audit.
+Origin allowlist, authentication/token lifecycle, loopback binding, malformed payloads, invalid schemes/credentials, extension permission audit and browser end-to-end test.
 
 ## Definition of done
-User-initiated only, local-only, safe defaults, tests pass and installation/security documentation is complete.
-
-## Stop and report
-Complete Phase 6 only, update docs, stop and report. Do not begin Phase 7.
+Only explicit context-menu link actions can queue downloads; browser handoff remains optional/off until paired.
