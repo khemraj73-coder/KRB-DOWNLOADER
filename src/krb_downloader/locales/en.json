@@ -37,5 +37,8 @@
   "stop_handoff": "Stop handoff",
   "handoff_token": "Pairing token",
   "handoff_ready": "Pairing token copied. Paste it into the extension Options page.",
-  "invalid_origin": "Enter an exact Chrome or Firefox extension origin."
+  "invalid_origin": "Enter an exact Chrome or Firefox extension origin.",
+  "pause": "Pause",
+  "resume": "Resume",
+  "cancelled": "Cancelled"
 }
