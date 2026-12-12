@@ -101,3 +101,11 @@ def test_token_bucket_reserves_sequential_slots_for_concurrent_workers():
     bucket = TokenBucket(rate=10, capacity=0, clock=lambda: now[0])
     assert bucket.consume(5) == pytest.approx(0.5)
     assert bucket.consume(5) == pytest.approx(1.0)
+
+def test_active_cancellation_is_terminal_cancelled():
+    queue = DownloadQueue()
+    queue.add("active", "https://example.test/file", ".")
+    entry = queue.claim()
+    queue.cancel(entry.id)
+    queue.finish(entry.id, error="cancelled")
+    assert entry.state == "cancelled"
