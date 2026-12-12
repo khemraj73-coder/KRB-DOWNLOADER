@@ -223,7 +223,7 @@ class HttpDownloader:
                         and (info["size"] is None or candidate_downloaded <= info["size"])
                         and part.stat().st_size >= candidate_downloaded):
                     state = candidate
-            except (OSError, ValueError):
+            except (OSError, TypeError, ValueError):
                 pass
         if not state:
             part.unlink(missing_ok=True)
