@@ -14,7 +14,7 @@ try:
 except ImportError as exc:  # pragma: no cover - depends on optional GUI extra
     raise SystemExit("Install the GUI with: python -m pip install -e '.[gui]'") from exc
 
-from krb_downloader._meta import __app_name__, tagline
+from krb_downloader._meta import __app_name__
 from krb_downloader.engine.downloader import HttpDownloader
 from krb_downloader.i18n import Translator
 
@@ -41,7 +41,7 @@ class DownloaderApp(ctk.CTk):
         header.grid(row=0, column=0, sticky="ew", padx=20, pady=(20, 10))
         ctk.CTkLabel(header, text=__app_name__, font=ctk.CTkFont(size=26, weight="bold")).pack(
             anchor="w", padx=20, pady=(16, 2))
-        ctk.CTkLabel(header, text=tagline).pack(anchor="w", padx=20, pady=(0, 16))
+        ctk.CTkLabel(header, text=self.tr("tagline")).pack(anchor="w", padx=20, pady=(0, 16))
         toolbar = ctk.CTkFrame(self, fg_color="transparent")
         toolbar.grid(row=1, column=0, sticky="ew", padx=20, pady=8)
         ctk.CTkButton(toolbar, text=self.tr("add_url"), command=self._add_url).pack(side="left")
@@ -103,7 +103,7 @@ class DownloaderApp(ctk.CTk):
 
         def worker() -> None:
             try:
-                path = HttpDownloader().download(url, self.download_dir)
+                path = HttpDownloader(progress_callback=lambda event: self.events.put(("progress", status, event))).download(url, self.download_dir)
                 self.events.put(("saved", status, str(path)))
             except Exception as exc:
                 self.events.put(("failed", status, str(exc)))
@@ -114,7 +114,12 @@ class DownloaderApp(ctk.CTk):
         try:
             while True:
                 state, widget, detail = self.events.get_nowait()
-                if state == "saved":
+                if state == "progress":
+                    speed = detail.get("speed", 0)
+                    eta = detail.get("eta_seconds")
+                    eta_text = f" · ETA {eta:.0f}s" if eta is not None else ""
+                    widget.configure(text=f'{self.tr("status_downloading")} · {speed:.0f} B/s{eta_text}')
+                elif state == "saved":
                     widget.configure(text=f'{self.tr("status_completed")}: {detail}')
                 else:
                     widget.configure(text=f'{self.tr("status_failed")}: {detail}')
