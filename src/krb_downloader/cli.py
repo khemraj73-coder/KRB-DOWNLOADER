@@ -82,8 +82,10 @@ def main() -> int:
         if event.get("status") == "downloading":
             total = event.get("total")
             total_text = f" / {total} bytes" if total is not None else ""
-            print(f"\r{event.get('downloaded', 0)}{total_text} | "
-                  f"{event.get('speed', 0):.0f} B/s", end="", flush=True)
+            speed = event.get("speed")
+            speed_text = f" | {speed:.0f} B/s" if speed is not None else ""
+            print(f"\r{event.get('downloaded', 0)}{total_text}{speed_text}",
+                  end="", flush=True)
 
     try:
         if protocol == "http":
