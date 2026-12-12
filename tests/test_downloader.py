@@ -295,6 +295,7 @@ def test_windows_reserved_filenames_are_made_safe():
     {"X-Test": "value\r\nInjected: yes"},
     {"X-Test": "a", "x-test": "b"},
     {"Transfer-Encoding": "chunked"},
+    {"Accept-Encoding": "gzip"},
 ])
 def test_download_rejects_invalid_or_transport_control_headers(server, tmp_path, headers):
     with pytest.raises(DownloadError, match="header|reserved|HTTP"):
@@ -568,3 +569,7 @@ def test_invalid_segment_offsets_are_clamped_before_resume(server, tmp_path):
     })
     result = HttpDownloader(segments=4).download(server + "/file", tmp_path)
     assert result.read_bytes() == PAYLOAD
+
+def test_encoded_http_response_is_rejected_to_preserve_byte_ranges(server, tmp_path):
+    with pytest.raises(DownloadError, match="Encoded HTTP responses"):
+        HttpDownloader().download(server + "/encoded", tmp_path)
