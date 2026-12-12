@@ -230,3 +230,16 @@ def test_graceful_shutdown_preserves_active_item_as_paused():
     queue.pause(entry.id)
     queue.finish(entry.id, error="manager closing")
     assert entry.state == "paused"
+
+@pytest.mark.parametrize("url", [
+    "https://@example.test/file.bin",
+    "https://example.test:invalid/file.bin",
+    "https:///file.bin",
+    "https://example.test/file.bin?",
+    "https://example.test/file.bin#",
+    "ftp://example.test/file.bin",
+])
+def test_history_rejects_malformed_or_non_http_urls(tmp_path, url):
+    store = HistoryStore(tmp_path / "history.db")
+    with pytest.raises(ValueError):
+        store.add({"id": "bad", "url": url, "filename": "file.bin"})
