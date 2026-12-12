@@ -105,11 +105,13 @@ class HttpDownloader:
 
     def __init__(self, segments: int = 8, retries: int = 5, timeout: float = 30,
                  chunk_size: int = 256 * 1024, event_queue: queue.Queue | None = None,
-                 progress_callback: Callable[[dict], None] | None = None) -> None:
+                 progress_callback: Callable[[dict], None] | None = None,
+                 rate_limiter: Callable[[int], float] | None = None) -> None:
         if not 1 <= segments <= 32:
             raise ValueError("segments must be between 1 and 32")
         self.segments, self.retries, self.timeout = segments, retries, timeout
         self.chunk_size, self.events, self.callback = chunk_size, event_queue, progress_callback
+        self.rate_limiter = rate_limiter
         self._cancel, self._pause = threading.Event(), threading.Event()
         self._pause.set()
         self._lock = threading.Lock()
@@ -249,6 +251,9 @@ class HttpDownloader:
                             data = response.read(self.chunk_size)
                             if not data:
                                 break
+                            delay = self.rate_limiter(len(data)) if self.rate_limiter else 0
+                            if delay:
+                                time.sleep(delay)
                             output.write(data)
                             offset += len(data)
                             with self._lock:
@@ -308,6 +313,9 @@ class HttpDownloader:
                                 data = response.read(min(self.chunk_size, end-start+1-received))
                                 if not data:
                                     raise ConnectionError("Connection dropped during segment.")
+                                delay = self.rate_limiter(len(data)) if self.rate_limiter else 0
+                                if delay:
+                                    time.sleep(delay)
                                 output.write(data)
                                 received += len(data)
                                 with self._lock:
