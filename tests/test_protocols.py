@@ -53,3 +53,18 @@ def test_hls_initialization_map_is_refused():
             "#EXTM3U\\n#EXT-X-MAP:URI=\\"init.mp4\\"\\n#EXTINF:4,\\nseg.m4s\\n#EXT-X-ENDLIST\\n",
             "https://media.example.test/list.m3u8",
         )
+
+def test_hls_does_not_confuse_uri_text_with_unencrypted_method():
+    with pytest.raises(DownloadError, match="Encrypted"):
+        parse_playlist(
+            '#EXTM3U\\n#EXT-X-KEY:METHOD=AES-128,URI="METHOD=NONE"\\nseg.ts\\n#EXT-X-ENDLIST\\n',
+            "https://media.example.test/list.m3u8",
+        )
+
+
+def test_hls_rejects_unimplemented_init_maps():
+    with pytest.raises(DownloadError, match="unsupported"):
+        parse_playlist(
+            '#EXTM3U\\n#EXT-X-MAP:URI="init.mp4"\\nseg.m4s\\n#EXT-X-ENDLIST\\n',
+            "https://media.example.test/list.m3u8",
+        )
