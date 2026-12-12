@@ -68,3 +68,10 @@ def test_invalid_token_is_rejected(endpoint):
     with pytest.raises(urllib.error.HTTPError) as error:
         post(base, {"url": "https://files.example.test/a.zip"}, token="wrong")
     assert error.value.code == 401
+
+def test_loopback_rejects_control_characters_and_oversized_urls(endpoint):
+    base, _ = endpoint
+    for url in ("https://example.test/a\\n.zip", "https://example.test/" + "a" * 8200):
+        with pytest.raises(urllib.error.HTTPError) as error:
+            post(base, {"url": url})
+        assert error.value.code == 400
