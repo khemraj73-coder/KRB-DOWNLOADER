@@ -4,7 +4,7 @@
 from collections import deque
 from dataclasses import dataclass
 from time import monotonic
-from typing import Callable
+from collections.abc import Callable
 
 @dataclass(frozen=True)
 class SpeedSnapshot:
