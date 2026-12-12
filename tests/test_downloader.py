@@ -461,3 +461,12 @@ def test_conflict_policy_does_not_treat_existing_directory_as_a_file(tmp_path):
     with pytest.raises(DownloadError, match="directory"):
         resolve_conflict(tmp_path, "folder.bin", "overwrite")
     assert resolve_conflict(tmp_path, "folder.bin", "rename").name == "folder (1).bin"
+
+def test_progress_callbacks_are_coalesced_without_dropping_completion():
+    events = []
+    downloader = HttpDownloader(progress_callback=events.append)
+    downloader._emit(status="downloading", downloaded=1, total=100)
+    downloader._emit(status="downloading", downloaded=2, total=100)
+    downloader._emit(status="downloading", downloaded=100, total=100)
+    assert len(events) == 2
+    assert events[-1]["downloaded"] == 100
