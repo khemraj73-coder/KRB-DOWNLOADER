@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import heapq
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -181,9 +182,13 @@ class Schedule:
     @classmethod
     def from_local_iso(cls, start_at: str = "", stop_at: str = "") -> Schedule:
         """Build a schedule from local, timezone-naive ISO datetime strings."""
+        pattern = r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}"
+        if ((start_at and not re.fullmatch(pattern, start_at))
+                or (stop_at and not re.fullmatch(pattern, stop_at))):
+            raise ValueError("Schedule times must use YYYY-MM-DD HH:MM local format.")
         try:
-            start = datetime.fromisoformat(start_at) if start_at else None
-            stop = datetime.fromisoformat(stop_at) if stop_at else None
+            start = datetime.strptime(start_at, "%Y-%m-%d %H:%M") if start_at else None
+            stop = datetime.strptime(stop_at, "%Y-%m-%d %H:%M") if stop_at else None
         except (TypeError, ValueError) as exc:
             raise ValueError("Schedule times must use YYYY-MM-DD HH:MM local format.") from exc
         if (start is not None and start.tzinfo is not None
