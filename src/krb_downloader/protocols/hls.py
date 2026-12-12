@@ -121,6 +121,7 @@ class HLSDownloader:
         if conflict == "skip" and target.exists():
             return target
         part = target.with_name(target.name + ".part")
+        ensure_safe_partial_paths(part)
         downloaded = 0
         try:
             with part.open("wb") as output:
