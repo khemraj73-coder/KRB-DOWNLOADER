@@ -336,7 +336,7 @@ class DownloaderApp(ctk.CTk):
             try:
                 server, thread = start_loopback_server(
                     token, {origin},
-                    lambda url, filename: self.manager.add(url, self.download_dir, filename),
+                    lambda url, _filename: self._start_download(url),
                     port=8765,
                 )
             except OSError as exc:
