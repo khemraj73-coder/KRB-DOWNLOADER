@@ -119,7 +119,7 @@ class TokenBucket:
                 return 0.0
             wait = (amount - self.tokens) / self.rate
             self.tokens = 0.0
-            self.updated = now
+            self.updated = now + wait
             return wait
 
 
