@@ -1,0 +1,118 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Khemraj Bhattarai
+"""Local SQLite download history and atomic JSON settings."""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import tempfile
+from pathlib import Path
+from typing import Any
+
+
+DEFAULT_SETTINGS: dict[str, Any] = {
+    "language": "ne",
+    "theme": "system",
+    "max_concurrent": 3,
+    "segments": 8,
+    "speed_limit_bps": 0,
+    "download_directory": "",
+    "update_checks": False,
+    "clipboard_monitor": False,
+}
+
+
+class HistoryStore:
+    """SQLite history. Authentication secrets are intentionally not accepted."""
+
+    def __init__(self, path: Path | str) -> None:
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._initialise()
+
+    def _connect(self) -> sqlite3.Connection:
+        connection = sqlite3.connect(self.path, timeout=10)
+        connection.row_factory = sqlite3.Row
+        return connection
+
+    def _initialise(self) -> None:
+        with self._connect() as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS downloads (
+                    id TEXT PRIMARY KEY,
+                    url TEXT NOT NULL,
+                    filename TEXT NOT NULL,
+                    category TEXT NOT NULL DEFAULT 'Other',
+                    state TEXT NOT NULL,
+                    total_bytes INTEGER,
+                    downloaded_bytes INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    completed_at TEXT,
+                    error TEXT
+                )
+            """)
+            db.execute("CREATE INDEX IF NOT EXISTS idx_downloads_created ON downloads(created_at)")
+            db.execute("PRAGMA user_version = 1")
+
+    def add(self, item: dict[str, Any]) -> None:
+        forbidden = {"password", "token", "authorization", "cookie", "secret"}
+        if forbidden.intersection(key.lower() for key in item):
+            raise ValueError("Credentials must never be stored in download history")
+        with self._connect() as db:
+            db.execute("""
+                INSERT INTO downloads
+                (id,url,filename,category,state,total_bytes,downloaded_bytes,error)
+                VALUES (:id,:url,:filename,:category,:state,:total_bytes,:downloaded_bytes,:error)
+            """, {
+                "id": item["id"], "url": item["url"], "filename": item["filename"],
+                "category": item.get("category", "Other"), "state": item.get("state", "queued"),
+                "total_bytes": item.get("total_bytes"),
+                "downloaded_bytes": item.get("downloaded_bytes", 0), "error": item.get("error"),
+            })
+
+    def update(self, item_id: str, state: str, downloaded_bytes: int,
+               total_bytes: int | None = None, error: str | None = None) -> None:
+        with self._connect() as db:
+            db.execute("""
+                UPDATE downloads SET state=?, downloaded_bytes=?, total_bytes=?, error=?,
+                completed_at=CASE WHEN ?='completed' THEN CURRENT_TIMESTAMP ELSE completed_at END
+                WHERE id=?
+            """, (state, downloaded_bytes, total_bytes, error, state, item_id))
+
+    def list(self, limit: int = 500) -> list[dict[str, Any]]:
+        if not 1 <= limit <= 10000:
+            raise ValueError("limit must be between 1 and 10000")
+        with self._connect() as db:
+            rows = db.execute("SELECT * FROM downloads ORDER BY created_at DESC LIMIT ?", (limit,))
+            return [dict(row) for row in rows]
+
+
+def load_settings(path: Path | str) -> dict[str, Any]:
+    target = Path(path)
+    if not target.exists():
+        return dict(DEFAULT_SETTINGS)
+    with target.open(encoding="utf-8") as stream:
+        loaded = json.load(stream)
+    if not isinstance(loaded, dict):
+        raise ValueError("Settings must be a JSON object")
+    return {**DEFAULT_SETTINGS, **loaded}
+
+
+def save_settings(path: Path | str, settings: dict[str, Any]) -> None:
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=f".{target.name}.", dir=target.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump({**DEFAULT_SETTINGS, **settings}, stream, ensure_ascii=False, indent=2)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, target)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except FileNotFoundError:
+            pass
+        raise
