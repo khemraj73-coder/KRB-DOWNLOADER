@@ -5,12 +5,18 @@ use krb_downloader::{
     download::{DownloadProgress, DownloadState},
     resume::{ResumeMetadata, apply_resume_headers, validate_resume_response},
 };
-use reqwest::{StatusCode, header::{ETAG, LAST_MODIFIED}};
+use reqwest::{
+    StatusCode,
+    header::{ETAG, LAST_MODIFIED},
+};
 use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use tokio::{fs::{self, OpenOptions}, io::AsyncWriteExt};
+use tokio::{
+    fs::{self, OpenOptions},
+    io::AsyncWriteExt,
+};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -94,7 +100,12 @@ fn metadata_path(temporary: &Path) -> PathBuf {
 }
 
 async fn persist_metadata(path: &Path, metadata: &ResumeMetadata) -> Result<()> {
-    let temporary = path.with_file_name(format!("{}.new", path.file_name().context("Invalid metadata path")?.to_string_lossy()));
+    let temporary = path.with_file_name(format!(
+        "{}.new",
+        path.file_name()
+            .context("Invalid metadata path")?
+            .to_string_lossy()
+    ));
     let json = metadata.to_json()?;
     let mut file = OpenOptions::new()
         .write(true)
@@ -113,7 +124,9 @@ async fn persist_metadata(path: &Path, metadata: &ResumeMetadata) -> Result<()> 
 }
 
 fn response_validator(headers: &reqwest::header::HeaderMap) -> (Option<String>, Option<String>) {
-    let etag = headers.get(ETAG).and_then(|v| v.to_str().ok())
+    let etag = headers
+        .get(ETAG)
+        .and_then(|v| v.to_str().ok())
         .filter(|value| value.starts_with('"') && value.ends_with('"') && !value.starts_with("W/"))
         .map(str::to_owned);
     let last_modified = headers
@@ -175,7 +188,8 @@ async fn main() -> Result<()> {
         if sidecar_info.file_type().is_symlink() || !sidecar_info.is_file() {
             bail!("Resume metadata path must be a regular file, not a symlink");
         }
-        let metadata_text = fs::read_to_string(&sidecar).await
+        let metadata_text = fs::read_to_string(&sidecar)
+            .await
             .context("Could not read resume metadata")?;
         let metadata = ResumeMetadata::from_json(&metadata_text)?;
         if !metadata.matches_url(&args.url)? {
@@ -196,7 +210,11 @@ async fn main() -> Result<()> {
         let response = request.send().await.context("Resume request failed")?;
         let total = validate_resume_response(response.status(), response.headers(), &metadata)?;
         let validator = (metadata.etag.clone(), metadata.last_modified.clone());
-        let file = OpenOptions::new().write(true).append(true).open(&temporary).await?;
+        let file = OpenOptions::new()
+            .write(true)
+            .append(true)
+            .open(&temporary)
+            .await?;
         let mut progress = DownloadProgress::new(Some(total));
         progress.record(metadata.offset)?;
         (response, file, progress, Some(total), validator)
@@ -204,13 +222,24 @@ async fn main() -> Result<()> {
         if sidecar.exists() {
             bail!("Resume metadata exists without its partial file; refusing an unsafe restart");
         }
-        let response = client.get(parsed).send().await.context("Download request failed")?;
+        let response = client
+            .get(parsed)
+            .send()
+            .await
+            .context("Download request failed")?;
         if response.status() != StatusCode::OK {
-            bail!("A new download must start with HTTP 200; received {}", response.status());
+            bail!(
+                "A new download must start with HTTP 200; received {}",
+                response.status()
+            );
         }
         let total = response.content_length();
         let validator = response_validator(response.headers());
-        let file = OpenOptions::new().write(true).create_new(true).open(&temporary).await
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+            .await
             .with_context(|| format!("Could not create temporary file: {}", temporary.display()))?;
         let progress = DownloadProgress::new(total);
         (response, file, progress, total, validator)
@@ -229,7 +258,9 @@ async fn main() -> Result<()> {
                     let _ = fs::remove_file(&temporary).await;
                     let _ = fs::remove_file(&sidecar).await;
                 }
-                return Err(error).context("Network stream interrupted; partial data was retained only when resumable");
+                return Err(error).context(
+                    "Network stream interrupted; partial data was retained only when resumable",
+                );
             }
         };
         file.write_all(&chunk).await?;
@@ -277,7 +308,8 @@ async fn main() -> Result<()> {
         .await
         .context("Downloaded file is complete, but the temporary link could not be removed")?;
     if sidecar.exists() {
-        fs::remove_file(&sidecar).await
+        fs::remove_file(&sidecar)
+            .await
             .context("Download completed, but resume metadata could not be removed")?;
     }
 
