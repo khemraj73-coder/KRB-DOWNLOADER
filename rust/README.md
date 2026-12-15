@@ -15,6 +15,7 @@ This directory contains the isolated Rust 2.x migration. The existing Python app
 - Unit tests for URL validation, filename handling, state transitions, and progress accounting.
 - Initial HTTP resume protocol core: builds `Range` / `If-Range` requests and validates `206 Partial Content`, `Content-Range`, content length, resource size, and ETag / Last-Modified consistency before append.
 - Resume protocol unit tests reject ignored ranges, wrong offsets, malformed Content-Range values, incorrect segment lengths, weak/malformed ETags, changed ETag/Last-Modified validators, and changed resource sizes; request tests verify Range and If-Range headers.
+- Local TCP/HTTP integration tests exercise a real Reqwest request against a mock server, verify `Range` / `If-Range` headers, accept a valid `206` response, and reject a server that ignores the range and returns `200`.
 - CLI integration tests use a local HTTP server to verify successful resume/finalization and refusal to append when a server ignores a Range request. These tests are added but remain subject to CI execution.
 - Resume metadata now supports validated JSON serialization/deserialization, checks that the on-disk partial-file length matches its saved offset, and stores a SHA-256 URL fingerprint rather than persisting potentially sensitive signed URLs or query tokens.
 - Resume metadata can verify that a requested URL matches the saved fingerprint without exposing the original URL.
