@@ -64,7 +64,7 @@ fn output_path(args: &Args) -> Result<PathBuf> {
     let parsed = validate_download_url(&args.url)?;
     let name = parsed
         .path_segments()
-        .and_then(|segments| segments.filter(|v| !v.is_empty()).next_back())
+        .and_then(|mut segments| segments.rfind(|v| !v.is_empty()))
         .map(safe_filename)
         .unwrap_or_else(|| "download".to_owned());
     Ok(PathBuf::from(name))
