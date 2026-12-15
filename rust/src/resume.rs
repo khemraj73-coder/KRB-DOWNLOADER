@@ -265,7 +265,7 @@ mod tests {
             Some("\"\"".to_owned()),
             None,
         ).is_ok());
-        for invalid in ["\"bad\"quote\"", "\"line\\nbreak\"", "\"del\\x7f\""] {
+        for invalid in ["\"bad\"quote\"", "\"line\nbreak\"", "\"del\x7f\""] {
             assert!(ResumeMetadata::new(
                 "https://example.test/file",
                 10,
