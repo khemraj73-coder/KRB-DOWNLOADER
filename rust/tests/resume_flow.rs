@@ -23,6 +23,8 @@ fn prepare_partial(
     directory: &std::path::Path,
     url: &str,
 ) -> (std::path::PathBuf, std::path::PathBuf) {
+    url: &str,
+) -> (std::path::PathBuf, std::path::PathBuf) {
     let destination = directory.join("asset.bin");
     let partial = directory.join(".asset.bin.krb-part");
     let sidecar = directory.join(".asset.bin.krb-resume.json");
