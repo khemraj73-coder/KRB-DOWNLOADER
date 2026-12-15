@@ -282,6 +282,36 @@ mod tests {
         assert_eq!(parse_content_range("bytes 100-499/500").unwrap(), (100, 499, 500));
     }
 
+
+    #[test]
+    fn builds_range_and_if_range_headers_from_saved_metadata() {
+        let saved = metadata();
+        let request = reqwest::Client::new()
+            .get(&saved.url);
+        let request = apply_resume_headers(request, &saved).unwrap().build().unwrap();
+        assert_eq!(request.headers().get(RANGE).unwrap(), "bytes=100-");
+        assert_eq!(request.headers().get(IF_RANGE).unwrap(), "\"v1-tag\"");
+    }
+
+    #[test]
+    fn uses_last_modified_as_if_range_fallback() {
+        let saved = ResumeMetadata::new(
+            "https://example.test/archive.zip",
+            100,
+            Some(500),
+            None,
+            Some("Wed, 21 Oct 2015 07:28:00 GMT".to_owned()),
+        ).unwrap();
+        let request = reqwest::Client::new()
+            .get(&saved.url);
+        let request = apply_resume_headers(request, &saved).unwrap().build().unwrap();
+        assert_eq!(request.headers().get(RANGE).unwrap(), "bytes=100-");
+        assert_eq!(
+            request.headers().get(IF_RANGE).unwrap(),
+            "Wed, 21 Oct 2015 07:28:00 GMT"
+        );
+    }
+
     #[test]
     fn accepts_matching_partial_response() {
         assert_eq!(
@@ -441,7 +471,7 @@ mod tests {
     }
 
     #[test]
-    fn rejects_a_partial_response_that_does_not_cover_the_remaining_file() {
+    fn accepts_a_valid_partial_segment_response() {
         let saved = metadata();
         let partial = headers("bytes 100-399/500", "\"v1-tag\"", "300");
         assert!(validate_resume_response(
