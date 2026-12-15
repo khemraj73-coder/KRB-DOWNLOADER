@@ -1,8 +1,14 @@
 use anyhow::{bail, Context, Result};
 use clap::Parser;
 use futures_util::StreamExt;
-use std::{path::{Path, PathBuf}, time::Duration};
-use tokio::{fs::OpenOptions, io::AsyncWriteExt};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
+use tokio::{
+    fs::OpenOptions,
+    io::AsyncWriteExt,
+};
 
 #[derive(Debug, Parser)]
 #[command(name = "krb-downloader", version, about = "KRB DOWNLOADER — Rust edition")]
@@ -18,8 +24,15 @@ struct Args {
 }
 
 fn safe_filename(value: &str) -> String {
-    let cleaned: String = value.chars()
-        .map(|c| if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') { '_' } else { c })
+    let cleaned: String = value
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect();
     let cleaned = cleaned.trim_matches([' ', '.']);
     if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
@@ -37,7 +50,8 @@ fn output_path(args: &Args) -> Result<PathBuf> {
     if !matches!(parsed.scheme(), "http" | "https") {
         bail!("Only HTTP and HTTPS are supported in this initial Rust build");
     }
-    let name = parsed.path_segments()
+    let name = parsed
+        .path_segments()
         .and_then(|segments| segments.filter(|v| !v.is_empty()).next_back())
         .map(safe_filename)
         .unwrap_or_else(|| "download".to_owned());
@@ -45,7 +59,10 @@ fn output_path(args: &Args) -> Result<PathBuf> {
 }
 
 fn temporary_path(destination: &Path) -> Result<PathBuf> {
-    let name = destination.file_name().context("Output path has no filename")?.to_string_lossy();
+    let name = destination
+        .file_name()
+        .context("Output path has no filename")?
+        .to_string_lossy();
     Ok(destination.with_file_name(format!(".{name}.krb-part")))
 }
 
@@ -76,12 +93,20 @@ async fn main() -> Result<()> {
         .user_agent(concat!("KRB-DOWNLOADER/", env!("CARGO_PKG_VERSION")))
         .build()?;
 
-    let response = client.get(parsed).send().await?.error_for_status()
+    let response = client
+        .get(parsed)
+        .send()
+        .await?
+        .error_for_status()
         .context("Download request failed")?;
     let total = response.content_length();
     let path = output_path(&args)?;
+
     if path.exists() {
-        bail!("Destination already exists: {} (choose another --output)", path.display());
+        bail!(
+            "Destination already exists: {} (choose another --output)",
+            path.display()
+        );
     }
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         if !parent.is_dir() {
@@ -90,8 +115,18 @@ async fn main() -> Result<()> {
     }
 
     let temporary = temporary_path(&path)?;
-    let mut file = OpenOptions::new().write(true).create_new(true).open(&temporary).await
-        .with_context(|| format!("Temporary file already exists or cannot be created: {}", temporary.display()))?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
+        .await
+        .with_context(|| {
+            format!(
+                "Temporary file already exists or cannot be created: {}",
+                temporary.display()
+            )
+        })?;
+
     let mut stream = response.bytes_stream();
     let mut received: u64 = 0;
     while let Some(chunk) = stream.next().await {
@@ -99,21 +134,27 @@ async fn main() -> Result<()> {
         file.write_all(&chunk).await?;
         received += chunk.len() as u64;
         if let Some(total) = total {
-            eprint!("\rDownloaded {received}/{total} bytes ({:.1}%)",
-                received as f64 * 100.0 / total.max(1) as f64);
+            eprint!(
+                "\rDownloaded {received}/{total} bytes ({:.1}%)",
+                received as f64 * 100.0 / total.max(1) as f64
+            );
         } else {
             eprint!("\rDownloaded {received} bytes");
         }
     }
+
     file.flush().await?;
     file.sync_all().await?;
     drop(file);
 
     // Hard-link creation is atomic and fails if the destination already exists.
-    tokio::fs::hard_link(&temporary, &path).await
+    tokio::fs::hard_link(&temporary, &path)
+        .await
         .context("Could not finalize download without overwriting an existing file")?;
-    tokio::fs::remove_file(&temporary).await
+    tokio::fs::remove_file(&temporary)
+        .await
         .context("Downloaded file is complete, but the temporary link could not be removed")?;
+
     eprintln!("\nSaved: {}", path.display());
     Ok(())
 }
@@ -126,27 +167,33 @@ mod tests {
     fn sanitizes_untrusted_url_filenames() {
         assert_eq!(safe_filename("../../hello.zip"), ".._.._hello.zip");
         assert_eq!(safe_filename(""), "download");
-        assert_eq!(safe_filename("CON"), "CON");
+        assert_eq!(safe_filename("..."), "download");
         assert!(!safe_filename("folder\\evil.exe").contains('\\'));
     }
 
     #[test]
     fn derives_filename_from_url_path() {
         let args = Args::try_parse_from([
-            "krb-downloader", "https://example.test/files/archive.zip?token=secret"
-        ]).unwrap();
+            "krb-downloader",
+            "https://example.test/files/archive.zip?token=secret",
+        ])
+        .unwrap();
         assert_eq!(output_path(&args).unwrap(), PathBuf::from("archive.zip"));
     }
 
     #[test]
     fn uses_default_name_for_root_url() {
-        let args = Args::try_parse_from(["krb-downloader", "https://example.test/"]).unwrap();
+        let args =
+            Args::try_parse_from(["krb-downloader", "https://example.test/"]).unwrap();
         assert_eq!(output_path(&args).unwrap(), PathBuf::from("download"));
     }
 
     #[test]
     fn temporary_file_is_hidden_and_sibling() {
         let path = PathBuf::from("downloads/archive.zip");
-        assert_eq!(temporary_path(&path).unwrap(), PathBuf::from("downloads/.archive.zip.krb-part"));
+        assert_eq!(
+            temporary_path(&path).unwrap(),
+            PathBuf::from("downloads/.archive.zip.krb-part")
+        );
     }
 }
