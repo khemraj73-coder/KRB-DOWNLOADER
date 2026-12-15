@@ -92,11 +92,15 @@ fn validate_resume_url(raw: &str) -> Result<()> {
 
 /// If-Range requires a strong entity tag; weak ETags cannot safely identify bytes.
 fn validate_strong_etag(value: &str) -> Result<()> {
-    if value.starts_with("W/")
-        || value.len() < 2
-        || !value.starts_with('"')
-        || !value.ends_with('"')
-    {
+    let bytes = value.as_bytes();
+    let valid_opaque_tag = bytes.len() >= 2
+        && bytes.first() == Some(&b'"')
+        && bytes.last() == Some(&b'"')
+        && bytes[1..bytes.len() - 1]
+            .iter()
+            .all(|byte| *byte == 0x21 || (0x23..=0x7e).contains(byte) || *byte >= 0x80);
+
+    if value.starts_with("W/") || !valid_opaque_tag {
         bail!("Resume ETag must be a valid strong entity tag");
     }
     Ok(())
@@ -249,6 +253,27 @@ mod tests {
             Some("unquoted".to_owned()),
             None,
         ).is_err());
+    }
+
+
+    #[test]
+    fn accepts_empty_opaque_etag_but_rejects_embedded_quotes_and_controls() {
+        assert!(ResumeMetadata::new(
+            "https://example.test/file",
+            10,
+            Some(20),
+            Some("\"\"".to_owned()),
+            None,
+        ).is_ok());
+        for invalid in ["\"bad\"quote\"", "\"line\\nbreak\"", "\"del\\x7f\""] {
+            assert!(ResumeMetadata::new(
+                "https://example.test/file",
+                10,
+                Some(20),
+                Some(invalid.to_owned()),
+                None,
+            ).is_err(), "accepted invalid ETag: {invalid:?}");
+        }
     }
 
     #[test]
