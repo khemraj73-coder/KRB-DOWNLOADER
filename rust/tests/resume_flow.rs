@@ -13,27 +13,21 @@ fn test_directory(label: &str) -> std::path::PathBuf {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let path = std::env::temp_dir().join(format!(
-        "krb-resume-{label}-{}-{nonce}",
-        std::process::id()
-    ));
+    let path =
+        std::env::temp_dir().join(format!("krb-resume-{label}-{}-{nonce}", std::process::id()));
     fs::create_dir_all(&path).unwrap();
     path
 }
 
-fn prepare_partial(directory: &std::path::Path, url: &str) -> (std::path::PathBuf, std::path::PathBuf) {
+fn prepare_partial(
+    directory: &std::path::Path,
+    url: &str,
+) -> (std::path::PathBuf, std::path::PathBuf) {
     let destination = directory.join("asset.bin");
     let partial = directory.join(".asset.bin.krb-part");
     let sidecar = directory.join(".asset.bin.krb-resume.json");
     fs::write(&partial, b"abcde").unwrap();
-    let metadata = ResumeMetadata::new(
-        url,
-        5,
-        Some(10),
-        Some("\"v1\"".to_owned()),
-        None,
-    )
-    .unwrap();
+    let metadata = ResumeMetadata::new(url, 5, Some(10), Some("\"v1\"".to_owned()), None).unwrap();
     fs::write(&sidecar, metadata.to_json().unwrap()).unwrap();
     (destination, partial)
 }
