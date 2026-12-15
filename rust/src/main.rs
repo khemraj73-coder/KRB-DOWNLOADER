@@ -282,7 +282,31 @@ async fn main() -> Result<()> {
 
     state = state.transition(DownloadState::Downloading)?;
     let mut stream = response.bytes_stream();
-    while let Some(chunk_result) = stream.next().await {
+    let interrupt = tokio::signal::ctrl_c();
+    tokio::pin!(interrupt);
+    loop {
+        let chunk_result = tokio::select! {
+            result = stream.next() => result,
+            signal = &mut interrupt => {
+                signal.context("Could not listen for Ctrl-C")?;
+                file.flush().await.context("Could not flush partial download after cancellation")?;
+                file.sync_all().await.context("Could not sync partial download after cancellation")?;
+                state = state.transition(DownloadState::Cancelled)?;
+                drop(file);
+                if !sidecar.exists() {
+                    let _ = fs::remove_file(&temporary).await;
+                }
+                if sidecar.exists() {
+                    eprintln!("\\n{}: partial download retained at {}", state.label(), temporary.display());
+                } else {
+                    eprintln!("\\n{}: non-resumable temporary data discarded", state.label());
+                }
+                bail!("Download cancelled by user");
+            }
+        };
+        let Some(chunk_result) = chunk_result else {
+            break;
+        };
         let chunk = match chunk_result {
             Ok(chunk) => chunk,
             Err(error) => {
