@@ -190,3 +190,67 @@ fn cli_refuses_to_append_when_remote_validator_changes() {
     assert_eq!(fs::read(&partial).unwrap(), b"abcde");
     fs::remove_dir_all(directory).unwrap();
 }
+
+
+#[test]
+fn cli_recovers_after_interrupted_transfer_and_resumes_on_next_run() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let url = format!("http://{address}/asset.bin");
+    let directory = test_directory("interrupted-recovery");
+    let destination = directory.join("asset.bin");
+    let partial = directory.join(".asset.bin.krb-part");
+    let sidecar = directory.join(".asset.bin.krb-resume.json");
+
+    let server = thread::spawn(move || {
+        let (mut first, _) = listener.accept().unwrap();
+        let request = read_request(&mut first).to_ascii_lowercase();
+        assert!(!request.contains("range:"));
+        first
+            .write_all(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nabcde",
+            )
+            .unwrap();
+        first.shutdown(std::net::Shutdown::Both).unwrap();
+        drop(first);
+
+        let (mut second, _) = listener.accept().unwrap();
+        let request = read_request(&mut second).to_ascii_lowercase();
+        assert!(request.contains("range: bytes=5-\r\n"));
+        assert!(request.contains("if-range: \"v1\"\r\n"));
+        second
+            .write_all(
+                b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 5-9/10\r\nContent-Length: 5\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nfghij",
+            )
+            .unwrap();
+    });
+
+    let first = Command::new(env!("CARGO_BIN_EXE_krb-downloader"))
+        .arg(&url)
+        .arg("--output")
+        .arg(&destination)
+        .output()
+        .unwrap();
+    assert!(!first.status.success(), "first run should detect truncation");
+    assert_eq!(fs::read(&partial).unwrap(), b"abcde");
+    let saved = fs::read_to_string(&sidecar).unwrap();
+    assert_eq!(ResumeMetadata::from_json(&saved).unwrap().offset, 5);
+
+    let second = Command::new(env!("CARGO_BIN_EXE_krb-downloader"))
+        .arg(&url)
+        .arg("--output")
+        .arg(&destination)
+        .output()
+        .unwrap();
+    server.join().unwrap();
+
+    assert!(
+        second.status.success(),
+        "second run failed: {}",
+        String::from_utf8_lossy(&second.stderr)
+    );
+    assert_eq!(fs::read(&destination).unwrap(), b"abcdefghij");
+    assert!(!partial.exists());
+    assert!(!sidecar.exists());
+    fs::remove_dir_all(directory).unwrap();
+}
