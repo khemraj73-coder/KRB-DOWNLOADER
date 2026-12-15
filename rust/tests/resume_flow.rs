@@ -59,9 +59,9 @@ fn cli_resumes_and_finalizes_a_valid_partial_response() {
 
     let server = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
-        let request = read_request(&mut stream);
-        assert!(request.contains("Range: bytes=5-\r\n"));
-        assert!(request.contains("If-Range: \"v1\"\r\n"));
+        let request = read_request(&mut stream).to_ascii_lowercase();
+        assert!(request.contains("range: bytes=5-\r\n"));
+        assert!(request.contains("if-range: \"v1\"\r\n"));
         stream
             .write_all(
                 b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 5-9/10\r\nContent-Length: 5\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nfghij",
