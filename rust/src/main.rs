@@ -297,9 +297,9 @@ async fn main() -> Result<()> {
                     let _ = fs::remove_file(&temporary).await;
                 }
                 if sidecar.exists() {
-                    eprintln!("\\n{}: partial download retained at {}", state.label(), temporary.display());
+                    eprintln!("\n{}: partial download retained at {}", state.label(), temporary.display());
                 } else {
-                    eprintln!("\\n{}: non-resumable temporary data discarded", state.label());
+                    eprintln!("\n{}: non-resumable temporary data discarded", state.label());
                 }
                 bail!("Download cancelled by user");
             }
