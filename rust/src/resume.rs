@@ -30,8 +30,8 @@ impl ResumeMetadata {
         if offset == 0 {
             bail!("A resume offset must be greater than zero");
         }
-        if total_bytes.is_some_and(|total| offset > total) {
-            bail!("Resume offset exceeds the known resource length");
+        if total_bytes.is_some_and(|total| offset >= total) {
+            bail!("Resume offset must be smaller than the known resource length");
         }
         if etag.is_none() && last_modified.is_none() {
             bail!("Safe resume requires an ETag or Last-Modified validator");
@@ -330,6 +330,26 @@ mod tests {
             StatusCode::PARTIAL_CONTENT,
             &changed_size,
             &metadata(),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn rejects_offset_at_or_beyond_known_resource_length() {
+        assert!(ResumeMetadata::new(
+            "https://example.test/file",
+            20,
+            Some(20),
+            Some("\"tag\"".to_owned()),
+            None,
+        )
+        .is_err());
+        assert!(ResumeMetadata::new(
+            "https://example.test/file",
+            21,
+            Some(20),
+            Some("\"tag\"".to_owned()),
+            None,
         )
         .is_err());
     }
