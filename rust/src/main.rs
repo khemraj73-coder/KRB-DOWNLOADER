@@ -136,7 +136,6 @@ async fn replace_metadata_file(source: &Path, destination: &Path) -> Result<()> 
         .context("Could not atomically replace resume metadata")
 }
 
-
 const RESUME_CHECKPOINT_INTERVAL: u64 = 4 * 1024 * 1024;
 
 /// Sync bytes before advancing the durable resume offset. Uncommitted tail bytes
@@ -149,12 +148,16 @@ async fn sync_resume_checkpoint(
     total: Option<u64>,
     validator: &(Option<String>, Option<String>),
 ) -> Result<bool> {
-    file.flush().await.context("Could not flush download checkpoint")?;
-    file.sync_data().await.context("Could not sync download checkpoint")?;
+    file.flush()
+        .await
+        .context("Could not flush download checkpoint")?;
+    file.sync_data()
+        .await
+        .context("Could not sync download checkpoint")?;
 
-    if let Some(total_bytes) = total.filter(|total| {
-        progress.received_bytes > 0 && progress.received_bytes < *total
-    }) {
+    if let Some(total_bytes) =
+        total.filter(|total| progress.received_bytes > 0 && progress.received_bytes < *total)
+    {
         if validator.0.is_some() || validator.1.is_some() {
             let metadata = ResumeMetadata::new(
                 url,
@@ -316,7 +319,9 @@ async fn main() -> Result<()> {
         metadata.validate_partial_length(fs::metadata(&temporary).await?.len())?;
 
         let request = apply_resume_headers(client.get(parsed), &metadata)?;
-        let response = send_with_retry(request).await.context("Resume request failed")?;
+        let response = send_with_retry(request)
+            .await
+            .context("Resume request failed")?;
         let total = validate_resume_response(response.status(), response.headers(), &metadata)?;
         let validator = (metadata.etag.clone(), metadata.last_modified.clone());
         let file = OpenOptions::new()
@@ -391,21 +396,15 @@ async fn main() -> Result<()> {
         let chunk = match chunk_result {
             Ok(chunk) => chunk,
             Err(error) => {
-                let resumable = if total.is_some()
-                    && (validator.0.is_some() || validator.1.is_some())
-                {
-                    sync_resume_checkpoint(
-                        &mut file,
-                        &sidecar,
-                        &args.url,
-                        &progress,
-                        total,
-                        &validator,
-                    )
-                    .await?
-                } else {
-                    false
-                };
+                let resumable =
+                    if total.is_some() && (validator.0.is_some() || validator.1.is_some()) {
+                        sync_resume_checkpoint(
+                            &mut file, &sidecar, &args.url, &progress, total, &validator,
+                        )
+                        .await?
+                    } else {
+                        false
+                    };
                 if !resumable {
                     let _ = fs::remove_file(&temporary).await;
                     let _ = fs::remove_file(&sidecar).await;
@@ -419,15 +418,8 @@ async fn main() -> Result<()> {
         progress.record(chunk.len() as u64)?;
 
         if progress.received_bytes.saturating_sub(last_checkpoint) >= RESUME_CHECKPOINT_INTERVAL {
-            sync_resume_checkpoint(
-                &mut file,
-                &sidecar,
-                &args.url,
-                &progress,
-                total,
-                &validator,
-            )
-            .await?;
+            sync_resume_checkpoint(&mut file, &sidecar, &args.url, &progress, total, &validator)
+                .await?;
             last_checkpoint = progress.received_bytes;
         }
 
@@ -445,15 +437,8 @@ async fn main() -> Result<()> {
     if total.is_some_and(|total_bytes| progress.received_bytes < total_bytes)
         && progress.received_bytes > last_checkpoint
     {
-        sync_resume_checkpoint(
-            &mut file,
-            &sidecar,
-            &args.url,
-            &progress,
-            total,
-            &validator,
-        )
-        .await?;
+        sync_resume_checkpoint(&mut file, &sidecar, &args.url, &progress, total, &validator)
+            .await?;
     }
 
     validate_received_length(progress.received_bytes, total)?;
