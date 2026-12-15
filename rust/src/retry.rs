@@ -43,7 +43,7 @@ impl RetryPolicy {
             .min(self.max_delay)
     }
 
-    pub const fn retries_status(self, status: reqwest::StatusCode) -> bool {
+    pub fn retries_status(self, status: reqwest::StatusCode) -> bool {
         matches!(
             status.as_u16(),
             408 | 425 | 429 | 500 | 502 | 503 | 504
