@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use krb_downloader::download::{DownloadProgress, DownloadState};
 use futures_util::StreamExt;
+use krb_downloader::download::{DownloadProgress, DownloadState};
 use std::{
     path::{Path, PathBuf},
     time::Duration,
