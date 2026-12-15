@@ -43,14 +43,22 @@ fn safe_filename(value: &str) -> String {
     }
 }
 
+fn validate_download_url(raw: &str) -> Result<url::Url> {
+    let parsed = url::Url::parse(raw).context("Invalid URL")?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        bail!("A valid HTTP or HTTPS URL is required");
+    }
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        bail!("Credentials embedded in URLs are not accepted");
+    }
+    Ok(parsed)
+}
+
 fn output_path(args: &Args) -> Result<PathBuf> {
     if let Some(path) = &args.output {
         return Ok(path.clone());
     }
-    let parsed = url::Url::parse(&args.url).context("Invalid URL")?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        bail!("Only HTTP and HTTPS are supported in this initial Rust build");
-    }
+    let parsed = validate_download_url(&args.url)?;
     let name = parsed
         .path_segments()
         .and_then(|segments| segments.filter(|v| !v.is_empty()).next_back())
@@ -70,13 +78,7 @@ fn temporary_path(destination: &Path) -> Result<PathBuf> {
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
-    let parsed = url::Url::parse(&args.url).context("Invalid URL")?;
-    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
-        bail!("A valid HTTP or HTTPS URL is required");
-    }
-    if !parsed.username().is_empty() || parsed.password().is_some() {
-        bail!("Credentials embedded in URLs are not accepted");
-    }
+    let parsed = validate_download_url(&args.url)?;
 
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(args.timeout.clamp(1, 600)))
@@ -170,6 +172,23 @@ mod tests {
         assert_eq!(safe_filename(""), "download");
         assert_eq!(safe_filename("..."), "download");
         assert!(!safe_filename("folder\\evil.exe").contains('\\'));
+    }
+
+    #[test]
+    fn rejects_unsupported_url_schemes() {
+        assert!(validate_download_url("ftp://example.test/file.zip").is_err());
+        assert!(validate_download_url("file:///etc/passwd").is_err());
+    }
+
+    #[test]
+    fn rejects_credentials_embedded_in_url() {
+        assert!(validate_download_url("https://user:secret@example.test/file.zip").is_err());
+    }
+
+    #[test]
+    fn accepts_http_and_https_urls() {
+        assert!(validate_download_url("http://example.test/file.zip").is_ok());
+        assert!(validate_download_url("https://example.test/file.zip").is_ok());
     }
 
     #[test]
