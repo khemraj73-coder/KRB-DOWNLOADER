@@ -129,7 +129,10 @@ mod tests {
         let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
         let retry_at = now + Duration::from_secs(5);
         let header = httpdate::fmt_http_date(retry_at);
-        assert_eq!(parse_retry_after(&header, now), Some(Duration::from_secs(5)));
+        assert_eq!(
+            parse_retry_after(&header, now),
+            Some(Duration::from_secs(5))
+        );
         assert_eq!(parse_retry_after(&header, retry_at), Some(Duration::ZERO));
         assert_eq!(parse_retry_after("not a date", now), None);
     }
