@@ -1,9 +1,9 @@
 use anyhow::{Context, Result, bail};
-use sha2::{Digest, Sha256};
 use reqwest::{
     RequestBuilder, StatusCode,
     header::{CONTENT_LENGTH, CONTENT_RANGE, ETAG, IF_RANGE, LAST_MODIFIED, RANGE},
 };
+use sha2::{Digest, Sha256};
 
 /// Server identity and byte offset captured for a partial download.
 ///
@@ -66,7 +66,12 @@ impl ResumeMetadata {
             metadata.etag,
             metadata.last_modified,
         )?;
-        if metadata.url_fingerprint.len() != 64 || !metadata.url_fingerprint.bytes().all(|b| b.is_ascii_hexdigit()) {
+        if metadata.url_fingerprint.len() != 64
+            || !metadata
+                .url_fingerprint
+                .bytes()
+                .all(|b| b.is_ascii_hexdigit())
+        {
             bail!("Invalid resume URL fingerprint");
         }
         validated.url_fingerprint = metadata.url_fingerprint;
@@ -254,8 +259,16 @@ mod tests {
         let json = original.to_json().unwrap();
         assert_eq!(ResumeMetadata::from_json(&json).unwrap(), original);
         assert!(!json.contains("archive.zip"));
-        assert!(original.matches_url("https://example.test/archive.zip").unwrap());
-        assert!(!original.matches_url("https://example.test/other.zip").unwrap());
+        assert!(
+            original
+                .matches_url("https://example.test/archive.zip")
+                .unwrap()
+        );
+        assert!(
+            !original
+                .matches_url("https://example.test/other.zip")
+                .unwrap()
+        );
         let tampered = json.replace(&original.url_fingerprint, "not-a-valid-fingerprint");
         assert!(ResumeMetadata::from_json(&tampered).is_err());
         assert!(ResumeMetadata::from_json(r#"{"offset": 5}"#).is_err());
@@ -314,20 +327,26 @@ mod tests {
 
     #[test]
     fn rejects_resume_urls_with_credentials_or_unsupported_schemes() {
-        assert!(ResumeMetadata::new(
-            "https://user:secret@example.test/file",
-            10,
-            Some(20),
-            Some("\"strong\"".to_owned()),
-            None,
-        ).is_err());
-        assert!(ResumeMetadata::new(
-            "ftp://example.test/file",
-            10,
-            Some(20),
-            Some("\"strong\"".to_owned()),
-            None,
-        ).is_err());
+        assert!(
+            ResumeMetadata::new(
+                "https://user:secret@example.test/file",
+                10,
+                Some(20),
+                Some("\"strong\"".to_owned()),
+                None,
+            )
+            .is_err()
+        );
+        assert!(
+            ResumeMetadata::new(
+                "ftp://example.test/file",
+                10,
+                Some(20),
+                Some("\"strong\"".to_owned()),
+                None,
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -349,9 +368,11 @@ mod tests {
     #[test]
     fn builds_range_and_if_range_headers_from_saved_metadata() {
         let saved = metadata();
-        let request = reqwest::Client::new()
-            .get("https://example.test/archive.zip");
-        let request = apply_resume_headers(request, &saved).unwrap().build().unwrap();
+        let request = reqwest::Client::new().get("https://example.test/archive.zip");
+        let request = apply_resume_headers(request, &saved)
+            .unwrap()
+            .build()
+            .unwrap();
         assert_eq!(request.headers().get(RANGE).unwrap(), "bytes=100-");
         assert_eq!(request.headers().get(IF_RANGE).unwrap(), "\"v1-tag\"");
     }
@@ -364,10 +385,13 @@ mod tests {
             Some(500),
             None,
             Some("Wed, 21 Oct 2015 07:28:00 GMT".to_owned()),
-        ).unwrap();
-        let request = reqwest::Client::new()
-            .get("https://example.test/archive.zip");
-        let request = apply_resume_headers(request, &saved).unwrap().build().unwrap();
+        )
+        .unwrap();
+        let request = reqwest::Client::new().get("https://example.test/archive.zip");
+        let request = apply_resume_headers(request, &saved)
+            .unwrap()
+            .build()
+            .unwrap();
         assert_eq!(request.headers().get(RANGE).unwrap(), "bytes=100-");
         assert_eq!(
             request.headers().get(IF_RANGE).unwrap(),
