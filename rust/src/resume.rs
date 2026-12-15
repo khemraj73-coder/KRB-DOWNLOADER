@@ -1,4 +1,5 @@
 use anyhow::{Context, Result, bail};
+use sha2::{Digest, Sha256};
 use reqwest::{
     RequestBuilder, StatusCode,
     header::{CONTENT_LENGTH, CONTENT_RANGE, ETAG, IF_RANGE, LAST_MODIFIED, RANGE},
@@ -10,7 +11,7 @@ use reqwest::{
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ResumeMetadata {
-    pub url: String,
+    pub url_fingerprint: String,
     pub offset: u64,
     pub total_bytes: Option<u64>,
     pub etag: Option<String>,
@@ -27,6 +28,7 @@ impl ResumeMetadata {
     ) -> Result<Self> {
         let url = url.into();
         validate_resume_url(&url)?;
+        let url_fingerprint = fingerprint_url(&url);
         if offset == 0 {
             bail!("A resume offset must be greater than zero");
         }
@@ -40,7 +42,7 @@ impl ResumeMetadata {
             validate_strong_etag(value)?;
         }
         Ok(Self {
-            url,
+            url_fingerprint,
             offset,
             total_bytes,
             etag,
@@ -57,13 +59,24 @@ impl ResumeMetadata {
     pub fn from_json(json: &str) -> Result<Self> {
         let metadata: Self =
             serde_json::from_str(json).context("Invalid resume metadata document")?;
-        Self::new(
-            metadata.url,
+        let mut validated = Self::new(
+            "https://resume-metadata.invalid/placeholder",
             metadata.offset,
             metadata.total_bytes,
             metadata.etag,
             metadata.last_modified,
-        )
+        )?;
+        if metadata.url_fingerprint.len() != 64 || !metadata.url_fingerprint.bytes().all(|b| b.is_ascii_hexdigit()) {
+            bail!("Invalid resume URL fingerprint");
+        }
+        validated.url_fingerprint = metadata.url_fingerprint;
+        Ok(validated)
+    }
+
+    /// Compare the requested URL without storing its query string or credentials in metadata.
+    pub fn matches_url(&self, url: &str) -> Result<bool> {
+        validate_resume_url(url)?;
+        Ok(self.url_fingerprint == fingerprint_url(url))
     }
 
     /// Ensure the partial file length exactly matches the persisted byte offset.
@@ -76,6 +89,11 @@ impl ResumeMetadata {
         }
         Ok(())
     }
+}
+
+fn fingerprint_url(raw: &str) -> String {
+    let digest = Sha256::digest(raw.as_bytes());
+    format!("{digest:x}")
 }
 
 fn validate_resume_url(raw: &str) -> Result<()> {
@@ -234,6 +252,9 @@ mod tests {
         let original = metadata();
         let json = original.to_json().unwrap();
         assert_eq!(ResumeMetadata::from_json(&json).unwrap(), original);
+        assert!(!json.contains("archive.zip"));
+        assert!(original.matches_url("https://example.test/archive.zip").unwrap());
+        assert!(!original.matches_url("https://example.test/other.zip").unwrap());
         assert!(ResumeMetadata::from_json(r#"{"offset": 5}"#).is_err());
     }
 
@@ -312,7 +333,7 @@ mod tests {
     fn builds_range_and_if_range_headers_from_saved_metadata() {
         let saved = metadata();
         let request = reqwest::Client::new()
-            .get(&saved.url);
+            .get("https://example.test/archive.zip");
         let request = apply_resume_headers(request, &saved).unwrap().build().unwrap();
         assert_eq!(request.headers().get(RANGE).unwrap(), "bytes=100-");
         assert_eq!(request.headers().get(IF_RANGE).unwrap(), "\"v1-tag\"");
@@ -328,7 +349,7 @@ mod tests {
             Some("Wed, 21 Oct 2015 07:28:00 GMT".to_owned()),
         ).unwrap();
         let request = reqwest::Client::new()
-            .get(&saved.url);
+            .get("https://example.test/archive.zip");
         let request = apply_resume_headers(request, &saved).unwrap().build().unwrap();
         assert_eq!(request.headers().get(RANGE).unwrap(), "bytes=100-");
         assert_eq!(
