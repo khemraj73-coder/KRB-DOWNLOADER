@@ -254,3 +254,46 @@ fn cli_recovers_after_interrupted_transfer_and_resumes_on_next_run() {
     assert!(!sidecar.exists());
     fs::remove_dir_all(directory).unwrap();
 }
+
+
+#[test]
+fn cli_retries_a_transient_http_503_before_downloading() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let url = format!("http://{address}/retry.bin");
+    let directory = test_directory("transient-retry");
+    let destination = directory.join("retry.bin");
+
+    let server = thread::spawn(move || {
+        let (mut first, _) = listener.accept().unwrap();
+        let first_request = read_request(&mut first);
+        assert!(first_request.starts_with("GET /retry.bin HTTP/"));
+        first.write_all(
+            b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        ).unwrap();
+        drop(first);
+
+        let (mut second, _) = listener.accept().unwrap();
+        let second_request = read_request(&mut second);
+        assert!(second_request.starts_with("GET /retry.bin HTTP/"));
+        second.write_all(
+            b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nsuccess",
+        ).unwrap();
+    });
+
+    let output = Command::new(env!("CARGO_BIN_EXE_krb-downloader"))
+        .arg(&url)
+        .arg("--output")
+        .arg(&destination)
+        .output()
+        .unwrap();
+    server.join().unwrap();
+
+    assert!(
+        output.status.success(),
+        "CLI failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&destination).unwrap(), b"success");
+    fs::remove_dir_all(directory).unwrap();
+}
