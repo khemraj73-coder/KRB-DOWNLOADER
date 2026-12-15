@@ -255,6 +255,8 @@ mod tests {
         assert!(!json.contains("archive.zip"));
         assert!(original.matches_url("https://example.test/archive.zip").unwrap());
         assert!(!original.matches_url("https://example.test/other.zip").unwrap());
+        let tampered = json.replace(&original.url_fingerprint, "not-a-valid-fingerprint");
+        assert!(ResumeMetadata::from_json(&tampered).is_err());
         assert!(ResumeMetadata::from_json(r#"{"offset": 5}"#).is_err());
     }
 
