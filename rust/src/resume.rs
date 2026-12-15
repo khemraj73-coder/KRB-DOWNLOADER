@@ -561,8 +561,8 @@ mod tests {
     #[test]
     fn accepts_a_valid_partial_segment_response() {
         let saved = metadata();
-        let partial = headers("bytes 100-399/500", "\"v1-tag\"", "300");
-        assert!(validate_resume_response(StatusCode::PARTIAL_CONTENT, &partial, &saved,).is_ok());
+        let partial = headers("bytes 100-499/500", "\"v1-tag\"", "400");
+        assert!(validate_resume_response(StatusCode::PARTIAL_CONTENT, &partial, &saved).is_ok());
     }
 
     #[test]
