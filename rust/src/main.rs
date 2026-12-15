@@ -109,12 +109,11 @@ async fn main() -> Result<()> {
     file.sync_all().await?;
     drop(file);
 
-    // Refuse to overwrite a destination that appeared while the transfer was running.
-    if path.exists() {
-        bail!("Destination appeared during download; temporary file retained at {}", temporary.display());
-    }
-    tokio::fs::rename(&temporary, &path).await
-        .context("Could not finalize downloaded file")?;
+    // Hard-link creation is atomic and fails if the destination already exists.
+    tokio::fs::hard_link(&temporary, &path).await
+        .context("Could not finalize download without overwriting an existing file")?;
+    tokio::fs::remove_file(&temporary).await
+        .context("Downloaded file is complete, but the temporary link could not be removed")?;
     eprintln!("\nSaved: {}", path.display());
     Ok(())
 }
