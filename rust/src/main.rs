@@ -222,8 +222,12 @@ async fn main() -> Result<()> {
         let chunk = match chunk_result {
             Ok(chunk) => chunk,
             Err(error) => {
-                if validator.0.is_none() && validator.1.is_none() {
+                if total.is_none()
+                    || (validator.0.is_none() && validator.1.is_none())
+                    || !sidecar.exists()
+                {
                     let _ = fs::remove_file(&temporary).await;
+                    let _ = fs::remove_file(&sidecar).await;
                 }
                 return Err(error).context("Network stream interrupted; partial data was retained only when resumable");
             }
