@@ -1,12 +1,16 @@
 use anyhow::{Context, Result, bail};
 use clap::Parser;
 use futures_util::StreamExt;
-use krb_downloader::download::{DownloadProgress, DownloadState};
+use krb_downloader::{
+    download::{DownloadProgress, DownloadState},
+    resume::{ResumeMetadata, apply_resume_headers, validate_resume_response},
+};
+use reqwest::{StatusCode, header::{ETAG, LAST_MODIFIED}};
 use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use tokio::{fs::OpenOptions, io::AsyncWriteExt};
+use tokio::{fs::{self, OpenOptions}, io::AsyncWriteExt};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -85,11 +89,58 @@ fn temporary_path(destination: &Path) -> Result<PathBuf> {
     Ok(destination.with_file_name(format!(".{name}.krb-part")))
 }
 
+fn metadata_path(temporary: &Path) -> PathBuf {
+    temporary.with_extension("krb-resume.json")
+}
+
+async fn persist_metadata(path: &Path, metadata: &ResumeMetadata) -> Result<()> {
+    let temporary = path.with_extension("krb-resume.json.new");
+    let json = metadata.to_json()?;
+    let mut file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .open(&temporary)
+        .await
+        .context("Could not create resume metadata staging file")?;
+    file.write_all(json.as_bytes()).await?;
+    file.sync_all().await?;
+    drop(file);
+    fs::rename(&temporary, path)
+        .await
+        .context("Could not atomically publish resume metadata")?;
+    Ok(())
+}
+
+fn response_validator(headers: &reqwest::header::HeaderMap) -> (Option<String>, Option<String>) {
+    let etag = headers.get(ETAG).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let last_modified = headers
+        .get(LAST_MODIFIED)
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+    (etag, last_modified)
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
     let parsed = validate_download_url(&args.url)?;
+    let path = output_path(&args)?;
 
+    if path.exists() {
+        bail!(
+            "Destination already exists: {} (choose another --output)",
+            path.display()
+        );
+    }
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        if !parent.is_dir() {
+            bail!("Output directory does not exist: {}", parent.display());
+        }
+    }
+
+    let temporary = temporary_path(&path)?;
+    let sidecar = metadata_path(&temporary);
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(args.timeout.clamp(1, 600)))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
@@ -107,48 +158,86 @@ async fn main() -> Result<()> {
         .build()?;
 
     let mut state = DownloadState::Queued.transition(DownloadState::Connecting)?;
-
-    let response = client
-        .get(parsed)
-        .send()
-        .await?
-        .error_for_status()
-        .context("Download request failed")?;
-    let total = response.content_length();
-    let path = output_path(&args)?;
-
-    if path.exists() {
-        bail!(
-            "Destination already exists: {} (choose another --output)",
-            path.display()
-        );
-    }
-    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        if !parent.is_dir() {
-            bail!("Output directory does not exist: {}", parent.display());
-        }
-    }
-
-    let temporary = temporary_path(&path)?;
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)
-        .await
-        .with_context(|| {
-            format!(
-                "Temporary file already exists or cannot be created: {}",
+    let (response, mut file, mut progress, total, validator) = if temporary.exists() {
+        if !sidecar.is_file() {
+            bail!(
+                "A partial file exists without resume metadata: {}. It was not modified.",
                 temporary.display()
-            )
-        })?;
+            );
+        }
+        let metadata_text = fs::read_to_string(&sidecar).await
+            .context("Could not read resume metadata")?;
+        let metadata = ResumeMetadata::from_json(&metadata_text)?;
+        if !metadata.matches_url(&args.url)? {
+            bail!("The partial file belongs to a different URL; refusing to resume it");
+        }
+        let actual_length = fs::metadata(&temporary).await?.len();
+        if actual_length < metadata.offset {
+            bail!("Partial file is shorter than its saved resume offset");
+        }
+        if actual_length > metadata.offset {
+            let repair = OpenOptions::new().write(true).open(&temporary).await?;
+            repair.set_len(metadata.offset).await?;
+            repair.sync_all().await?;
+        }
+        metadata.validate_partial_length(fs::metadata(&temporary).await?.len())?;
+
+        let request = apply_resume_headers(client.get(parsed), &metadata)?;
+        let response = request.send().await.context("Resume request failed")?;
+        let total = validate_resume_response(response.status(), response.headers(), &metadata)?;
+        let validator = (metadata.etag.clone(), metadata.last_modified.clone());
+        let file = OpenOptions::new().write(true).append(true).open(&temporary).await?;
+        let mut progress = DownloadProgress::new(Some(total));
+        progress.record(metadata.offset)?;
+        (response, file, progress, Some(total), validator)
+    } else {
+        if sidecar.exists() {
+            bail!("Resume metadata exists without its partial file; refusing an unsafe restart");
+        }
+        let response = client.get(parsed).send().await.context("Download request failed")?;
+        if response.status() != StatusCode::OK {
+            bail!("A new download must start with HTTP 200; received {}", response.status());
+        }
+        let total = response.content_length();
+        let validator = response_validator(response.headers());
+        let file = OpenOptions::new().write(true).create_new(true).open(&temporary).await
+            .with_context(|| format!("Could not create temporary file: {}", temporary.display()))?;
+        let progress = DownloadProgress::new(total);
+        (response, file, progress, total, validator)
+    };
 
     state = state.transition(DownloadState::Downloading)?;
-    let mut progress = DownloadProgress::new(total);
     let mut stream = response.bytes_stream();
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk.context("Network stream interrupted")?;
+    while let Some(chunk_result) = stream.next().await {
+        let chunk = match chunk_result {
+            Ok(chunk) => chunk,
+            Err(error) => {
+                if validator.0.is_none() && validator.1.is_none() {
+                    let _ = fs::remove_file(&temporary).await;
+                }
+                return Err(error).context("Network stream interrupted; partial data was retained only when resumable");
+            }
+        };
         file.write_all(&chunk).await?;
         progress.record(chunk.len() as u64)?;
+        file.flush().await?;
+        file.sync_data().await?;
+
+        if let Some(total_bytes) = total {
+            if progress.received_bytes < total_bytes
+                && (validator.0.is_some() || validator.1.is_some())
+            {
+                let metadata = ResumeMetadata::new(
+                    &args.url,
+                    progress.received_bytes,
+                    Some(total_bytes),
+                    validator.0.clone(),
+                    validator.1.clone(),
+                )?;
+                persist_metadata(&sidecar, &metadata).await?;
+            }
+        }
+
         if let Some(percent) = progress.percent() {
             eprint!(
                 "\rDownloaded {}/{} bytes ({percent:.1}%)",
@@ -160,19 +249,23 @@ async fn main() -> Result<()> {
         }
     }
 
-    validate_received_length(progress.received_bytes, progress.total_bytes)?;
+    validate_received_length(progress.received_bytes, total)?;
     state = state.transition(DownloadState::Finalizing)?;
     file.flush().await?;
     file.sync_all().await?;
     drop(file);
 
     // Hard-link creation is atomic and fails if the destination already exists.
-    tokio::fs::hard_link(&temporary, &path)
+    fs::hard_link(&temporary, &path)
         .await
         .context("Could not finalize download without overwriting an existing file")?;
-    tokio::fs::remove_file(&temporary)
+    fs::remove_file(&temporary)
         .await
         .context("Downloaded file is complete, but the temporary link could not be removed")?;
+    if sidecar.exists() {
+        fs::remove_file(&sidecar).await
+            .context("Download completed, but resume metadata could not be removed")?;
+    }
 
     state = state.transition(DownloadState::Completed)?;
     eprintln!("\n{}: {}", state.label(), path.display());
@@ -242,6 +335,15 @@ mod tests {
         assert_eq!(
             temporary_path(&path).unwrap(),
             PathBuf::from("downloads/.archive.zip.krb-part")
+        );
+    }
+
+    #[test]
+    fn resume_metadata_sidecar_is_separate_from_partial_data() {
+        let path = PathBuf::from("downloads/.archive.zip.krb-part");
+        assert_eq!(
+            metadata_path(&path),
+            PathBuf::from("downloads/.archive.zip.krb-resume.json")
         );
     }
 }
