@@ -50,6 +50,22 @@ impl RetryPolicy {
     pub fn retries_error(self, error: &reqwest::Error) -> bool {
         error.is_timeout() || error.is_connect()
     }
+
+    /// Honor a numeric Retry-After value for transient responses, capped by max_delay.
+    /// HTTP-date values are not interpreted yet; those use the exponential fallback.
+    pub fn delay_for_response(
+        self,
+        headers: &reqwest::header::HeaderMap,
+        failed_attempt: u32,
+    ) -> Duration {
+        headers
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .map(Duration::from_secs)
+            .map(|delay| delay.min(self.max_delay))
+            .unwrap_or_else(|| self.delay_before_retry(failed_attempt))
+    }
 }
 
 #[cfg(test)]
@@ -77,6 +93,18 @@ mod tests {
         assert_eq!(policy.delay_before_retry(2), Duration::from_secs(5));
         assert_eq!(policy.delay_before_retry(32), Duration::from_secs(5));
         assert_eq!(policy.delay_before_retry(0), Duration::ZERO);
+    }
+
+    #[test]
+    fn honors_numeric_retry_after_with_a_safe_cap() {
+        let policy = RetryPolicy::default();
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(reqwest::header::RETRY_AFTER, "4".parse().unwrap());
+        assert_eq!(policy.delay_for_response(&headers, 1), Duration::from_secs(4));
+        headers.insert(reqwest::header::RETRY_AFTER, "30".parse().unwrap());
+        assert_eq!(policy.delay_for_response(&headers, 1), Duration::from_secs(8));
+        headers.insert(reqwest::header::RETRY_AFTER, "invalid".parse().unwrap());
+        assert_eq!(policy.delay_for_response(&headers, 2), Duration::from_secs(1));
     }
 
     #[test]
