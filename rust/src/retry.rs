@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 /// Bounded retry policy for idempotent HTTP download requests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,8 +51,7 @@ impl RetryPolicy {
         error.is_timeout() || error.is_connect()
     }
 
-    /// Honor a numeric Retry-After value for transient responses, capped by max_delay.
-    /// HTTP-date values are not interpreted yet; those use the exponential fallback.
+    /// Honor delta-seconds or HTTP-date Retry-After values, capped by max_delay.
     pub fn delay_for_response(
         self,
         headers: &reqwest::header::HeaderMap,
@@ -61,11 +60,20 @@ impl RetryPolicy {
         headers
             .get(reqwest::header::RETRY_AFTER)
             .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.trim().parse::<u64>().ok())
-            .map(Duration::from_secs)
+            .and_then(|value| parse_retry_after(value, SystemTime::now()))
             .map(|delay| delay.min(self.max_delay))
             .unwrap_or_else(|| self.delay_before_retry(failed_attempt))
     }
+}
+
+fn parse_retry_after(value: &str, now: SystemTime) -> Option<Duration> {
+    let value = value.trim();
+    if let Ok(seconds) = value.parse::<u64>() {
+        return Some(Duration::from_secs(seconds));
+    }
+
+    let retry_at = httpdate::parse_http_date(value).ok()?;
+    Some(retry_at.duration_since(now).unwrap_or(Duration::ZERO))
 }
 
 #[cfg(test)]
@@ -114,6 +122,16 @@ mod tests {
             policy.delay_for_response(&headers, 2),
             Duration::from_secs(1)
         );
+    }
+
+    #[test]
+    fn parses_http_date_retry_after_values() {
+        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+        let retry_at = now + Duration::from_secs(5);
+        let header = httpdate::fmt_http_date(retry_at);
+        assert_eq!(parse_retry_after(&header, now), Some(Duration::from_secs(5)));
+        assert_eq!(parse_retry_after(&header, retry_at), Some(Duration::ZERO));
+        assert_eq!(parse_retry_after("not a date", now), None);
     }
 
     #[test]
