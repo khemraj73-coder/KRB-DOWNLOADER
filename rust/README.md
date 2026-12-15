@@ -15,6 +15,7 @@ This directory contains the isolated Rust 2.x migration. The existing Python app
 - Unit tests for URL validation, filename handling, state transitions, and progress accounting.
 - Initial HTTP resume protocol core: builds `Range` / `If-Range` requests and validates `206 Partial Content`, `Content-Range`, content length, resource size, and ETag / Last-Modified consistency before append.
 - Resume protocol unit tests reject ignored ranges, wrong offsets, changed validators, and changed resource sizes.
+- Resume metadata now supports validated JSON serialization/deserialization and checks that the on-disk partial-file length matches its saved offset.
 
 ## Build and test
 
