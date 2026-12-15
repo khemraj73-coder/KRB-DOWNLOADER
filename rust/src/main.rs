@@ -99,8 +99,7 @@ async fn main() -> Result<()> {
         .user_agent(concat!("KRB-DOWNLOADER/", env!("CARGO_PKG_VERSION")))
         .build()?;
 
-    let mut state = DownloadState::Queued;
-    state = state.transition(DownloadState::Connecting)?;
+    let mut state = DownloadState::Queued.transition(DownloadState::Connecting)?;
 
     let response = client
         .get(parsed)
