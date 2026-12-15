@@ -1,4 +1,4 @@
-use anyhow::{Result, bail};
+use anyhow::{bail, Result};
 
 /// Lifecycle of a single download task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,7 +15,9 @@ pub enum DownloadState {
 impl DownloadState {
     /// Validate and apply a lifecycle transition.
     pub fn transition(self, next: Self) -> Result<Self> {
-        use DownloadState::{Cancelled, Completed, Connecting, Downloading, Failed, Finalizing, Queued};
+        use DownloadState::{
+            Cancelled, Completed, Connecting, Downloading, Failed, Finalizing, Queued,
+        };
 
         let allowed = matches!(
             (self, next),
@@ -117,12 +119,16 @@ mod tests {
 
     #[test]
     fn rejects_invalid_state_transitions() {
-        assert!(DownloadState::Queued
-            .transition(DownloadState::Completed)
-            .is_err());
-        assert!(DownloadState::Completed
-            .transition(DownloadState::Downloading)
-            .is_err());
+        assert!(
+            DownloadState::Queued
+                .transition(DownloadState::Completed)
+                .is_err()
+        );
+        assert!(
+            DownloadState::Completed
+                .transition(DownloadState::Downloading)
+                .is_err()
+        );
     }
 
     #[test]
