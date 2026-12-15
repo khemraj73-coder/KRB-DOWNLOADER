@@ -94,7 +94,7 @@ fn metadata_path(temporary: &Path) -> PathBuf {
 }
 
 async fn persist_metadata(path: &Path, metadata: &ResumeMetadata) -> Result<()> {
-    let temporary = path.with_extension("krb-resume.json.new");
+    let temporary = path.with_file_name(format!("{}.new", path.file_name().context("Invalid metadata path")?.to_string_lossy()));
     let json = metadata.to_json()?;
     let mut file = OpenOptions::new()
         .write(true)
@@ -113,7 +113,9 @@ async fn persist_metadata(path: &Path, metadata: &ResumeMetadata) -> Result<()> 
 }
 
 fn response_validator(headers: &reqwest::header::HeaderMap) -> (Option<String>, Option<String>) {
-    let etag = headers.get(ETAG).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let etag = headers.get(ETAG).and_then(|v| v.to_str().ok())
+        .filter(|value| value.starts_with('"') && value.ends_with('"') && !value.starts_with("W/"))
+        .map(str::to_owned);
     let last_modified = headers
         .get(LAST_MODIFIED)
         .and_then(|v| v.to_str().ok())
@@ -159,11 +161,19 @@ async fn main() -> Result<()> {
 
     let mut state = DownloadState::Queued.transition(DownloadState::Connecting)?;
     let (response, mut file, mut progress, total, validator) = if temporary.exists() {
+        let partial_info = fs::symlink_metadata(&temporary).await?;
+        if partial_info.file_type().is_symlink() || !partial_info.is_file() {
+            bail!("Partial download path must be a regular file, not a symlink");
+        }
         if !sidecar.is_file() {
             bail!(
                 "A partial file exists without resume metadata: {}. It was not modified.",
                 temporary.display()
             );
+        }
+        let sidecar_info = fs::symlink_metadata(&sidecar).await?;
+        if sidecar_info.file_type().is_symlink() || !sidecar_info.is_file() {
+            bail!("Resume metadata path must be a regular file, not a symlink");
         }
         let metadata_text = fs::read_to_string(&sidecar).await
             .context("Could not read resume metadata")?;
