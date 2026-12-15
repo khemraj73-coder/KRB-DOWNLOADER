@@ -35,14 +35,7 @@ async fn sends_range_and_if_range_and_accepts_a_matching_206_response() {
         b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 4-9/10\r\nContent-Length: 6\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nworld!",
     )
     .await;
-    let metadata = ResumeMetadata::new(
-        &url,
-        4,
-        Some(10),
-        Some("\"v1\"".to_owned()),
-        None,
-    )
-    .unwrap();
+    let metadata = ResumeMetadata::new(&url, 4, Some(10), Some("\"v1\"".to_owned()), None).unwrap();
 
     let response = apply_resume_headers(reqwest::Client::new().get(&url), &metadata)
         .unwrap()
@@ -67,14 +60,7 @@ async fn refuses_a_server_that_ignores_the_range_request() {
         b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nETag: \"v1\"\r\nConnection: close\r\n\r\n0123456789",
     )
     .await;
-    let metadata = ResumeMetadata::new(
-        &url,
-        4,
-        Some(10),
-        Some("\"v1\"".to_owned()),
-        None,
-    )
-    .unwrap();
+    let metadata = ResumeMetadata::new(&url, 4, Some(10), Some("\"v1\"".to_owned()), None).unwrap();
 
     let response = apply_resume_headers(reqwest::Client::new().get(&url), &metadata)
         .unwrap()
