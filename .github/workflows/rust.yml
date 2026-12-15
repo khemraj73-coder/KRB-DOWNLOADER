@@ -21,6 +21,8 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> rust
       - name: Format
         working-directory: rust
         run: cargo fmt --all -- --check
