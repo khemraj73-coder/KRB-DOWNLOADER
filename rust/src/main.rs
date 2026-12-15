@@ -99,27 +99,62 @@ fn metadata_path(temporary: &Path) -> PathBuf {
     temporary.with_extension("krb-resume.json")
 }
 
+#[cfg(windows)]
+async fn replace_metadata_file(source: &Path, destination: &Path) -> Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
+    };
+
+    let source_wide: Vec<u16> = source.as_os_str().encode_wide().chain(Some(0)).collect();
+    let destination_wide: Vec<u16> = destination
+        .as_os_str()
+        .encode_wide()
+        .chain(Some(0))
+        .collect();
+    // MoveFileExW with REPLACE_EXISTING replaces the previous sidecar atomically on Windows.
+    let result = unsafe {
+        MoveFileExW(
+            source_wide.as_ptr(),
+            destination_wide.as_ptr(),
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
+    };
+    if result == 0 {
+        return Err(std::io::Error::last_os_error())
+            .context("Could not atomically replace resume metadata");
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+async fn replace_metadata_file(source: &Path, destination: &Path) -> Result<()> {
+    fs::rename(source, destination)
+        .await
+        .context("Could not atomically replace resume metadata")
+}
+
 async fn persist_metadata(path: &Path, metadata: &ResumeMetadata) -> Result<()> {
+    let file_name = path
+        .file_name()
+        .context("Invalid metadata path")?
+        .to_string_lossy();
     let temporary = path.with_file_name(format!(
-        "{}.new",
-        path.file_name()
-            .context("Invalid metadata path")?
-            .to_string_lossy()
+        "{file_name}.{}.{}.new",
+        std::process::id(),
+        metadata.offset
     ));
     let json = metadata.to_json()?;
     let mut file = OpenOptions::new()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .open(&temporary)
         .await
-        .context("Could not create resume metadata staging file")?;
+        .context("Could not safely create resume metadata staging file")?;
     file.write_all(json.as_bytes()).await?;
     file.sync_all().await?;
     drop(file);
-    fs::rename(&temporary, path)
-        .await
-        .context("Could not atomically publish resume metadata")?;
+    replace_metadata_file(&temporary, path).await?;
     Ok(())
 }
 
