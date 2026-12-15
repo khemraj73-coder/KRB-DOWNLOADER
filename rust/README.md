@@ -13,6 +13,8 @@ This directory contains the isolated Rust 2.x migration. The existing Python app
 - Typed download lifecycle states: queued, connecting, downloading, finalizing, completed, failed, and cancelled.
 - Byte-accurate progress accounting, percentage calculation when the server provides a known non-zero length, and remaining-byte calculation.
 - Unit tests for URL validation, filename handling, state transitions, and progress accounting.
+- Initial HTTP resume protocol core: builds `Range` / `If-Range` requests and validates `206 Partial Content`, `Content-Range`, content length, resource size, and ETag / Last-Modified consistency before append.
+- Resume protocol unit tests reject ignored ranges, wrong offsets, changed validators, and changed resource sizes.
 
 ## Build and test
 
@@ -26,6 +28,6 @@ cargo build --release
 
 ## Not yet at feature parity
 
-The state and progress types are an initial core, not a full queue or GUI integration. Resume/range validation, segmented transfers, retry/backoff, active cancellation, queue scheduling, bandwidth shaping, SQLite history/settings, desktop GUI, Nepali/English/Hindi UI, FTP/FTPS, finite HLS, browser handoff, browser extensions, Windows installer, and full security/manual QA remain to be implemented and tested. Do not publish this alpha as a stable release.
+The state and progress types are an initial core, not a full queue or GUI integration. Persistent resume metadata and end-to-end resume integration, segmented transfers, retry/backoff, active cancellation, queue scheduling, bandwidth shaping, SQLite history/settings, desktop GUI, Nepali/English/Hindi UI, FTP/FTPS, finite HLS, browser handoff, browser extensions, Windows installer, and full security/manual QA remain to be implemented and tested. Do not publish this alpha as a stable release.
 
 See [the migration plan](../docs/RUST_MIGRATION_PLAN.md).
