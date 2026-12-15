@@ -443,4 +443,44 @@ mod tests {
             PathBuf::from("downloads/.archive.zip.krb-resume.json")
         );
     }
+
+    #[tokio::test]
+    async fn persist_metadata_replaces_an_existing_sidecar() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "krb-downloader-metadata-{}-{unique}",
+            std::process::id()
+        ));
+        fs::create_dir(&directory).await.unwrap();
+        let sidecar = directory.join("resume.json");
+
+        let first = ResumeMetadata::new(
+            "https://example.test/archive.zip",
+            100,
+            Some(500),
+            Some("\\"v1-tag\\"".to_owned()),
+            None,
+        )
+        .unwrap();
+        let second = ResumeMetadata::new(
+            "https://example.test/archive.zip",
+            200,
+            Some(500),
+            Some("\\"v1-tag\\"".to_owned()),
+            None,
+        )
+        .unwrap();
+
+        persist_metadata(&sidecar, &first).await.unwrap();
+        persist_metadata(&sidecar, &second).await.unwrap();
+
+        let stored = fs::read_to_string(&sidecar).await.unwrap();
+        let restored = ResumeMetadata::from_json(&stored).unwrap();
+        assert_eq!(restored.offset, 200);
+
+        fs::remove_dir_all(directory).await.unwrap();
+    }
 }
