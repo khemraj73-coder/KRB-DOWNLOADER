@@ -379,6 +379,8 @@ async fn main() -> Result<()> {
     state = state.transition(DownloadState::Downloading)?;
     let mut stream = response.bytes_stream();
     let mut last_checkpoint = progress.received_bytes;
+    let mut stream_retries = 0_u32;
+    let retry_policy = RetryPolicy::default();
     let interrupt = tokio::signal::ctrl_c();
     tokio::pin!(interrupt);
     loop {
@@ -415,8 +417,12 @@ async fn main() -> Result<()> {
         let chunk = match chunk_result {
             Ok(chunk) => chunk,
             Err(error) => {
-                let resumable =
-                    if total.is_some() && (validator.0.is_some() || validator.1.is_some()) {
+                let can_resume = total.is_some_and(|expected| {
+                    progress.received_bytes > 0 && progress.received_bytes < expected
+                }) && (validator.0.is_some() || validator.1.is_some());
+
+                if !can_resume || stream_retries + 1 >= retry_policy.attempts() {
+                    let resumable = if can_resume {
                         sync_resume_checkpoint(
                             &mut file, &sidecar, &args.url, &progress, total, &validator,
                         )
@@ -424,13 +430,64 @@ async fn main() -> Result<()> {
                     } else {
                         false
                     };
-                if !resumable {
-                    let _ = fs::remove_file(&temporary).await;
-                    let _ = fs::remove_file(&sidecar).await;
+                    if !resumable {
+                        drop(file);
+                        let _ = fs::remove_file(&temporary).await;
+                        let _ = fs::remove_file(&sidecar).await;
+                    }
+                    return Err(error).context(
+                        "Network stream interrupted; partial data was retained only when resumable",
+                    );
                 }
-                return Err(error).context(
-                    "Network stream interrupted; partial data was retained only when resumable",
+
+                sync_resume_checkpoint(
+                    &mut file, &sidecar, &args.url, &progress, total, &validator,
+                )
+                .await?;
+                let metadata = ResumeMetadata::new(
+                    &args.url,
+                    progress.received_bytes,
+                    total,
+                    validator.0.clone(),
+                    validator.1.clone(),
+                )?;
+                stream_retries += 1;
+                let delay = retry_policy.delay_before_retry(stream_retries);
+                eprintln!(
+                    "\nNetwork stream interrupted; resuming attempt {}/{} from byte {} after {:.1}s",
+                    stream_retries + 1,
+                    retry_policy.attempts(),
+                    metadata.offset,
+                    delay.as_secs_f64()
                 );
+                tokio::select! {
+                    _ = sleep(delay) => {},
+                    signal = &mut interrupt => {
+                        signal.context("Could not listen for Ctrl-C")?;
+                        bail!("Download cancelled by user");
+                    }
+                }
+
+                let request = apply_resume_headers(client.get(&args.url), &metadata)?;
+                let resumed = send_with_retry(request)
+                    .await
+                    .context("Automatic stream resume request failed")?;
+                let resumed_total =
+                    validate_resume_response(resumed.status(), resumed.headers(), &metadata)?;
+                if Some(resumed_total) != total {
+                    bail!("Remote file size changed during automatic stream resume");
+                }
+
+                drop(file);
+                file = OpenOptions::new()
+                    .write(true)
+                    .append(true)
+                    .open(&temporary)
+                    .await
+                    .context("Could not reopen partial file for automatic resume")?;
+                stream = resumed.bytes_stream();
+                last_checkpoint = progress.received_bytes;
+                continue;
             }
         };
         file.write_all(&chunk).await?;
@@ -452,7 +509,6 @@ async fn main() -> Result<()> {
             eprint!("\rDownloaded {} bytes", progress.received_bytes);
         }
     }
-
     if total.is_some_and(|total_bytes| progress.received_bytes < total_bytes)
         && progress.received_bytes > last_checkpoint
     {
