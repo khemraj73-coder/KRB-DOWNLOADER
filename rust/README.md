@@ -19,6 +19,7 @@ This directory contains the isolated Rust 2.x migration. The existing Python app
 - Resume metadata now supports validated JSON serialization/deserialization, checks that the on-disk partial-file length matches its saved offset, and stores a SHA-256 URL fingerprint rather than persisting potentially sensitive signed URLs or query tokens.
 - Resume metadata can verify that a requested URL matches the saved fingerprint without exposing the original URL.
 - The CLI now attempts to resume an existing partial download using its sidecar metadata, validates URL identity and the server's `206 Partial Content` response before appending, and persists byte offsets after syncing the partial file.
+- Resume sidecar updates use a unique, create-new staging file and atomic replacement (including the Windows `MoveFileExW` replace-existing path), avoiding a Windows-only failure when advancing metadata across multiple chunks. A regression test verifies that an existing sidecar can be updated.
 - If a crash leaves extra bytes beyond the last persisted offset, the CLI truncates only that uncommitted tail before requesting the remaining range. A partial file without valid metadata, a mismatched URL, or an invalid server response is rejected rather than appended unsafely.
 - Resume is available only when the server provides a usable strong ETag or Last-Modified validator and a known total length. Servers without these validators can still complete a fresh download, but interrupted downloads are not resumable.
 
