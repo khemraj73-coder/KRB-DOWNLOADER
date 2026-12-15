@@ -1,5 +1,8 @@
+mod download;
+
 use anyhow::{Context, Result, bail};
 use clap::Parser;
+use download::{DownloadProgress, DownloadState};
 use futures_util::StreamExt;
 use std::{
     path::{Path, PathBuf},
@@ -96,6 +99,9 @@ async fn main() -> Result<()> {
         .user_agent(concat!("KRB-DOWNLOADER/", env!("CARGO_PKG_VERSION")))
         .build()?;
 
+    let mut state = DownloadState::Queued;
+    state = state.transition(DownloadState::Connecting)?;
+
     let response = client
         .get(parsed)
         .send()
@@ -130,22 +136,25 @@ async fn main() -> Result<()> {
             )
         })?;
 
+    state = state.transition(DownloadState::Downloading)?;
+    let mut progress = DownloadProgress::new(total);
     let mut stream = response.bytes_stream();
-    let mut received: u64 = 0;
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.context("Network stream interrupted")?;
         file.write_all(&chunk).await?;
-        received += chunk.len() as u64;
-        if let Some(total) = total {
+        progress.record(chunk.len() as u64)?;
+        if let Some(percent) = progress.percent() {
             eprint!(
-                "\rDownloaded {received}/{total} bytes ({:.1}%)",
-                received as f64 * 100.0 / total.max(1) as f64
+                "\rDownloaded {}/{} bytes ({percent:.1}%)",
+                progress.received_bytes,
+                progress.total_bytes.unwrap_or_default()
             );
         } else {
-            eprint!("\rDownloaded {received} bytes");
+            eprint!("\rDownloaded {} bytes", progress.received_bytes);
         }
     }
 
+    state = state.transition(DownloadState::Finalizing)?;
     file.flush().await?;
     file.sync_all().await?;
     drop(file);
@@ -158,7 +167,8 @@ async fn main() -> Result<()> {
         .await
         .context("Downloaded file is complete, but the temporary link could not be removed")?;
 
-    eprintln!("\nSaved: {}", path.display());
+    state = state.transition(DownloadState::Completed)?;
+    eprintln!("\n{}: {}", state.label(), path.display());
     Ok(())
 }
 
