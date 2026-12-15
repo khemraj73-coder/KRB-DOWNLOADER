@@ -148,4 +148,3 @@ fn cli_refuses_to_append_when_remote_validator_changes() {
     assert_eq!(fs::read(&partial).unwrap(), b"abcde");
     fs::remove_dir_all(directory).unwrap();
 }
-
