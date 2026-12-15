@@ -422,17 +422,17 @@ mod tests {
     #[test]
     fn weak_etag_falls_back_to_last_modified_validator() {
         let mut headers = reqwest::header::HeaderMap::new();
-        headers.insert(ETAG, reqwest::header::HeaderValue::from_static("W/\"weak\""));
+        headers.insert(
+            ETAG,
+            reqwest::header::HeaderValue::from_static("W/\"weak\""),
+        );
         headers.insert(
             LAST_MODIFIED,
             reqwest::header::HeaderValue::from_static("Wed, 21 Oct 2015 07:28:00 GMT"),
         );
         let (etag, modified) = response_validator(&headers);
         assert!(etag.is_none());
-        assert_eq!(
-            modified.as_deref(),
-            Some("Wed, 21 Oct 2015 07:28:00 GMT")
-        );
+        assert_eq!(modified.as_deref(), Some("Wed, 21 Oct 2015 07:28:00 GMT"));
     }
 
     #[test]
