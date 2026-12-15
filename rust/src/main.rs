@@ -204,7 +204,14 @@ async fn send_with_retry(request: reqwest::RequestBuilder) -> Result<reqwest::Re
         let retryable_request = request
             .try_clone()
             .context("Could not safely clone the idempotent download request")?;
-        match retryable_request.send().await {
+        let send_result = tokio::select! {
+            result = retryable_request.send() => result,
+            signal = tokio::signal::ctrl_c() => {
+                signal.context("Could not listen for Ctrl-C")?;
+                bail!("Download cancelled by user");
+            }
+        };
+        match send_result {
             Ok(response) if policy.retries_status(response.status()) && attempt < attempts => {
                 let status = response.status();
                 let delay = policy.delay_for_response(response.headers(), attempt);
@@ -215,7 +222,13 @@ async fn send_with_retry(request: reqwest::RequestBuilder) -> Result<reqwest::Re
                     attempts,
                     delay.as_secs_f64()
                 );
-                sleep(delay).await;
+                tokio::select! {
+                    _ = sleep(delay) => {},
+                    signal = tokio::signal::ctrl_c() => {
+                        signal.context("Could not listen for Ctrl-C")?;
+                        bail!("Download cancelled by user");
+                    }
+                }
             }
             Ok(response) => return Ok(response),
             Err(error) if policy.retries_error(&error) && attempt < attempts => {
