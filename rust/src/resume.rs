@@ -7,7 +7,8 @@ use reqwest::{
 /// Server identity and byte offset captured for a partial download.
 ///
 /// Persist this alongside the temporary file before enabling automatic resume.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ResumeMetadata {
     pub url: String,
     pub offset: u64,
@@ -40,6 +41,43 @@ impl ResumeMetadata {
             etag,
             last_modified,
         })
+    }
+
+    /// Serialize metadata for a sidecar file. The caller should write it atomically.
+    pub fn to_json(&self) -> Result<String> {
+        serde_json::to_string_pretty(self).context("Could not serialize resume metadata")
+    }
+
+    /// Load and validate metadata from a sidecar JSON document.
+    pub fn from_json(json: &str) -> Result<Self> {
+        let metadata: Self =
+            serde_json::from_str(json).context("Invalid resume metadata document")?;
+        let parsed = url::Url::parse(&metadata.url).context("Invalid saved resume URL")?;
+        if !matches!(parsed.scheme(), "http" | "https")
+            || parsed.host_str().is_none()
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+        {
+            bail!("Saved resume URL is not an allowed HTTP(S) URL");
+        }
+        if metadata.offset == 0
+            || metadata.total_bytes.is_some_and(|total| metadata.offset > total)
+            || (metadata.etag.is_none() && metadata.last_modified.is_none())
+        {
+            bail!("Saved resume metadata failed integrity validation");
+        }
+        Ok(metadata)
+    }
+
+    /// Ensure the partial file length exactly matches the persisted byte offset.
+    pub fn validate_partial_length(&self, actual_length: u64) -> Result<()> {
+        if actual_length != self.offset {
+            bail!(
+                "Partial file length ({actual_length}) does not match saved offset ({})",
+                self.offset
+            );
+        }
+        Ok(())
     }
 }
 
@@ -164,6 +202,22 @@ mod tests {
         headers.insert(ETAG, HeaderValue::from_str(etag).unwrap());
         headers.insert(CONTENT_LENGTH, HeaderValue::from_str(length).unwrap());
         headers
+    }
+
+    #[test]
+    fn metadata_round_trips_and_rejects_tampering() {
+        let original = metadata();
+        let json = original.to_json().unwrap();
+        assert_eq!(ResumeMetadata::from_json(&json).unwrap(), original);
+        assert!(ResumeMetadata::from_json("{\\"offset\\": 5}").is_err());
+    }
+
+    #[test]
+    fn validates_partial_file_length() {
+        let saved = metadata();
+        assert!(saved.validate_partial_length(100).is_ok());
+        assert!(saved.validate_partial_length(99).is_err());
+        assert!(saved.validate_partial_length(101).is_err());
     }
 
     #[test]
