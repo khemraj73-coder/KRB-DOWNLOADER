@@ -126,11 +126,11 @@ fn cli_refuses_to_append_when_remote_validator_changes() {
     let server = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
         let request = read_request(&mut stream).to_ascii_lowercase();
-        assert!(request.contains("range: bytes=5-\\r\\n"));
-        assert!(request.contains("if-range: \\"v1\\"\\r\\n"));
+        assert!(request.contains("range: bytes=5-\r\n"));
+        assert!(request.contains("if-range: \"v1\"\r\n"));
         stream
             .write_all(
-                b"HTTP/1.1 206 Partial Content\\r\\nContent-Range: bytes 5-9/10\\r\\nContent-Length: 5\\r\\nETag: \\"v2\\"\\r\\nConnection: close\\r\\n\\r\\nfghij",
+                b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 5-9/10\r\nContent-Length: 5\r\nETag: \"v2\"\r\nConnection: close\r\n\r\nfghij",
             )
             .unwrap();
     });
