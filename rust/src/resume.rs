@@ -230,7 +230,7 @@ mod tests {
         let original = metadata();
         let json = original.to_json().unwrap();
         assert_eq!(ResumeMetadata::from_json(&json).unwrap(), original);
-        assert!(ResumeMetadata::from_json("{\\"offset\\": 5}").is_err());
+        assert!(ResumeMetadata::from_json(r#"{"offset": 5}"#).is_err());
     }
 
     #[test]
