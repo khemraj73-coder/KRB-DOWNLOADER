@@ -4,6 +4,7 @@ use futures_util::StreamExt;
 use krb_downloader::{
     download::{DownloadProgress, DownloadState},
     resume::{ResumeMetadata, apply_resume_headers, validate_resume_response},
+    retry::RetryPolicy,
 };
 use reqwest::{
     StatusCode,
@@ -16,6 +17,7 @@ use std::{
 use tokio::{
     fs::{self, OpenOptions},
     io::AsyncWriteExt,
+    time::sleep,
 };
 
 #[derive(Debug, Parser)]
@@ -191,6 +193,45 @@ async fn persist_metadata(path: &Path, metadata: &ResumeMetadata) -> Result<()> 
     Ok(())
 }
 
+async fn send_with_retry(request: reqwest::RequestBuilder) -> Result<reqwest::Response> {
+    let policy = RetryPolicy::default();
+    let attempts = policy.attempts();
+
+    for attempt in 1..=attempts {
+        let retryable_request = request
+            .try_clone()
+            .context("Could not safely clone the idempotent download request")?;
+        match retryable_request.send().await {
+            Ok(response) if policy.retries_status(response.status()) && attempt < attempts => {
+                let status = response.status();
+                drop(response);
+                let delay = policy.delay_before_retry(attempt);
+                eprintln!(
+                    "Transient HTTP status {status}; retrying attempt {}/{} after {:.1}s",
+                    attempt + 1,
+                    attempts,
+                    delay.as_secs_f64()
+                );
+                sleep(delay).await;
+            }
+            Ok(response) => return Ok(response),
+            Err(error) if policy.retries_error(&error) && attempt < attempts => {
+                let delay = policy.delay_before_retry(attempt);
+                eprintln!(
+                    "Temporary network error; retrying attempt {}/{} after {:.1}s",
+                    attempt + 1,
+                    attempts,
+                    delay.as_secs_f64()
+                );
+                sleep(delay).await;
+            }
+            Err(error) => return Err(error).context("HTTP download request failed"),
+        }
+    }
+
+    bail!("Download request exhausted its retry attempts")
+}
+
 fn response_validator(headers: &reqwest::header::HeaderMap) -> (Option<String>, Option<String>) {
     let etag = headers
         .get(ETAG)
@@ -275,7 +316,7 @@ async fn main() -> Result<()> {
         metadata.validate_partial_length(fs::metadata(&temporary).await?.len())?;
 
         let request = apply_resume_headers(client.get(parsed), &metadata)?;
-        let response = request.send().await.context("Resume request failed")?;
+        let response = send_with_retry(request).await.context("Resume request failed")?;
         let total = validate_resume_response(response.status(), response.headers(), &metadata)?;
         let validator = (metadata.etag.clone(), metadata.last_modified.clone());
         let file = OpenOptions::new()
@@ -290,9 +331,7 @@ async fn main() -> Result<()> {
         if sidecar.exists() {
             bail!("Resume metadata exists without its partial file; refusing an unsafe restart");
         }
-        let response = client
-            .get(parsed)
-            .send()
+        let response = send_with_retry(client.get(parsed))
             .await
             .context("Download request failed")?;
         if response.status() != StatusCode::OK {
