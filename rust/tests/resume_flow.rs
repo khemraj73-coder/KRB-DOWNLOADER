@@ -116,6 +116,48 @@ fn cli_refuses_to_append_when_server_ignores_range_request() {
 }
 
 #[test]
+fn cli_truncates_uncommitted_crash_tail_before_resuming() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let url = format!("http://{address}/asset.bin");
+    let directory = test_directory("crash-tail");
+    let (destination, partial) = prepare_partial(&directory, &url);
+    let sidecar = directory.join(".asset.bin.krb-resume.json");
+    // Simulate bytes written after the last durable metadata checkpoint.
+    fs::write(&partial, b"abcdeUNCOMMITTED").unwrap();
+
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let request = read_request(&mut stream).to_ascii_lowercase();
+        assert!(request.contains("range: bytes=5-\r\n"));
+        assert!(request.contains("if-range: \"v1\"\r\n"));
+        stream
+            .write_all(
+                b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 5-9/10\r\nContent-Length: 5\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nfghij",
+            )
+            .unwrap();
+    });
+
+    let output = Command::new(env!("CARGO_BIN_EXE_krb-downloader"))
+        .arg(&url)
+        .arg("--output")
+        .arg(&destination)
+        .output()
+        .unwrap();
+    server.join().unwrap();
+
+    assert!(
+        output.status.success(),
+        "CLI failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(fs::read(&destination).unwrap(), b"abcdefghij");
+    assert!(!partial.exists());
+    assert!(!sidecar.exists());
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
 fn cli_refuses_to_append_when_remote_validator_changes() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
