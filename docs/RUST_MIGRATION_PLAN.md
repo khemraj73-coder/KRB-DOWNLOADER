@@ -18,7 +18,7 @@ Replace the Python desktop application and its Python runtime dependencies with 
 - `rust/crates/krb-storage`: SQLite history, atomic settings, migrations.
 - `rust/crates/krb-protocols`: explicit FTP/verified FTPS and finite unencrypted HLS adapters.
 - `rust/crates/krb-app`: queue, scheduler, worker supervision, local authenticated browser handoff.
-- `rust/crates/krb-ui`: native desktop UI (evaluate egui/eframe or Tauri with a Rust backend); Nepali-first plus English/Hindi, themes, accessibility.
+- `rust/crates/krb-ui`: native desktop UI using Slint with Rust; Nepali-first plus English/Hindi, dark/light themes, accessibility, bounded event delivery, and GPU-accelerated rendering with a software fallback. Avoid an embedded browser runtime.
 - `browser-extension/`: retain user-initiated browser integrations, update native messaging/loopback protocol only with security review.
 
 ## Mandatory parity checklist
@@ -39,4 +39,4 @@ Replace the Python desktop application and its Python runtime dependencies with 
 
 ## Initial alpha implementation
 
-The first Rust alpha currently provides a small HTTP(S) streaming CLI only. It is intentionally not feature complete and must not be presented as a stable replacement. Each feature must be ported with tests before the stable release is considered.
+The first Rust alpha currently provides a small HTTP(S) streaming CLI only. It is intentionally not feature complete and must not be presented as a stable replacement. The desktop UI direction is Slint; no GUI dependency is added until the first UI slice is implemented and validated on all target operating systems. Performance budgets, visual rules, renderer scope, and measurement gates are defined in [the Performance and UI Standard](PERFORMANCE_UI_STANDARD.md). Each feature must be ported with tests before the stable release is considered.
