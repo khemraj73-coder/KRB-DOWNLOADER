@@ -68,6 +68,15 @@ fn output_path(args: &Args) -> Result<PathBuf> {
     Ok(PathBuf::from(name))
 }
 
+fn validate_received_length(received: u64, expected: Option<u64>) -> Result<()> {
+    if let Some(expected) = expected {
+        if received != expected {
+            bail!("Incomplete download: received {received} of {expected} expected bytes");
+        }
+    }
+    Ok(())
+}
+
 fn temporary_path(destination: &Path) -> Result<PathBuf> {
     let name = destination
         .file_name()
@@ -151,6 +160,7 @@ async fn main() -> Result<()> {
         }
     }
 
+    validate_received_length(progress.received_bytes, progress.total_bytes)?;
     state = state.transition(DownloadState::Finalizing)?;
     file.flush().await?;
     file.sync_all().await?;
@@ -172,6 +182,18 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_truncated_downloads_when_length_is_known() {
+        assert!(validate_received_length(99, Some(100)).is_err());
+        assert!(validate_received_length(101, Some(100)).is_err());
+    }
+
+    #[test]
+    fn accepts_exact_or_unknown_download_lengths() {
+        assert!(validate_received_length(100, Some(100)).is_ok());
+        assert!(validate_received_length(100, None).is_ok());
+    }
 
     #[test]
     fn sanitizes_untrusted_url_filenames() {
