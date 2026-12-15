@@ -564,14 +564,12 @@ mod tests {
         let partial = headers("bytes 100-399/500", "\"v1-tag\"", "300");
         assert!(validate_resume_response(StatusCode::PARTIAL_CONTENT, &partial, &saved,).is_ok());
     }
- 
+
     #[test]
     fn rejects_incomplete_open_ended_resume_segments() {
         let saved = metadata();
         let partial = headers("bytes 100-399/500", "\"v1-tag\"", "300");
-        assert!(
-            validate_resume_response(StatusCode::PARTIAL_CONTENT, &partial, &saved).is_err()
-        );
+        assert!(validate_resume_response(StatusCode::PARTIAL_CONTENT, &partial, &saved).is_err());
     }
 
     #[test]
