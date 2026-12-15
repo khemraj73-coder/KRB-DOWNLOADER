@@ -1,3 +1,4 @@
 //! Reusable core types for the KRB DOWNLOADER Rust edition.
 
 pub mod download;
+pub mod resume;
