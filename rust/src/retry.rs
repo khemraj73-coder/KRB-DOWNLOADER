@@ -100,11 +100,20 @@ mod tests {
         let policy = RetryPolicy::default();
         let mut headers = reqwest::header::HeaderMap::new();
         headers.insert(reqwest::header::RETRY_AFTER, "4".parse().unwrap());
-        assert_eq!(policy.delay_for_response(&headers, 1), Duration::from_secs(4));
+        assert_eq!(
+            policy.delay_for_response(&headers, 1),
+            Duration::from_secs(4)
+        );
         headers.insert(reqwest::header::RETRY_AFTER, "30".parse().unwrap());
-        assert_eq!(policy.delay_for_response(&headers, 1), Duration::from_secs(8));
+        assert_eq!(
+            policy.delay_for_response(&headers, 1),
+            Duration::from_secs(8)
+        );
         headers.insert(reqwest::header::RETRY_AFTER, "invalid".parse().unwrap());
-        assert_eq!(policy.delay_for_response(&headers, 2), Duration::from_secs(1));
+        assert_eq!(
+            policy.delay_for_response(&headers, 2),
+            Duration::from_secs(1)
+        );
     }
 
     #[test]
