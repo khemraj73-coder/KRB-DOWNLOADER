@@ -1,4 +1,4 @@
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 
 /// Lifecycle of a single download task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
