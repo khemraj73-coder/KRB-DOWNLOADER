@@ -44,10 +44,7 @@ impl RetryPolicy {
     }
 
     pub fn retries_status(self, status: reqwest::StatusCode) -> bool {
-        matches!(
-            status.as_u16(),
-            408 | 425 | 429 | 500 | 502 | 503 | 504
-        )
+        matches!(status.as_u16(), 408 | 425 | 429 | 500 | 502 | 503 | 504)
     }
 
     pub fn retries_error(self, error: &reqwest::Error) -> bool {
