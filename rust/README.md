@@ -1,26 +1,31 @@
 # KRB DOWNLOADER — Rust rewrite
 
-This directory starts the Rust 2.x rewrite. The existing Python application remains intact on `main`; this branch is an isolated migration so the working application is not replaced by an incomplete port.
+This directory contains the isolated Rust 2.x migration. The existing Python application remains intact on `main`; this branch is not yet a replacement for the stable application.
 
 ## Current alpha scope
 
-- Rust 2024 / Tokio asynchronous CLI.
-- HTTP(S) streaming download with TLS verification through rustls.
-- Bounded request timeout, redirect limit, URL credential rejection.
-- Writes to a temporary file and atomically finalizes the destination.
-- Refuses to overwrite an existing destination.
+- Rust 2024 / Tokio asynchronous command-line downloader.
+- HTTP(S) streaming with TLS verification through rustls.
+- URL validation rejects unsupported schemes and embedded credentials.
+- Bounded request timeout, redirect limit, and HTTPS-to-HTTP downgrade protection.
+- Sanitized URL-derived filenames and destination conflict protection.
+- Temporary-file output with atomic no-overwrite finalization.
+- Typed download lifecycle states: queued, connecting, downloading, finalizing, completed, failed, and cancelled.
+- Byte-accurate progress accounting, percentage calculation when the server provides a known non-zero length, and remaining-byte calculation.
+- Unit tests for URL validation, filename handling, state transitions, and progress accounting.
 
-## Build
+## Build and test
 
 ```sh
 cd rust
 cargo fmt --check
 cargo test
+cargo clippy --all-targets --all-features -- -D warnings
 cargo build --release
 ```
 
 ## Not yet at feature parity
 
-This alpha is not a replacement for the Python release. Resume/range validation, segmented transfers, retry policy, queue and scheduling, bandwidth shaping, SQLite history/settings, GUI, Nepali/English/Hindi UI, FTP/FTPS, finite HLS, browser extensions, Windows installer, and full security/manual QA remain to be ported and tested. Do not publish this alpha as a stable release.
+The state and progress types are an initial core, not a full queue or GUI integration. Resume/range validation, segmented transfers, retry/backoff, active cancellation, queue scheduling, bandwidth shaping, SQLite history/settings, desktop GUI, Nepali/English/Hindi UI, FTP/FTPS, finite HLS, browser handoff, browser extensions, Windows installer, and full security/manual QA remain to be implemented and tested. Do not publish this alpha as a stable release.
 
 See [the migration plan](../docs/RUST_MIGRATION_PLAN.md).
