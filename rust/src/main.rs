@@ -461,7 +461,7 @@ mod tests {
             "https://example.test/archive.zip",
             100,
             Some(500),
-            Some("\\"v1-tag\\"".to_owned()),
+            Some(r#""v1-tag""#.to_owned()),
             None,
         )
         .unwrap();
@@ -469,7 +469,7 @@ mod tests {
             "https://example.test/archive.zip",
             200,
             Some(500),
-            Some("\\"v1-tag\\"".to_owned()),
+            Some(r#""v1-tag""#.to_owned()),
             None,
         )
         .unwrap();
