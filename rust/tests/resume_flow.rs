@@ -98,8 +98,8 @@ fn cli_refuses_to_append_when_server_ignores_range_request() {
 
     let server = thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
-        let request = read_request(&mut stream);
-        assert!(request.contains("Range: bytes=5-\r\n"));
+        let request = read_request(&mut stream).to_ascii_lowercase();
+        assert!(request.contains("range: bytes=5-\r\n"));
         stream
             .write_all(
                 b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nETag: \"v1\"\r\nConnection: close\r\n\r\nabcdefghij",
