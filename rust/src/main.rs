@@ -1,17 +1,18 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::Parser;
 use futures_util::StreamExt;
 use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
-use tokio::{
-    fs::OpenOptions,
-    io::AsyncWriteExt,
-};
+use tokio::{fs::OpenOptions, io::AsyncWriteExt};
 
 #[derive(Debug, Parser)]
-#[command(name = "krb-downloader", version, about = "KRB DOWNLOADER — Rust edition")]
+#[command(
+    name = "krb-downloader",
+    version,
+    about = "KRB DOWNLOADER — Rust edition"
+)]
 struct Args {
     /// HTTP or HTTPS URL to download
     url: String,
@@ -183,8 +184,7 @@ mod tests {
 
     #[test]
     fn uses_default_name_for_root_url() {
-        let args =
-            Args::try_parse_from(["krb-downloader", "https://example.test/"]).unwrap();
+        let args = Args::try_parse_from(["krb-downloader", "https://example.test/"]).unwrap();
         assert_eq!(output_path(&args).unwrap(), PathBuf::from("download"));
     }
 
