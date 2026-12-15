@@ -169,6 +169,9 @@ pub fn validate_resume_response(
     if end < start || end >= total {
         bail!("Server returned an invalid Content-Range interval");
     }
+    if end != total - 1 {
+        bail!("Server returned an incomplete range for an open-ended resume request");
+    }
     if metadata
         .total_bytes
         .is_some_and(|expected| expected != total)
@@ -560,6 +563,15 @@ mod tests {
         let saved = metadata();
         let partial = headers("bytes 100-399/500", "\"v1-tag\"", "300");
         assert!(validate_resume_response(StatusCode::PARTIAL_CONTENT, &partial, &saved,).is_ok());
+    }
+ 
+    #[test]
+    fn rejects_incomplete_open_ended_resume_segments() {
+        let saved = metadata();
+        let partial = headers("bytes 100-399/500", "\"v1-tag\"", "300");
+        assert!(
+            validate_resume_response(StatusCode::PARTIAL_CONTENT, &partial, &saved).is_err()
+        );
     }
 
     #[test]
