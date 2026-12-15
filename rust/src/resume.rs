@@ -1,0 +1,238 @@
+use anyhow::{Context, Result, bail};
+use reqwest::{
+    RequestBuilder, StatusCode,
+    header::{CONTENT_LENGTH, CONTENT_RANGE, ETAG, IF_RANGE, IF_MODIFIED_SINCE, LAST_MODIFIED, RANGE},
+};
+
+/// Server identity and byte offset captured for a partial download.
+///
+/// Persist this alongside the temporary file before enabling automatic resume.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResumeMetadata {
+    pub url: String,
+    pub offset: u64,
+    pub total_bytes: Option<u64>,
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
+}
+
+impl ResumeMetadata {
+    pub fn new(
+        url: impl Into<String>,
+        offset: u64,
+        total_bytes: Option<u64>,
+        etag: Option<String>,
+        last_modified: Option<String>,
+    ) -> Result<Self> {
+        if offset == 0 {
+            bail!("A resume offset must be greater than zero");
+        }
+        if total_bytes.is_some_and(|total| offset > total) {
+            bail!("Resume offset exceeds the known resource length");
+        }
+        if etag.is_none() && last_modified.is_none() {
+            bail!("Safe resume requires an ETag or Last-Modified validator");
+        }
+        Ok(Self {
+            url: url.into(),
+            offset,
+            total_bytes,
+            etag,
+            last_modified,
+        })
+    }
+}
+
+/// Add a byte range and the strongest available HTTP validator to a request.
+pub fn apply_resume_headers(
+    request: RequestBuilder,
+    metadata: &ResumeMetadata,
+) -> Result<RequestBuilder> {
+    let range = format!("bytes={}-", metadata.offset);
+    let mut request = request.header(RANGE, range);
+
+    if let Some(etag) = &metadata.etag {
+        request = request.header(IF_RANGE, etag);
+    } else if let Some(last_modified) = &metadata.last_modified {
+        request = request.header(IF_RANGE, last_modified);
+    }
+
+    Ok(request)
+}
+
+/// Validate a server's partial response before any bytes are appended.
+pub fn validate_resume_response(
+    status: StatusCode,
+    headers: &reqwest::header::HeaderMap,
+    metadata: &ResumeMetadata,
+) -> Result<u64> {
+    if status != StatusCode::PARTIAL_CONTENT {
+        bail!(
+            "Server did not honor the resume request (HTTP {status}); refusing to append"
+        );
+    }
+
+    let content_range = headers
+        .get(CONTENT_RANGE)
+        .context("Partial response is missing Content-Range")?
+        .to_str()
+        .context("Content-Range is not valid ASCII")?;
+    let (start, end, total) = parse_content_range(content_range)?;
+
+    if start != metadata.offset {
+        bail!("Server returned a different range start than requested");
+    }
+    if end < start || end >= total {
+        bail!("Server returned an invalid Content-Range interval");
+    }
+    if metadata.total_bytes.is_some_and(|expected| expected != total) {
+        bail!("Remote file size changed since the partial download");
+    }
+
+    if let Some(expected_etag) = &metadata.etag {
+        let actual = headers
+            .get(ETAG)
+            .context("Resumed response omitted the saved ETag validator")?
+            .to_str()
+            .context("ETag is not valid ASCII")?;
+        if actual != expected_etag {
+            bail!("Remote ETag changed; refusing to combine different file versions");
+        }
+    } else if let Some(expected_modified) = &metadata.last_modified {
+        let actual = headers
+            .get(LAST_MODIFIED)
+            .context("Resumed response omitted the saved Last-Modified validator")?
+            .to_str()
+            .context("Last-Modified is not valid ASCII")?;
+        if actual != expected_modified {
+            bail!("Remote Last-Modified changed; refusing to combine different file versions");
+        }
+    }
+
+    if let Some(length) = headers.get(CONTENT_LENGTH) {
+        let length = length
+            .to_str()
+            .context("Content-Length is not valid ASCII")?
+            .parse::<u64>()
+            .context("Content-Length is not a valid integer")?;
+        if length != end - start + 1 {
+            bail!("Content-Length does not match the returned byte range");
+        }
+    }
+
+    Ok(total)
+}
+
+fn parse_content_range(value: &str) -> Result<(u64, u64, u64)> {
+    let value = value
+        .strip_prefix("bytes ")
+        .context("Unsupported Content-Range unit")?;
+    let (range, total) = value
+        .split_once('/')
+        .context("Malformed Content-Range: missing total")?;
+    let (start, end) = range
+        .split_once('-')
+        .context("Malformed Content-Range: missing interval")?;
+    let start = start.parse().context("Invalid Content-Range start")?;
+    let end = end.parse().context("Invalid Content-Range end")?;
+    let total = total.parse().context("Invalid Content-Range total")?;
+    if total == 0 {
+        bail!("Content-Range total must be non-zero");
+    }
+    Ok((start, end, total))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use reqwest::header::{HeaderMap, HeaderValue};
+
+    fn metadata() -> ResumeMetadata {
+        ResumeMetadata::new(
+            "https://example.test/archive.zip",
+            100,
+            Some(500),
+            Some("\"v1-tag\"".to_owned()),
+            None,
+        )
+        .unwrap()
+    }
+
+    fn headers(range: &str, etag: &str, length: &str) -> HeaderMap {
+        let mut headers = HeaderMap::new();
+        headers.insert(CONTENT_RANGE, HeaderValue::from_str(range).unwrap());
+        headers.insert(ETAG, HeaderValue::from_str(etag).unwrap());
+        headers.insert(CONTENT_LENGTH, HeaderValue::from_str(length).unwrap());
+        headers
+    }
+
+    #[test]
+    fn parses_valid_content_range() {
+        assert_eq!(parse_content_range("bytes 100-499/500").unwrap(), (100, 499, 500));
+    }
+
+    #[test]
+    fn accepts_matching_partial_response() {
+        assert_eq!(
+            validate_resume_response(
+                StatusCode::PARTIAL_CONTENT,
+                &headers("bytes 100-499/500", "\"v1-tag\"", "400"),
+                &metadata(),
+            )
+            .unwrap(),
+            500
+        );
+    }
+
+    #[test]
+    fn rejects_full_response_instead_of_appending() {
+        assert!(validate_resume_response(
+            StatusCode::OK,
+            &headers("bytes 100-499/500", "\"v1-tag\"", "400"),
+            &metadata(),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn rejects_wrong_range_start() {
+        assert!(validate_resume_response(
+            StatusCode::PARTIAL_CONTENT,
+            &headers("bytes 99-499/500", "\"v1-tag\"", "401"),
+            &metadata(),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn rejects_changed_etag_and_size() {
+        assert!(validate_resume_response(
+            StatusCode::PARTIAL_CONTENT,
+            &headers("bytes 100-499/500", "\"v2-tag\"", "400"),
+            &metadata(),
+        )
+        .is_err());
+
+        let mut changed_size = headers("bytes 100-599/600", "\"v1-tag\"", "500");
+        changed_size.insert(CONTENT_RANGE, HeaderValue::from_static("bytes 100-599/600"));
+        assert!(validate_resume_response(
+            StatusCode::PARTIAL_CONTENT,
+            &changed_size,
+            &metadata(),
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn refuses_metadata_without_validator_or_valid_offset() {
+        assert!(ResumeMetadata::new("https://example.test/file", 10, None, None, None).is_err());
+        assert!(ResumeMetadata::new(
+            "https://example.test/file",
+            0,
+            None,
+            Some("\"tag\"".to_owned()),
+            None,
+        )
+        .is_err());
+    }
+}
