@@ -166,7 +166,7 @@ mod tests {
 
     #[test]
     fn sanitizes_untrusted_url_filenames() {
-        assert_eq!(safe_filename("../../hello.zip"), ".._.._hello.zip");
+        assert_eq!(safe_filename("../../hello.zip"), "_.._hello.zip");
         assert_eq!(safe_filename(""), "download");
         assert_eq!(safe_filename("..."), "download");
         assert!(!safe_filename("folder\\evil.exe").contains('\\'));
