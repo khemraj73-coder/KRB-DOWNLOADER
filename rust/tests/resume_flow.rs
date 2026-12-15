@@ -299,7 +299,6 @@ fn cli_retries_a_transient_http_503_before_downloading() {
     fs::remove_dir_all(directory).unwrap();
 }
 
-
 #[test]
 fn cli_retries_interrupted_stream_and_resumes_in_the_same_run() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
