@@ -1,8 +1,6 @@
-mod download;
-
 use anyhow::{Context, Result, bail};
 use clap::Parser;
-use download::{DownloadProgress, DownloadState};
+use krb_downloader::download::{DownloadProgress, DownloadState};
 use futures_util::StreamExt;
 use std::{
     path::{Path, PathBuf},
