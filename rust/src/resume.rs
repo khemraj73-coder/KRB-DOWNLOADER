@@ -148,9 +148,7 @@ pub fn validate_resume_response(
     metadata: &ResumeMetadata,
 ) -> Result<u64> {
     if status != StatusCode::PARTIAL_CONTENT {
-        bail!(
-            "Server did not honor the resume request (HTTP {status}); refusing to append"
-        );
+        bail!("Server did not honor the resume request (HTTP {status}); refusing to append");
     }
 
     let content_range = headers
@@ -166,7 +164,10 @@ pub fn validate_resume_response(
     if end < start || end >= total {
         bail!("Server returned an invalid Content-Range interval");
     }
-    if metadata.total_bytes.is_some_and(|expected| expected != total) {
+    if metadata
+        .total_bytes
+        .is_some_and(|expected| expected != total)
+    {
         bail!("Remote file size changed since the partial download");
     }
 
@@ -262,40 +263,52 @@ mod tests {
 
     #[test]
     fn rejects_weak_or_malformed_etags() {
-        assert!(ResumeMetadata::new(
-            "https://example.test/file",
-            10,
-            Some(20),
-            Some("W/\"weak\"".to_owned()),
-            None,
-        ).is_err());
-        assert!(ResumeMetadata::new(
-            "https://example.test/file",
-            10,
-            Some(20),
-            Some("unquoted".to_owned()),
-            None,
-        ).is_err());
-    }
-
-
-    #[test]
-    fn accepts_empty_opaque_etag_but_rejects_embedded_quotes_and_controls() {
-        assert!(ResumeMetadata::new(
-            "https://example.test/file",
-            10,
-            Some(20),
-            Some("\"\"".to_owned()),
-            None,
-        ).is_ok());
-        for invalid in ["\"bad\"quote\"", "\"line\nbreak\"", "\"del\x7f\""] {
-            assert!(ResumeMetadata::new(
+        assert!(
+            ResumeMetadata::new(
                 "https://example.test/file",
                 10,
                 Some(20),
-                Some(invalid.to_owned()),
+                Some("W/\"weak\"".to_owned()),
                 None,
-            ).is_err(), "accepted invalid ETag: {invalid:?}");
+            )
+            .is_err()
+        );
+        assert!(
+            ResumeMetadata::new(
+                "https://example.test/file",
+                10,
+                Some(20),
+                Some("unquoted".to_owned()),
+                None,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn accepts_empty_opaque_etag_but_rejects_embedded_quotes_and_controls() {
+        assert!(
+            ResumeMetadata::new(
+                "https://example.test/file",
+                10,
+                Some(20),
+                Some("\"\"".to_owned()),
+                None,
+            )
+            .is_ok()
+        );
+        for invalid in ["\"bad\"quote\"", "\"line\nbreak\"", "\"del\x7f\""] {
+            assert!(
+                ResumeMetadata::new(
+                    "https://example.test/file",
+                    10,
+                    Some(20),
+                    Some(invalid.to_owned()),
+                    None,
+                )
+                .is_err(),
+                "accepted invalid ETag: {invalid:?}"
+            );
         }
     }
 
@@ -327,9 +340,11 @@ mod tests {
 
     #[test]
     fn parses_valid_content_range() {
-        assert_eq!(parse_content_range("bytes 100-499/500").unwrap(), (100, 499, 500));
+        assert_eq!(
+            parse_content_range("bytes 100-499/500").unwrap(),
+            (100, 499, 500)
+        );
     }
-
 
     #[test]
     fn builds_range_and_if_range_headers_from_saved_metadata() {
@@ -375,63 +390,70 @@ mod tests {
 
     #[test]
     fn rejects_full_response_instead_of_appending() {
-        assert!(validate_resume_response(
-            StatusCode::OK,
-            &headers("bytes 100-499/500", "\"v1-tag\"", "400"),
-            &metadata(),
-        )
-        .is_err());
+        assert!(
+            validate_resume_response(
+                StatusCode::OK,
+                &headers("bytes 100-499/500", "\"v1-tag\"", "400"),
+                &metadata(),
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn rejects_wrong_range_start() {
-        assert!(validate_resume_response(
-            StatusCode::PARTIAL_CONTENT,
-            &headers("bytes 99-499/500", "\"v1-tag\"", "401"),
-            &metadata(),
-        )
-        .is_err());
+        assert!(
+            validate_resume_response(
+                StatusCode::PARTIAL_CONTENT,
+                &headers("bytes 99-499/500", "\"v1-tag\"", "401"),
+                &metadata(),
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn rejects_changed_etag_and_size() {
-        assert!(validate_resume_response(
-            StatusCode::PARTIAL_CONTENT,
-            &headers("bytes 100-499/500", "\"v2-tag\"", "400"),
-            &metadata(),
-        )
-        .is_err());
+        assert!(
+            validate_resume_response(
+                StatusCode::PARTIAL_CONTENT,
+                &headers("bytes 100-499/500", "\"v2-tag\"", "400"),
+                &metadata(),
+            )
+            .is_err()
+        );
 
         let mut changed_size = headers("bytes 100-599/600", "\"v1-tag\"", "500");
         changed_size.insert(CONTENT_RANGE, HeaderValue::from_static("bytes 100-599/600"));
-        assert!(validate_resume_response(
-            StatusCode::PARTIAL_CONTENT,
-            &changed_size,
-            &metadata(),
-        )
-        .is_err());
+        assert!(
+            validate_resume_response(StatusCode::PARTIAL_CONTENT, &changed_size, &metadata(),)
+                .is_err()
+        );
     }
 
     #[test]
     fn rejects_offset_at_or_beyond_known_resource_length() {
-        assert!(ResumeMetadata::new(
-            "https://example.test/file",
-            20,
-            Some(20),
-            Some("\"tag\"".to_owned()),
-            None,
-        )
-        .is_err());
-        assert!(ResumeMetadata::new(
-            "https://example.test/file",
-            21,
-            Some(20),
-            Some("\"tag\"".to_owned()),
-            None,
-        )
-        .is_err());
+        assert!(
+            ResumeMetadata::new(
+                "https://example.test/file",
+                20,
+                Some(20),
+                Some("\"tag\"".to_owned()),
+                None,
+            )
+            .is_err()
+        );
+        assert!(
+            ResumeMetadata::new(
+                "https://example.test/file",
+                21,
+                Some(20),
+                Some("\"tag\"".to_owned()),
+                None,
+            )
+            .is_err()
+        );
     }
-
 
     #[test]
     fn uses_last_modified_when_no_strong_etag_is_available() {
@@ -445,10 +467,7 @@ mod tests {
         .unwrap();
         let headers = {
             let mut headers = HeaderMap::new();
-            headers.insert(
-                CONTENT_RANGE,
-                HeaderValue::from_static("bytes 100-499/500"),
-            );
+            headers.insert(CONTENT_RANGE, HeaderValue::from_static("bytes 100-499/500"));
             headers.insert(
                 LAST_MODIFIED,
                 HeaderValue::from_static("Wed, 21 Oct 2015 07:28:00 GMT"),
@@ -504,41 +523,33 @@ mod tests {
         let saved = metadata();
         let mut missing = headers("bytes 100-499/500", "\"v1-tag\"", "400");
         missing.remove(CONTENT_RANGE);
-        assert!(validate_resume_response(
-            StatusCode::PARTIAL_CONTENT,
-            &missing,
-            &saved,
-        ).is_err());
+        assert!(validate_resume_response(StatusCode::PARTIAL_CONTENT, &missing, &saved,).is_err());
 
         let wrong_length = headers("bytes 100-499/500", "\"v1-tag\"", "399");
-        assert!(validate_resume_response(
-            StatusCode::PARTIAL_CONTENT,
-            &wrong_length,
-            &saved,
-        ).is_err());
+        assert!(
+            validate_resume_response(StatusCode::PARTIAL_CONTENT, &wrong_length, &saved,).is_err()
+        );
     }
 
     #[test]
     fn accepts_a_valid_partial_segment_response() {
         let saved = metadata();
         let partial = headers("bytes 100-399/500", "\"v1-tag\"", "300");
-        assert!(validate_resume_response(
-            StatusCode::PARTIAL_CONTENT,
-            &partial,
-            &saved,
-        ).is_ok());
+        assert!(validate_resume_response(StatusCode::PARTIAL_CONTENT, &partial, &saved,).is_ok());
     }
 
     #[test]
     fn refuses_metadata_without_validator_or_valid_offset() {
         assert!(ResumeMetadata::new("https://example.test/file", 10, None, None, None).is_err());
-        assert!(ResumeMetadata::new(
-            "https://example.test/file",
-            0,
-            None,
-            Some("\"tag\"".to_owned()),
-            None,
-        )
-        .is_err());
+        assert!(
+            ResumeMetadata::new(
+                "https://example.test/file",
+                0,
+                None,
+                Some("\"tag\"".to_owned()),
+                None,
+            )
+            .is_err()
+        );
     }
 }
