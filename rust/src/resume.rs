@@ -25,6 +25,8 @@ impl ResumeMetadata {
         etag: Option<String>,
         last_modified: Option<String>,
     ) -> Result<Self> {
+        let url = url.into();
+        validate_resume_url(&url)?;
         if offset == 0 {
             bail!("A resume offset must be greater than zero");
         }
@@ -34,8 +36,11 @@ impl ResumeMetadata {
         if etag.is_none() && last_modified.is_none() {
             bail!("Safe resume requires an ETag or Last-Modified validator");
         }
+        if let Some(value) = &etag {
+            validate_strong_etag(value)?;
+        }
         Ok(Self {
-            url: url.into(),
+            url,
             offset,
             total_bytes,
             etag,
@@ -52,21 +57,13 @@ impl ResumeMetadata {
     pub fn from_json(json: &str) -> Result<Self> {
         let metadata: Self =
             serde_json::from_str(json).context("Invalid resume metadata document")?;
-        let parsed = url::Url::parse(&metadata.url).context("Invalid saved resume URL")?;
-        if !matches!(parsed.scheme(), "http" | "https")
-            || parsed.host_str().is_none()
-            || !parsed.username().is_empty()
-            || parsed.password().is_some()
-        {
-            bail!("Saved resume URL is not an allowed HTTP(S) URL");
-        }
-        if metadata.offset == 0
-            || metadata.total_bytes.is_some_and(|total| metadata.offset > total)
-            || (metadata.etag.is_none() && metadata.last_modified.is_none())
-        {
-            bail!("Saved resume metadata failed integrity validation");
-        }
-        Ok(metadata)
+        Self::new(
+            metadata.url,
+            metadata.offset,
+            metadata.total_bytes,
+            metadata.etag,
+            metadata.last_modified,
+        )
     }
 
     /// Ensure the partial file length exactly matches the persisted byte offset.
@@ -79,6 +76,30 @@ impl ResumeMetadata {
         }
         Ok(())
     }
+}
+
+fn validate_resume_url(raw: &str) -> Result<()> {
+    let parsed = url::Url::parse(raw).context("Invalid resume URL")?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+    {
+        bail!("Resume URL must be HTTP(S) and must not contain embedded credentials");
+    }
+    Ok(())
+}
+
+/// If-Range requires a strong entity tag; weak ETags cannot safely identify bytes.
+fn validate_strong_etag(value: &str) -> Result<()> {
+    if value.starts_with("W/")
+        || value.len() < 2
+        || !value.starts_with('"')
+        || !value.ends_with('"')
+    {
+        bail!("Resume ETag must be a valid strong entity tag");
+    }
+    Ok(())
 }
 
 /// Add a byte range and the strongest available HTTP validator to a request.
@@ -210,6 +231,42 @@ mod tests {
         let json = original.to_json().unwrap();
         assert_eq!(ResumeMetadata::from_json(&json).unwrap(), original);
         assert!(ResumeMetadata::from_json("{\\"offset\\": 5}").is_err());
+    }
+
+    #[test]
+    fn rejects_weak_or_malformed_etags() {
+        assert!(ResumeMetadata::new(
+            "https://example.test/file",
+            10,
+            Some(20),
+            Some("W/\"weak\"".to_owned()),
+            None,
+        ).is_err());
+        assert!(ResumeMetadata::new(
+            "https://example.test/file",
+            10,
+            Some(20),
+            Some("unquoted".to_owned()),
+            None,
+        ).is_err());
+    }
+
+    #[test]
+    fn rejects_resume_urls_with_credentials_or_unsupported_schemes() {
+        assert!(ResumeMetadata::new(
+            "https://user:secret@example.test/file",
+            10,
+            Some(20),
+            Some("\"strong\"".to_owned()),
+            None,
+        ).is_err());
+        assert!(ResumeMetadata::new(
+            "ftp://example.test/file",
+            10,
+            Some(20),
+            Some("\"strong\"".to_owned()),
+            None,
+        ).is_err());
     }
 
     #[test]
