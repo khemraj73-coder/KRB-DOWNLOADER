@@ -239,7 +239,13 @@ async fn send_with_retry(request: reqwest::RequestBuilder) -> Result<reqwest::Re
                     attempts,
                     delay.as_secs_f64()
                 );
-                sleep(delay).await;
+                tokio::select! {
+                    _ = sleep(delay) => {},
+                    signal = tokio::signal::ctrl_c() => {
+                        signal.context("Could not listen for Ctrl-C")?;
+                        bail!("Download cancelled by user");
+                    }
+                }
             }
             Err(error) => return Err(error).context("HTTP download request failed"),
         }
