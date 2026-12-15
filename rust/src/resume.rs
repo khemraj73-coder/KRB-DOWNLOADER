@@ -354,6 +354,103 @@ mod tests {
         .is_err());
     }
 
+
+    #[test]
+    fn uses_last_modified_when_no_strong_etag_is_available() {
+        let saved = ResumeMetadata::new(
+            "https://example.test/archive.zip",
+            100,
+            Some(500),
+            None,
+            Some("Wed, 21 Oct 2015 07:28:00 GMT".to_owned()),
+        )
+        .unwrap();
+        let headers = {
+            let mut headers = HeaderMap::new();
+            headers.insert(
+                CONTENT_RANGE,
+                HeaderValue::from_static("bytes 100-499/500"),
+            );
+            headers.insert(
+                LAST_MODIFIED,
+                HeaderValue::from_static("Wed, 21 Oct 2015 07:28:00 GMT"),
+            );
+            headers.insert(CONTENT_LENGTH, HeaderValue::from_static("400"));
+            headers
+        };
+        assert_eq!(
+            validate_resume_response(StatusCode::PARTIAL_CONTENT, &headers, &saved).unwrap(),
+            500
+        );
+    }
+
+    #[test]
+    fn rejects_missing_or_changed_last_modified_validator() {
+        let saved = ResumeMetadata::new(
+            "https://example.test/archive.zip",
+            100,
+            Some(500),
+            None,
+            Some("Wed, 21 Oct 2015 07:28:00 GMT".to_owned()),
+        )
+        .unwrap();
+        let mut missing = headers("bytes 100-499/500", "\"v1-tag\"", "400");
+        missing.remove(ETAG);
+        assert!(validate_resume_response(StatusCode::PARTIAL_CONTENT, &missing, &saved).is_err());
+
+        let mut changed = headers("bytes 100-499/500", "\"v1-tag\"", "400");
+        changed.remove(ETAG);
+        changed.insert(
+            LAST_MODIFIED,
+            HeaderValue::from_static("Thu, 22 Oct 2015 07:28:00 GMT"),
+        );
+        assert!(validate_resume_response(StatusCode::PARTIAL_CONTENT, &changed, &saved).is_err());
+    }
+
+    #[test]
+    fn rejects_malformed_content_ranges() {
+        for value in [
+            "items 100-499/500",
+            "bytes 100/500",
+            "bytes x-499/500",
+            "bytes 100-499/*",
+            "bytes 100-499/0",
+            "bytes 100-499/500/extra",
+        ] {
+            assert!(parse_content_range(value).is_err(), "accepted {value}");
+        }
+    }
+
+    #[test]
+    fn rejects_missing_content_range_and_wrong_content_length() {
+        let saved = metadata();
+        let mut missing = headers("bytes 100-499/500", "\"v1-tag\"", "400");
+        missing.remove(CONTENT_RANGE);
+        assert!(validate_resume_response(
+            StatusCode::PARTIAL_CONTENT,
+            &missing,
+            &saved,
+        ).is_err());
+
+        let wrong_length = headers("bytes 100-499/500", "\"v1-tag\"", "399");
+        assert!(validate_resume_response(
+            StatusCode::PARTIAL_CONTENT,
+            &wrong_length,
+            &saved,
+        ).is_err());
+    }
+
+    #[test]
+    fn rejects_a_partial_response_that_does_not_cover_the_remaining_file() {
+        let saved = metadata();
+        let partial = headers("bytes 100-399/500", "\"v1-tag\"", "300");
+        assert!(validate_resume_response(
+            StatusCode::PARTIAL_CONTENT,
+            &partial,
+            &saved,
+        ).is_ok());
+    }
+
     #[test]
     fn refuses_metadata_without_validator_or_valid_offset() {
         assert!(ResumeMetadata::new("https://example.test/file", 10, None, None, None).is_err());
