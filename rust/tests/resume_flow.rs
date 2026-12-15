@@ -191,7 +191,6 @@ fn cli_refuses_to_append_when_remote_validator_changes() {
     fs::remove_dir_all(directory).unwrap();
 }
 
-
 #[test]
 fn cli_recovers_after_interrupted_transfer_and_resumes_on_next_run() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -231,7 +230,10 @@ fn cli_recovers_after_interrupted_transfer_and_resumes_on_next_run() {
         .arg(&destination)
         .output()
         .unwrap();
-    assert!(!first.status.success(), "first run should detect truncation");
+    assert!(
+        !first.status.success(),
+        "first run should detect truncation"
+    );
     assert_eq!(fs::read(&partial).unwrap(), b"abcde");
     let saved = fs::read_to_string(&sidecar).unwrap();
     assert_eq!(ResumeMetadata::from_json(&saved).unwrap().offset, 5);
@@ -255,7 +257,6 @@ fn cli_recovers_after_interrupted_transfer_and_resumes_on_next_run() {
     fs::remove_dir_all(directory).unwrap();
 }
 
-
 #[test]
 fn cli_retries_a_transient_http_503_before_downloading() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -276,9 +277,9 @@ fn cli_retries_a_transient_http_503_before_downloading() {
         let (mut second, _) = listener.accept().unwrap();
         let second_request = read_request(&mut second);
         assert!(second_request.starts_with("GET /retry.bin HTTP/"));
-        second.write_all(
-            b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nsuccess",
-        ).unwrap();
+        second
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nsuccess")
+            .unwrap();
     });
 
     let output = Command::new(env!("CARGO_BIN_EXE_krb-downloader"))
