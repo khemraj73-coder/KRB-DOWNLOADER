@@ -134,6 +134,39 @@ async fn replace_metadata_file(source: &Path, destination: &Path) -> Result<()> 
         .context("Could not atomically replace resume metadata")
 }
 
+
+const RESUME_CHECKPOINT_INTERVAL: u64 = 4 * 1024 * 1024;
+
+/// Sync bytes before advancing the durable resume offset. Uncommitted tail bytes
+/// are truncated safely on the next run if the process exits between checkpoints.
+async fn sync_resume_checkpoint(
+    file: &mut tokio::fs::File,
+    sidecar: &Path,
+    url: &str,
+    progress: &DownloadProgress,
+    total: Option<u64>,
+    validator: &(Option<String>, Option<String>),
+) -> Result<bool> {
+    file.flush().await.context("Could not flush download checkpoint")?;
+    file.sync_data().await.context("Could not sync download checkpoint")?;
+
+    if let Some(total_bytes) = total.filter(|total| {
+        progress.received_bytes > 0 && progress.received_bytes < *total
+    }) {
+        if validator.0.is_some() || validator.1.is_some() {
+            let metadata = ResumeMetadata::new(
+                url,
+                progress.received_bytes,
+                Some(total_bytes),
+                validator.0.clone(),
+                validator.1.clone(),
+            )?;
+            persist_metadata(sidecar, &metadata).await?;
+        }
+    }
+    Ok(sidecar.exists())
+}
+
 async fn persist_metadata(path: &Path, metadata: &ResumeMetadata) -> Result<()> {
     let file_name = path
         .file_name()
@@ -282,6 +315,7 @@ async fn main() -> Result<()> {
 
     state = state.transition(DownloadState::Downloading)?;
     let mut stream = response.bytes_stream();
+    let mut last_checkpoint = progress.received_bytes;
     let interrupt = tokio::signal::ctrl_c();
     tokio::pin!(interrupt);
     loop {
@@ -289,14 +323,22 @@ async fn main() -> Result<()> {
             result = stream.next() => result,
             signal = &mut interrupt => {
                 signal.context("Could not listen for Ctrl-C")?;
-                file.flush().await.context("Could not flush partial download after cancellation")?;
-                file.sync_all().await.context("Could not sync partial download after cancellation")?;
+                let resumable = sync_resume_checkpoint(
+                    &mut file,
+                    &sidecar,
+                    &args.url,
+                    &progress,
+                    total,
+                    &validator,
+                )
+                .await?;
                 state = state.transition(DownloadState::Cancelled)?;
                 drop(file);
-                if !sidecar.exists() {
+                if !resumable {
                     let _ = fs::remove_file(&temporary).await;
+                    let _ = fs::remove_file(&sidecar).await;
                 }
-                if sidecar.exists() {
+                if resumable {
                     eprintln!("\n{}: partial download retained at {}", state.label(), temporary.display());
                 } else {
                     eprintln!("\n{}: non-resumable temporary data discarded", state.label());
@@ -310,10 +352,22 @@ async fn main() -> Result<()> {
         let chunk = match chunk_result {
             Ok(chunk) => chunk,
             Err(error) => {
-                if total.is_none()
-                    || (validator.0.is_none() && validator.1.is_none())
-                    || !sidecar.exists()
+                let resumable = if total.is_some()
+                    && (validator.0.is_some() || validator.1.is_some())
                 {
+                    sync_resume_checkpoint(
+                        &mut file,
+                        &sidecar,
+                        &args.url,
+                        &progress,
+                        total,
+                        &validator,
+                    )
+                    .await?
+                } else {
+                    false
+                };
+                if !resumable {
                     let _ = fs::remove_file(&temporary).await;
                     let _ = fs::remove_file(&sidecar).await;
                 }
@@ -324,22 +378,18 @@ async fn main() -> Result<()> {
         };
         file.write_all(&chunk).await?;
         progress.record(chunk.len() as u64)?;
-        file.flush().await?;
-        file.sync_data().await?;
 
-        if let Some(total_bytes) = total {
-            if progress.received_bytes < total_bytes
-                && (validator.0.is_some() || validator.1.is_some())
-            {
-                let metadata = ResumeMetadata::new(
-                    &args.url,
-                    progress.received_bytes,
-                    Some(total_bytes),
-                    validator.0.clone(),
-                    validator.1.clone(),
-                )?;
-                persist_metadata(&sidecar, &metadata).await?;
-            }
+        if progress.received_bytes.saturating_sub(last_checkpoint) >= RESUME_CHECKPOINT_INTERVAL {
+            sync_resume_checkpoint(
+                &mut file,
+                &sidecar,
+                &args.url,
+                &progress,
+                total,
+                &validator,
+            )
+            .await?;
+            last_checkpoint = progress.received_bytes;
         }
 
         if let Some(percent) = progress.percent() {
@@ -351,6 +401,20 @@ async fn main() -> Result<()> {
         } else {
             eprint!("\rDownloaded {} bytes", progress.received_bytes);
         }
+    }
+
+    if total.is_some_and(|total_bytes| progress.received_bytes < total_bytes)
+        && progress.received_bytes > last_checkpoint
+    {
+        sync_resume_checkpoint(
+            &mut file,
+            &sidecar,
+            &args.url,
+            &progress,
+            total,
+            &validator,
+        )
+        .await?;
     }
 
     validate_received_length(progress.received_bytes, total)?;
