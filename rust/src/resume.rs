@@ -1,7 +1,7 @@
 use anyhow::{Context, Result, bail};
 use reqwest::{
     RequestBuilder, StatusCode,
-    header::{CONTENT_LENGTH, CONTENT_RANGE, ETAG, IF_RANGE, IF_MODIFIED_SINCE, LAST_MODIFIED, RANGE},
+    header::{CONTENT_LENGTH, CONTENT_RANGE, ETAG, IF_RANGE, LAST_MODIFIED, RANGE},
 };
 
 /// Server identity and byte offset captured for a partial download.
