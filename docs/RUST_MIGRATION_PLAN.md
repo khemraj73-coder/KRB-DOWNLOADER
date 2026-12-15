@@ -1,0 +1,42 @@
+# KRB DOWNLOADER 2.x — Rust migration plan
+
+## Goal
+
+Replace the Python desktop application and its Python runtime dependencies with a native Rust implementation while preserving the existing product's safety and privacy commitments. The Python application on `main` remains the stable reference until the Rust edition reaches feature parity.
+
+## Branch and release policy
+
+- Work on `rust-v2-rewrite`; never overwrite the stable Python application during migration.
+- Rust package version begins at `2.0.0-alpha.1`.
+- Alpha builds are for engineering validation only. No stable release/tag until all mandatory gates below pass.
+- Keep browser extensions in JavaScript/HTML/CSS because browser extension APIs require those platform languages; all downloader application/backend/desktop UI code must be Rust.
+
+## Proposed architecture
+
+- `rust/crates/krb-core`: validated URL model, download state machine, events, cancellation.
+- `rust/crates/krb-engine`: HTTP(S), byte ranges, validators, segmented transfers, retry/backoff, redirect credential stripping, speed limits.
+- `rust/crates/krb-storage`: SQLite history, atomic settings, migrations.
+- `rust/crates/krb-protocols`: explicit FTP/verified FTPS and finite unencrypted HLS adapters.
+- `rust/crates/krb-app`: queue, scheduler, worker supervision, local authenticated browser handoff.
+- `rust/crates/krb-ui`: native desktop UI (evaluate egui/eframe or Tauri with a Rust backend); Nepali-first plus English/Hindi, themes, accessibility.
+- `browser-extension/`: retain user-initiated browser integrations, update native messaging/loopback protocol only with security review.
+
+## Mandatory parity checklist
+
+- [ ] HTTP/HTTPS direct downloads, safe filenames and destination conflict handling.
+- [ ] Resume with server validator checks and exact byte accounting.
+- [ ] Bounded multi-connection downloads, retry/backoff and cancellation.
+- [ ] Queue, concurrency limits, schedule windows and global bandwidth cap.
+- [ ] SQLite history and persistent settings with migration/import from Python data.
+- [ ] Nepali, English and Hindi UI; dark/light themes; progress graph and accessibility.
+- [ ] FTP/FTPS certificate validation and explicit plaintext FTP opt-in.
+- [ ] Finite unencrypted HLS only; reject DRM/encrypted/live/unsupported playlists.
+- [ ] Authenticated loopback handoff; explicit browser user action; origin and CSRF protections.
+- [ ] CLI, native desktop GUI, Windows 10/11 packaging and clean install/upgrade/uninstall.
+- [ ] Browser extension E2E tests for Chromium and Firefox.
+- [ ] Unit, integration, property/fuzz, race and security tests.
+- [ ] Dependency/license audit, privacy review, manual QA and maintainer sign-off.
+
+## Initial alpha implementation
+
+The first Rust alpha currently provides a small HTTP(S) streaming CLI only. It is intentionally not feature complete and must not be presented as a stable replacement. Each feature must be ported with tests before the stable release is considered.
