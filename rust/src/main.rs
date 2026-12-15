@@ -207,8 +207,8 @@ async fn send_with_retry(request: reqwest::RequestBuilder) -> Result<reqwest::Re
         match retryable_request.send().await {
             Ok(response) if policy.retries_status(response.status()) && attempt < attempts => {
                 let status = response.status();
+                let delay = policy.delay_for_response(response.headers(), attempt);
                 drop(response);
-                let delay = policy.delay_before_retry(attempt);
                 eprintln!(
                     "Transient HTTP status {status}; retrying attempt {}/{} after {:.1}s",
                     attempt + 1,
