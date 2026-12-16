@@ -3,8 +3,10 @@ use clap::Parser;
 use futures_util::StreamExt;
 use krb_downloader::{
     download::{DownloadProgress, DownloadState},
+    queue::DownloadQueue,
     resume::{ResumeMetadata, apply_resume_headers, validate_resume_response},
     retry::RetryPolicy,
+    settings::AppSettings,
     storage::{NewDownloadRecord, Storage},
 };
 use reqwest::{
@@ -12,6 +14,7 @@ use reqwest::{
     header::{ETAG, LAST_MODIFIED},
 };
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -28,8 +31,9 @@ use tokio::{
     about = "KRB DOWNLOADER — Rust edition"
 )]
 struct Args {
-    /// HTTP or HTTPS URL to download
-    url: String,
+    /// HTTP or HTTPS URL to download (omit when using --queue-file)
+    #[arg(required_unless_present = "queue_file", conflicts_with = "queue_file")]
+    url: Option<String>,
     /// Output file path (defaults to the URL filename)
     #[arg(short, long)]
     output: Option<PathBuf>,
@@ -39,6 +43,12 @@ struct Args {
     /// Optional SQLite database for download history and progress
     #[arg(long)]
     history_db: Option<PathBuf>,
+    /// Text file containing one HTTP(S) URL per line (# comments are ignored)
+    #[arg(long, conflicts_with = "url")]
+    queue_file: Option<PathBuf>,
+    /// Override the saved concurrency preference for this queue run (1..=16)
+    #[arg(long, requires = "queue_file", value_parser = clap::value_parser!(u8).range(1..=16))]
+    max_concurrent: Option<u8>,
 }
 
 fn safe_filename(value: &str) -> String {
@@ -71,11 +81,11 @@ fn validate_download_url(raw: &str) -> Result<url::Url> {
     Ok(parsed)
 }
 
-fn output_path(args: &Args) -> Result<PathBuf> {
+fn output_path(args: &Args, raw_url: &str) -> Result<PathBuf> {
     if let Some(path) = &args.output {
         return Ok(path.clone());
     }
-    let parsed = validate_download_url(&args.url)?;
+    let parsed = validate_download_url(raw_url)?;
     let name = parsed
         .path_segments()
         .and_then(|mut segments| segments.rfind(|v| !v.is_empty()))
@@ -333,11 +343,108 @@ fn response_validator(headers: &reqwest::header::HeaderMap) -> (Option<String>, 
     (etag, last_modified)
 }
 
+fn parse_queue_text(contents: &str) -> Result<Vec<String>> {
+    let mut urls = Vec::new();
+    for (index, line) in contents.lines().enumerate() {
+        let value = line.trim();
+        if value.is_empty() || value.starts_with('#') {
+            continue;
+        }
+        validate_download_url(value)
+            .with_context(|| format!("Invalid URL on queue-file line {}", index + 1))?;
+        urls.push(value.to_owned());
+    }
+    if urls.is_empty() {
+        bail!("Queue file contains no download URLs");
+    }
+    Ok(urls)
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
-    let parsed = validate_download_url(&args.url)?;
-    let path = output_path(&args)?;
+    if let Some(queue_path) = args.queue_file.clone() {
+        if args.output.is_some() {
+            bail!("--output cannot be used with --queue-file; each URL determines its own filename");
+        }
+        let queue_text = fs::read_to_string(&queue_path)
+            .await
+            .with_context(|| format!("Could not read queue file: {}", queue_path.display()))?;
+        let urls = parse_queue_text(&queue_text)?;
+
+        let mut settings = if let Some(database_path) = args.history_db.clone() {
+            tokio::task::spawn_blocking(move || -> Result<AppSettings> {
+                let storage = Storage::open(database_path)?;
+                AppSettings::load(&storage)
+            })
+            .await
+            .context("Could not load saved download preferences")??
+        } else {
+            AppSettings::default()
+        };
+        if let Some(limit) = args.max_concurrent {
+            settings.max_concurrent_downloads = limit;
+        }
+        settings.validate()?;
+
+        let mut queue = DownloadQueue::from_settings(&settings)?;
+        let mut url_by_id = HashMap::new();
+        for (index, url) in urls.into_iter().enumerate() {
+            let id = format!("job-{:04}", index + 1);
+            queue.enqueue(id.clone())?;
+            url_by_id.insert(id, url);
+        }
+
+        let timeout = args.timeout;
+        let history_db = args.history_db.clone();
+        let outcomes = queue
+            .run_workers(move |id| {
+                let url = url_by_id.get(&id).cloned();
+                let history_db = history_db.clone();
+                async move {
+                    let url = url.context("Queue item has no associated URL")?;
+                    download_one(Args {
+                        url: Some(url),
+                        output: None,
+                        timeout,
+                        history_db,
+                        queue_file: None,
+                        max_concurrent: None,
+                    })
+                    .await
+                }
+            })
+            .await;
+
+        let mut failures = 0;
+        for outcome in outcomes {
+            if outcome.succeeded {
+                println!("{} completed", outcome.id);
+            } else {
+                failures += 1;
+                eprintln!(
+                    "{} failed: {}",
+                    outcome.id,
+                    outcome.error.as_deref().unwrap_or("unknown worker error")
+                );
+            }
+        }
+        if failures > 0 {
+            bail!("{failures} queued download(s) failed");
+        }
+        return Ok(());
+    }
+
+    download_one(args).await
+}
+
+async fn download_one(args: Args) -> Result<()> {
+    let url = args
+        .url
+        .as_deref()
+        .context("Provide a URL or use --queue-file")?;
+    let parsed = validate_download_url(url)?;
+    let path = output_path(&args, url)?;
 
     if path.exists() {
         bail!(
@@ -355,7 +462,7 @@ async fn main() -> Result<()> {
     let sidecar = metadata_path(&temporary);
     let history_entry_id = if let Some(database_path) = &args.history_db {
         let database_path = database_path.clone();
-        let source_url = args.url.clone();
+        let source_url = url.to_owned();
         let destination = path.clone();
         Some(
             tokio::task::spawn_blocking(move || -> Result<i64> {
@@ -412,7 +519,7 @@ async fn main() -> Result<()> {
             .await
             .context("Could not read resume metadata")?;
         let metadata = ResumeMetadata::from_json(&metadata_text)?;
-        if !metadata.matches_url(&args.url)? {
+        if !metadata.matches_url(url)? {
             bail!("The partial file belongs to a different URL; refusing to resume it");
         }
         let actual_length = fs::metadata(&temporary).await?.len();
@@ -518,7 +625,7 @@ async fn main() -> Result<()> {
                 let resumable = sync_resume_checkpoint(
                     &mut file,
                     &sidecar,
-                    &args.url,
+                    url,
                     &progress,
                     total,
                     &validator,
@@ -631,7 +738,7 @@ async fn main() -> Result<()> {
                     }
                 }
 
-                let request = match apply_resume_headers(client.get(&args.url), &metadata) {
+                let request = match apply_resume_headers(client.get(url), &metadata) {
                     Ok(request) => request,
                     Err(error) => {
                         mark_history_failed(
@@ -930,7 +1037,7 @@ mod tests {
             "https://example.test/files/archive.zip?token=secret",
         ])
         .unwrap();
-        assert_eq!(output_path(&args).unwrap(), PathBuf::from("archive.zip"));
+        assert_eq!(output_path(&args, args.url.as_deref().unwrap()).unwrap(), PathBuf::from("archive.zip"));
     }
 
     #[test]
