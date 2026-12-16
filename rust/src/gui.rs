@@ -57,6 +57,8 @@ struct DownloaderApp {
     max_concurrent: u8,
     theme: UiTheme,
     confirm_clear_history: bool,
+    cancel_file: Option<PathBuf>,
+    cancel_requested: bool,
     progress_received: u64,
     progress_total: Option<u64>,
     status: String,
@@ -84,6 +86,8 @@ impl Default for DownloaderApp {
             max_concurrent: settings.max_concurrent_downloads,
             theme: settings.theme,
             confirm_clear_history: false,
+            cancel_file: None,
+            cancel_requested: false,
             progress_received: 0,
             progress_total: None,
             status: "Ready".to_owned(),
@@ -155,6 +159,13 @@ impl DownloaderApp {
             }
         };
         let database = self.history_db.clone();
+        let cancel_file = database
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .join(format!("cancel-{}.signal", std::process::id()));
+        let _ = std::fs::remove_file(&cancel_file);
+        self.cancel_file = Some(cancel_file.clone());
+        self.cancel_requested = false;
         let output = self.output.trim().to_owned();
         let max_concurrent = self.max_concurrent;
         let sender = self.sender.clone();
@@ -170,6 +181,7 @@ impl DownloaderApp {
             command
                 .arg("--history-db")
                 .arg(&database)
+                .env("KRB_DOWNLOADER_CANCEL_FILE", &cancel_file)
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
             if urls.len() == 1 {
@@ -258,10 +270,12 @@ impl DownloaderApp {
             });
 
             let result = child.wait();
+            let _ = std::fs::remove_file(&cancel_file);
             let _ = stdout_reader.join();
             let _ = stderr_reader.join();
             let message = match result {
                 Ok(status) if status.success() => "Download completed.".to_owned(),
+                Ok(_) if std::fs::metadata(&cancel_file).is_err() => "Download process stopped. Any resumable partial data was preserved.".to_owned(),
                 Ok(status) => format!("Download process exited with {status}."),
                 Err(error) => format!("Could not wait for download process: {error}"),
             };
@@ -279,6 +293,8 @@ impl DownloaderApp {
                 }
                 UiEvent::Finished(message) => {
                     self.running = false;
+                    self.cancel_file = None;
+                    self.cancel_requested = false;
                     self.status = message.clone();
                     self.push_log(message);
                     self.refresh_history();
@@ -381,6 +397,17 @@ impl eframe::App for DownloaderApp {
                 let button = ui.add_enabled(!self.running, egui::Button::new("Start download / queue"));
                 if button.clicked() {
                     self.start_download();
+                }
+                if self.running && ui.button("Cancel safely").clicked() {
+                    if let Some(path) = &self.cancel_file {
+                        match std::fs::write(path, b"cancel") {
+                            Ok(()) => {
+                                self.cancel_requested = true;
+                                self.status = "Cancellation requested; saving resumable progress…".to_owned();
+                            }
+                            Err(error) => self.status = format!("Could not request cancellation: {error}"),
+                        }
+                    }
                 }
             });
             ui.label(&self.status);
