@@ -3,7 +3,8 @@
 //! The GUI delegates transfers to the same CLI engine and supports one
 //! foreground transfer or batch queue at a time. Cancellation is cooperative
 //! through a per-run signal file so the engine can preserve resume checkpoints.
-//! Pause/resume and per-item queue controls remain follow-up work.
+//! Queue-level pause/resume stops new admissions while active transfers finish;
+//! saved jobs can be restored, reordered, or removed before they are resumed.
 
 use eframe::egui;
 use std::{
