@@ -341,12 +341,17 @@ mod tests {
 
         assert_eq!(outcomes.len(), 5);
         assert!(outcomes.iter().all(|outcome| !outcome.succeeded));
-        assert!(outcomes.iter().all(|outcome| {
-            outcome.error.as_deref() == Some("cancelled by user")
-        }));
-        assert!(queue.items().iter().all(|item| {
-            item.state == DownloadState::Cancelled
-        }));
+        assert!(
+            outcomes
+                .iter()
+                .all(|outcome| { outcome.error.as_deref() == Some("cancelled by user") })
+        );
+        assert!(
+            queue
+                .items()
+                .iter()
+                .all(|item| { item.state == DownloadState::Cancelled })
+        );
         assert_eq!(queue.active_count(), 0);
     }
 
