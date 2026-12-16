@@ -1,0 +1,270 @@
+//! Lightweight native desktop front end for the Rust downloader CLI.
+//!
+//! The GUI deliberately delegates transfers to the same tested CLI engine.
+//! It currently supports one foreground transfer at a time; advanced queue
+//! controls and in-process cancellation are tracked as follow-up work.
+
+use eframe::egui;
+use std::{
+    collections::VecDeque,
+    io::{BufRead, BufReader},
+    path::PathBuf,
+    process::{Command, Stdio},
+    sync::mpsc::{self, Receiver, Sender},
+    thread,
+};
+
+use crate::storage::{DownloadHistoryEntry, Storage};
+
+enum UiEvent {
+    Log(String),
+    Finished(String),
+}
+
+pub fn run() -> eframe::Result<()> {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([900.0, 680.0])
+            .with_min_inner_size([640.0, 480.0]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "KRB DOWNLOADER",
+        options,
+        Box::new(|_creation_context| Ok(Box::new(DownloaderApp::default()))),
+    )
+}
+
+struct DownloaderApp {
+    url: String,
+    output: String,
+    history_db: PathBuf,
+    running: bool,
+    status: String,
+    logs: VecDeque<String>,
+    history: Vec<DownloadHistoryEntry>,
+    sender: Sender<UiEvent>,
+    receiver: Receiver<UiEvent>,
+}
+
+impl Default for DownloaderApp {
+    fn default() -> Self {
+        let (sender, receiver) = mpsc::channel();
+        let history_db = std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join(".krb-downloader")
+            .join("history.sqlite3");
+        let mut app = Self {
+            url: String::new(),
+            output: String::new(),
+            history_db,
+            running: false,
+            status: "Ready".to_owned(),
+            logs: VecDeque::new(),
+            history: Vec::new(),
+            sender,
+            receiver,
+        };
+        app.refresh_history();
+        app
+    }
+}
+
+impl DownloaderApp {
+    fn refresh_history(&mut self) {
+        match Storage::open(&self.history_db).and_then(|storage| storage.list_history(30)) {
+            Ok(entries) => self.history = entries,
+            Err(error) => {
+                self.status = format!("History unavailable: {error:#}");
+            }
+        }
+    }
+
+    fn push_log(&mut self, message: String) {
+        self.logs.push_back(message);
+        while self.logs.len() > 300 {
+            self.logs.pop_front();
+        }
+    }
+
+    fn start_download(&mut self) {
+        let url = self.url.trim().to_owned();
+        if url.is_empty() {
+            self.status = "Enter an HTTP or HTTPS URL first.".to_owned();
+            return;
+        }
+        if self.running {
+            self.status = "A download is already running.".to_owned();
+            return;
+        }
+
+        let executable = match std::env::current_exe() {
+            Ok(path) => path,
+            Err(error) => {
+                self.status = format!("Could not locate downloader executable: {error}");
+                return;
+            }
+        };
+        let database = self.history_db.clone();
+        let output = self.output.trim().to_owned();
+        let sender = self.sender.clone();
+
+        self.running = true;
+        self.status = "Starting download…".to_owned();
+        self.push_log(format!("Starting: {url}"));
+
+        thread::spawn(move || {
+            let mut command = Command::new(executable);
+            command
+                .arg(&url)
+                .arg("--history-db")
+                .arg(&database)
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            if !output.is_empty() {
+                command.arg("--output").arg(output);
+            }
+
+            let mut child = match command.spawn() {
+                Ok(child) => child,
+                Err(error) => {
+                    let _ = sender.send(UiEvent::Finished(format!(
+                        "Could not start downloader process: {error}"
+                    )));
+                    return;
+                }
+            };
+
+            let stdout = child.stdout.take();
+            let stderr = child.stderr.take();
+            let stdout_sender = sender.clone();
+            let stdout_reader = thread::spawn(move || {
+                if let Some(stdout) = stdout {
+                    for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                        let _ = stdout_sender.send(UiEvent::Log(line));
+                    }
+                }
+            });
+            let stderr_sender = sender.clone();
+            let stderr_reader = thread::spawn(move || {
+                if let Some(stderr) = stderr {
+                    for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                        let _ = stderr_sender.send(UiEvent::Log(line));
+                    }
+                }
+            });
+
+            let result = child.wait();
+            let _ = stdout_reader.join();
+            let _ = stderr_reader.join();
+            let message = match result {
+                Ok(status) if status.success() => "Download completed.".to_owned(),
+                Ok(status) => format!("Download process exited with {status}."),
+                Err(error) => format!("Could not wait for download process: {error}"),
+            };
+            let _ = sender.send(UiEvent::Finished(message));
+        });
+    }
+
+    fn receive_events(&mut self) {
+        while let Ok(event) = self.receiver.try_recv() {
+            match event {
+                UiEvent::Log(message) => self.push_log(message),
+                UiEvent::Finished(message) => {
+                    self.running = false;
+                    self.status = message.clone();
+                    self.push_log(message);
+                    self.refresh_history();
+                }
+            }
+        }
+    }
+}
+
+impl eframe::App for DownloaderApp {
+    fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
+        self.receive_events();
+        context.request_repaint_after(std::time::Duration::from_millis(250));
+
+        egui::TopBottomPanel::top("header").show(context, |ui| {
+            ui.horizontal(|ui| {
+                ui.heading("KRB DOWNLOADER");
+                ui.separator();
+                ui.label("Rust desktop preview");
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let color = if self.running {
+                        egui::Color32::from_rgb(225, 170, 60)
+                    } else {
+                        egui::Color32::from_rgb(80, 180, 120)
+                    };
+                    ui.colored_label(color, if self.running { "RUNNING" } else { "READY" });
+                });
+            });
+        });
+
+        egui::CentralPanel::default().show(context, |ui| {
+            ui.add_space(8.0);
+            ui.heading("New download");
+            ui.label("Paste a direct HTTP or HTTPS file URL.");
+            ui.add(
+                egui::TextEdit::singleline(&mut self.url)
+                    .hint_text("https://example.com/file.zip")
+                    .desired_width(f32::INFINITY),
+            );
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label("Save as (optional)");
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.output)
+                        .hint_text("file.zip")
+                        .desired_width(260.0),
+                );
+                let button = ui.add_enabled(!self.running, egui::Button::new("Start download"));
+                if button.clicked() {
+                    self.start_download();
+                }
+            });
+            ui.label(&self.status);
+            ui.separator();
+
+            ui.columns(2, |columns| {
+                columns[0].heading("Activity");
+                egui::ScrollArea::vertical()
+                    .max_height(250.0)
+                    .stick_to_bottom(true)
+                    .show(&mut columns[0], |ui| {
+                        if self.logs.is_empty() {
+                            ui.weak("No activity yet.");
+                        }
+                        for line in &self.logs {
+                            ui.monospace(line);
+                        }
+                    });
+
+                columns[1].heading("Recent downloads");
+                egui::ScrollArea::vertical()
+                    .max_height(250.0)
+                    .show(&mut columns[1], |ui| {
+                        if self.history.is_empty() {
+                            ui.weak("No saved download history yet.");
+                        }
+                        for entry in &self.history {
+                            ui.group(|ui| {
+                                ui.label(&entry.destination);
+                                ui.small(format!(
+                                    "{} · {} / {} bytes",
+                                    entry.status,
+                                    entry.downloaded_bytes,
+                                    entry.total_bytes.map_or_else(|| "?".to_owned(), |v| v.to_string())
+                                ));
+                            });
+                        }
+                    });
+            });
+
+            ui.separator();
+            ui.weak(format!("History database: {}", self.history_db.display()));
+            ui.weak("This preview supports one active transfer. Pause, resume, cancel and multi-item queue controls are not yet available in this window.");
+        });
+    }
+}
