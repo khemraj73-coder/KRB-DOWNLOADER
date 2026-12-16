@@ -463,6 +463,7 @@ async fn main() -> Result<()> {
             .run_workers(move |id| {
                 let url = url_by_id.get(&id).cloned();
                 let history_db = history_db.clone();
+                let worker_bandwidth_limiter = worker_bandwidth_limiter.clone();
                 async move {
                     let url = url.context("Queue item has no associated URL")?;
                     download_one(
