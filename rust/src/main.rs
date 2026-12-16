@@ -889,11 +889,15 @@ async fn download_one(args: Args) -> Result<()> {
         .await?;
     }
     if let Err(error) = fs::remove_file(&temporary).await {
-        eprintln!("Warning: completed file is safe, but temporary link cleanup failed: {error}");
+        eprintln!(
+            "Warning: completed file is safe, but temporary link cleanup failed: {error}"
+        );
     }
     if sidecar.exists() {
         if let Err(error) = fs::remove_file(&sidecar).await {
-            eprintln!("Warning: completed file is safe, but resume metadata cleanup failed: {error}");
+            eprintln!(
+                "Warning: completed file is safe, but resume metadata cleanup failed: {error}"
+            );
         }
     }
 
