@@ -595,7 +595,33 @@ async fn main() -> Result<()> {
             .map(|job| (job.id.clone(), job))
             .collect();
 
-        if let Some(database) = args.history_db.clone() {
+        let queue_is_persistable = jobs.iter().all(|job| {
+            url::Url::parse(&job.source_url)
+                .map(|url| {
+                    matches!(url.scheme(), "http" | "https")
+                        && url.host_str().is_some()
+                        && url.username().is_empty()
+                        && url.password().is_none()
+                        && url.query().is_none()
+                        && url.fragment().is_none()
+                })
+                .unwrap_or(false)
+        });
+        let checkpoint_database = args.history_db.clone().filter(|_| queue_is_persistable);
+        if args.history_db.is_some() && !queue_is_persistable {
+            eprintln!(
+                "Warning: this queue contains signed or query-bearing URLs. It will run normally, but restart recovery is disabled for this queue to avoid saving access tokens."
+            );
+            if let Some(database) = args.history_db.clone() {
+                tokio::task::spawn_blocking(move || -> Result<()> {
+                    let storage = Storage::open(database)?;
+                    clear_restorable_queue(&storage)
+                })
+                .await
+                .context("Could not clear previous queue snapshot")??;
+            }
+        }
+        if let Some(database) = checkpoint_database.clone() {
             let queue_jobs = jobs.clone();
             let queue_for_save = queue.clone();
             tokio::task::spawn_blocking(move || -> Result<()> {
@@ -612,7 +638,6 @@ async fn main() -> Result<()> {
         let worker_bandwidth_limiter = bandwidth_limiter.clone();
         let scheduler_cancellation = cancellation.clone();
         let worker_cancellation_seed = cancellation.clone();
-        let checkpoint_database = args.history_db.clone();
         let outcomes = queue
             .run_workers_with_cancellation_and_checkpoint(
                 move |id| {
@@ -681,7 +706,7 @@ async fn main() -> Result<()> {
                 );
             }
         }
-        if let Some(database) = args.history_db.clone() {
+        if let Some(database) = checkpoint_database {
             let queue_finished = queue.items().iter().all(|item| {
                 matches!(
                     item.state,
