@@ -15,7 +15,8 @@ This directory contains the isolated Rust 2.x migration. The existing Python app
 - Graceful Ctrl-C cancellation while streaming: syncs completed bytes, retains the partial file only when resumable metadata exists, and discards non-resumable temporary data.
 - Bounded request retry policy for connection/time-out failures and transient HTTP statuses (408, 425, 429, 500, 502, 503, 504), with capped exponential backoff and a maximum of three total attempts. Numeric and HTTP-date `Retry-After` response values are honored up to the configured 8-second cap; invalid dates fall back to exponential backoff, while past dates trigger an immediate retry.
 - Unit tests for URL validation, filename handling, state transitions, progress accounting, retry limits, transient status classification, capped exponential backoff, and bounded numeric plus HTTP-date `Retry-After` handling.
-- Optional SQLite completed-download history via `--history-db <path>`; the database is opened and written on Tokio's blocking thread pool after the destination file is safely finalized. The history stores only URL origin/path (never credentials, query parameters or fragments), destination, byte counts, status and completion time. Omitting the option keeps the CLI stateless and creates no database.\n- Initial HTTP resume protocol core: builds `Range` / `If-Range` requests and validates `206 Partial Content`, `Content-Range`, content length, resource size, and ETag / Last-Modified consistency before append.
+- Optional SQLite download history via `--history-db <path>`; the database is opened and written on Tokio's blocking thread pool after the destination file is safely finalized. The history stores only URL origin/path (never credentials, query parameters or fragments), destination, byte counts, status and completion time. Omitting the option keeps the CLI stateless and creates no database.
+- Initial HTTP resume protocol core: builds `Range` / `If-Range` requests and validates `206 Partial Content`, `Content-Range`, content length, resource size, and ETag / Last-Modified consistency before append.
 - Resume protocol unit tests reject ignored ranges, wrong offsets, malformed Content-Range values, incorrect segment lengths, weak/malformed ETags, changed ETag/Last-Modified validators, and changed resource sizes; request tests verify Range and If-Range headers.
 - Local TCP/HTTP integration tests exercise real Reqwest requests against mock servers, verify `Range` / `If-Range` headers, accept valid `206` responses, and reject a server that ignores the range and returns `200`.
 - CLI integration tests use local HTTP servers to verify successful resume/finalization, refusal to append when a server ignores a Range request, refusal to append when the remote ETag changes, recovery after an interrupted transfer, automatic same-run resume after a dropped response body, and retry after a transient HTTP 503 response. Both same-run and next-run recovery validate the saved offset and server validator before appending. Automated signal-driven cancellation coverage is still pending.
@@ -25,6 +26,16 @@ This directory contains the isolated Rust 2.x migration. The existing Python app
 - Resume sidecar updates use a unique, create-new staging file and atomic replacement (including the Windows `MoveFileExW` replace-existing path), avoiding a Windows-only failure when advancing metadata across multiple chunks. A regression test verifies that an existing sidecar can be updated.
 - If a crash leaves extra bytes beyond the last persisted offset, the CLI truncates only that uncommitted tail before requesting the remaining range. A partial file without valid metadata, a mismatched URL, or an invalid server response is rejected rather than appended unsafely.
 - Resume is available only when the server provides a usable strong ETag or Last-Modified validator and a known total length. Servers without these validators can still complete a fresh download, but interrupted downloads are not resumable.
+
+## SQLite history
+
+History is opt-in. Example:
+
+```sh
+krb-downloader "https://example.test/archive.zip" --output archive.zip --history-db "$HOME/.local/share/krb-downloader/history.sqlite3"
+```
+
+The CLI creates the parent directory and database on first use. It records the queued download, periodically updates byte progress at durable resume checkpoints, and records a terminal status. History reads/writes use Tokio's blocking thread pool so SQLite work does not block the async runtime. The database stores only URL origin and path; credentials, query parameters and fragments are omitted. The current alpha exposes history persistence through the CLI flag and Rust storage API; a user-facing history browser, retention controls, import/export and settings UI are not yet implemented.
 
 ## Build and test
 
