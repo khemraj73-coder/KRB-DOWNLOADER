@@ -234,7 +234,7 @@ impl DownloaderApp {
                             Ok(count) => count,
                         };
                         pending.push_str(&String::from_utf8_lossy(&buffer[..count]));
-                        while let Some(index) = pending.find(|ch| ch == '\\r' || ch == '\\n') {
+                        while let Some(index) = pending.find(|ch| ch == '\r' || ch == '\n') {
                             let line: String = pending.drain(..index).collect();
                             let delimiter = pending.chars().next();
                             if delimiter.is_some() {
