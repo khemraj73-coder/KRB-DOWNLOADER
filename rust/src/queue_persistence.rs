@@ -9,6 +9,90 @@ use anyhow::Result;
 use crate::{download::DownloadState, queue::DownloadQueue, storage::Storage};
 
 const QUEUE_SETTING_KEY: &str = "download.pending_queue.v1";
+const DOWNLOAD_JOBS_SETTING_KEY: &str = "download.pending_jobs.v1";
+const MAX_PERSISTED_JOBS: usize = 1_000;
+const MAX_PERSISTED_URL_LENGTH: usize = 8_192;
+
+/// A restart-safe download descriptor.
+///
+/// Only plain HTTP(S) URLs without credentials, query parameters, or
+/// fragments are accepted. Signed/private URLs must be re-entered by the user
+/// rather than written to the local SQLite settings database.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct PersistedDownloadJob {
+    pub id: String,
+    pub source_url: String,
+    pub destination: String,
+}
+
+fn validate_persisted_job(job: &PersistedDownloadJob) -> Result<()> {
+    use anyhow::bail;
+
+    if job.id.trim().is_empty() || job.id.len() > 128 {
+        bail!("Persisted download job ID must contain 1 to 128 characters");
+    }
+    if job.destination.trim().is_empty() || job.destination.len() > 4_096 {
+        bail!("Persisted download destination must contain 1 to 4096 characters");
+    }
+    if job.source_url.len() > MAX_PERSISTED_URL_LENGTH {
+        bail!("Download URL is too long to persist safely");
+    }
+    let url = url::Url::parse(&job.source_url)?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        bail!("Only valid HTTP(S) URLs can be persisted");
+    }
+    if !url.username().is_empty() || url.password().is_some()
+        || url.query().is_some() || url.fragment().is_some()
+    {
+        bail!("URLs containing credentials, query parameters, or fragments cannot be persisted");
+    }
+    Ok(())
+}
+
+/// Persist restart-safe job descriptors in FIFO order.
+///
+/// This intentionally rejects signed URLs and URLs with query strings. The
+/// caller should keep those jobs in memory and ask the user to re-add them
+/// after a restart; silently stripping URL components could change the file.
+pub fn save_download_jobs(jobs: &[PersistedDownloadJob], storage: &Storage) -> Result<()> {
+    use anyhow::bail;
+    use std::collections::HashSet;
+
+    if jobs.len() > MAX_PERSISTED_JOBS {
+        bail!("A maximum of {MAX_PERSISTED_JOBS} download jobs can be persisted");
+    }
+    let mut ids = HashSet::with_capacity(jobs.len());
+    for job in jobs {
+        validate_persisted_job(job)?;
+        if !ids.insert(job.id.as_str()) {
+            bail!("Duplicate persisted download job ID: {}", job.id);
+        }
+    }
+    storage.set_setting(DOWNLOAD_JOBS_SETTING_KEY, &jobs)
+}
+
+/// Restore validated, non-secret job descriptors in their saved order.
+pub fn restore_download_jobs(storage: &Storage) -> Result<Option<Vec<PersistedDownloadJob>>> {
+    let Some(jobs) = storage.get_setting::<Vec<PersistedDownloadJob>>(DOWNLOAD_JOBS_SETTING_KEY)? else {
+        return Ok(None);
+    };
+    if jobs.len() > MAX_PERSISTED_JOBS {
+        anyhow::bail!("Saved queue exceeds the supported job limit");
+    }
+    let mut ids = std::collections::HashSet::with_capacity(jobs.len());
+    for job in &jobs {
+        validate_persisted_job(job)?;
+        if !ids.insert(job.id.as_str()) {
+            anyhow::bail!("Saved queue contains duplicate job IDs");
+        }
+    }
+    Ok(Some(jobs))
+}
+
+/// Remove persisted download descriptors.
+pub fn clear_download_jobs(storage: &Storage) -> Result<()> {
+    storage.delete_setting(DOWNLOAD_JOBS_SETTING_KEY)
+}
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
 struct QueueSnapshot {
@@ -118,6 +202,74 @@ mod tests {
 
         clear_pending_queue(&storage).unwrap();
         assert!(restore_pending_queue(&storage).unwrap().is_none());
+        drop(storage);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+
+    #[test]
+    fn persists_and_restores_safe_download_descriptors_in_order() {
+        let path = database_path();
+        let storage = Storage::open(&path).unwrap();
+        let jobs = vec![
+            PersistedDownloadJob {
+                id: "job-1".to_owned(),
+                source_url: "https://example.test/files/one.zip".to_owned(),
+                destination: "downloads/one.zip".to_owned(),
+            },
+            PersistedDownloadJob {
+                id: "job-2".to_owned(),
+                source_url: "http://example.test/two.bin".to_owned(),
+                destination: "downloads/two.bin".to_owned(),
+            },
+        ];
+        save_download_jobs(&jobs, &storage).unwrap();
+        assert_eq!(restore_download_jobs(&storage).unwrap(), Some(jobs));
+        clear_download_jobs(&storage).unwrap();
+        assert!(restore_download_jobs(&storage).unwrap().is_none());
+        drop(storage);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+
+    #[test]
+    fn refuses_to_persist_urls_that_may_contain_secrets() {
+        let path = database_path();
+        let storage = Storage::open(&path).unwrap();
+        for source_url in [
+            "https://user:password@example.test/file.zip",
+            "https://example.test/file.zip?token=secret",
+            "https://example.test/file.zip#private-fragment",
+            "file:///etc/passwd",
+        ] {
+            let job = PersistedDownloadJob {
+                id: "job".to_owned(),
+                source_url: source_url.to_owned(),
+                destination: "downloads/file.zip".to_owned(),
+            };
+            assert!(save_download_jobs(&[job], &storage).is_err(), "{source_url}");
+        }
+        assert!(restore_download_jobs(&storage).unwrap().is_none());
+        drop(storage);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+
+    #[test]
+    fn rejects_duplicate_ids_and_oversized_persisted_queues() {
+        let path = database_path();
+        let storage = Storage::open(&path).unwrap();
+        let job = PersistedDownloadJob {
+            id: "same".to_owned(),
+            source_url: "https://example.test/file".to_owned(),
+            destination: "file".to_owned(),
+        };
+        assert!(save_download_jobs(&[job.clone(), job.clone()], &storage).is_err());
+        let too_many = vec![job; MAX_PERSISTED_JOBS + 1];
+        assert!(save_download_jobs(&too_many, &storage).is_err());
         drop(storage);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
