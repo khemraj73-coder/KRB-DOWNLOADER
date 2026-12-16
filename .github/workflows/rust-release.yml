@@ -1,4 +1,4 @@
-name: Rust Windows installer and release
+name: Rust 2.0 Windows installer and release
 
 on:
   push:
