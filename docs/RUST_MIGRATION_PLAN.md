@@ -43,7 +43,7 @@ The current implementation is a single Rust crate under `rust/`, not the multi-c
 
 ## Initial alpha implementation
 
-The current Rust alpha provides an HTTP(S) streaming CLI, SQLite-backed transfer history/settings foundation, bounded queue execution, validator-checked single-stream resume and an early eframe/egui desktop preview with byte-progress display. It is intentionally not feature complete and must not be presented as a stable replacement. The desktop preview in `rust/src/gui.rs` delegates work to a child CLI process and now includes cooperative Pause/Resume/Cancel, saved-queue restore/reorder/remove, byte progress and recent history. Per-item live state, speed/ETA, file-picker integration and full queue management remain incomplete. The current implementation is a single Rust crate under `rust/`; any future multi-crate split is optional and must not be described as already implemented. Performance budgets, visual rules, renderer scope, and measurement gates are defined in [the Performance and UI Standard](PERFORMANCE_UI_STANDARD.md). Each feature must be ported with tests before the stable release is considered.
+The current Rust alpha provides an HTTP(S) streaming CLI, SQLite-backed transfer history/settings foundation, bounded queue execution, validator-checked single-stream resume and an early eframe/egui desktop preview with byte-progress display. It is intentionally not feature complete and must not be presented as a stable replacement. The desktop preview in `rust/src/gui.rs` delegates work to a child CLI process and includes Home, Queue, Downloads, History, Statistics and Settings navigation, cooperative Pause/Resume/Cancel, saved-queue restore/reorder/remove, byte progress and recent history. Per-item live state, speed/ETA, file-picker integration and full queue management remain incomplete. The current implementation is a single Rust crate under `rust/`; any future multi-crate split is optional and must not be described as already implemented. Performance budgets, visual rules, renderer scope, and measurement gates are defined in [the Performance and UI Standard](PERFORMANCE_UI_STANDARD.md). Each feature must be ported with tests before the stable release is considered.
 
 
 ## Implemented Rust foundation (December 2026)
@@ -55,7 +55,7 @@ The current Rust alpha provides an HTTP(S) streaming CLI, SQLite-backed transfer
 - [ ] Add import/migration from existing Python settings and history formats.
 - [x] Connect opt-in SQLite history to CLI download creation, progress checkpoints, cancellation, stream failure and completion.
 - [x] Complete the Rust format, test, Clippy and release-build matrix on Linux, Windows and macOS for candidate `5a7c50e260b6a145fc2ca66a0c8da85e9ae93979` (run `49750878890`).
-- [ ] Generate, commit and validate `rust/Cargo.lock` for reproducible binary builds. It remains absent from the rewrite branch.
+- [x] Generate and commit `rust/Cargo.lock`; validate locked dependency resolution and reproducible builds on the current candidate CI matrix.
 - [ ] Import/migrate Python settings and history without losing user data; document backup and rollback.
 - [ ] Expose persistent settings through the CLI/desktop app and recover stale in-progress history entries after an unclean exit.
 
