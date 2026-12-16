@@ -7,7 +7,7 @@
 
 use eframe::egui;
 use std::{
-    collections::VecDeque,
+    collections::{HashMap, VecDeque},
     io::{BufRead, BufReader, Read},
     path::PathBuf,
     process::{Command, Stdio},
@@ -16,6 +16,9 @@ use std::{
 };
 
 use crate::{
+    queue_persistence::{
+        PersistedDownloadJob, restore_restorable_queue, save_restorable_queue,
+    },
     settings::{AppSettings, UiLanguage, UiTheme},
     storage::{DownloadHistoryEntry, Storage},
 };
@@ -79,6 +82,7 @@ struct DownloaderApp {
     status: String,
     logs: VecDeque<String>,
     history: Vec<DownloadHistoryEntry>,
+    saved_queue: Vec<PersistedDownloadJob>,
     sender: Sender<UiEvent>,
     receiver: Receiver<UiEvent>,
 }
@@ -109,10 +113,12 @@ impl Default for DownloaderApp {
             status: "Ready".to_owned(),
             logs: VecDeque::new(),
             history: Vec::new(),
+            saved_queue: Vec::new(),
             sender,
             receiver,
         };
         app.refresh_history();
+        app.refresh_saved_queue();
         app
     }
 }
@@ -140,6 +146,75 @@ impl DownloaderApp {
         }
     }
 
+
+    fn refresh_saved_queue(&mut self) {
+        match Storage::open(&self.history_db)
+            .and_then(|storage| restore_restorable_queue(&storage))
+        {
+            Ok(Some((_queue, jobs))) => self.saved_queue = jobs,
+            Ok(None) => self.saved_queue.clear(),
+            Err(error) => {
+                self.status = format!("Saved queue unavailable: {error:#}");
+                self.saved_queue.clear();
+            }
+        }
+    }
+
+    fn persist_queue_order(
+        queue: &crate::queue::DownloadQueue,
+        jobs: &[PersistedDownloadJob],
+        storage: &Storage,
+    ) -> anyhow::Result<()> {
+        let by_id: HashMap<&str, &PersistedDownloadJob> =
+            jobs.iter().map(|job| (job.id.as_str(), job)).collect();
+        let ordered: Vec<PersistedDownloadJob> = queue
+            .items()
+            .iter()
+            .filter_map(|item| by_id.get(item.id.as_str()).map(|job| (*job).clone()))
+            .collect();
+        save_restorable_queue(queue, &ordered, storage)
+    }
+
+    fn move_saved_job(&mut self, id: &str, direction: isize) {
+        let result = (|| -> anyhow::Result<()> {
+            let storage = Storage::open(&self.history_db)?;
+            let (mut queue, jobs) = restore_restorable_queue(&storage)?
+                .ok_or_else(|| anyhow::anyhow!("No saved queue is available"))?;
+            let index = queue
+                .items()
+                .iter()
+                .position(|item| item.id == id)
+                .ok_or_else(|| anyhow::anyhow!("Saved queue item no longer exists"))?;
+            let target = (index as isize + direction)
+                .clamp(0, queue.items().len().saturating_sub(1) as isize)
+                as usize;
+            queue.move_queued(id, target)?;
+            Self::persist_queue_order(&queue, &jobs, &storage)
+        })();
+        match result {
+            Ok(()) => self.status = "Saved queue order updated.".to_owned(),
+            Err(error) => self.status = format!("Could not reorder saved queue: {error:#}"),
+        }
+        self.refresh_saved_queue();
+    }
+
+    fn remove_saved_job(&mut self, id: &str) {
+        let result = (|| -> anyhow::Result<()> {
+            let storage = Storage::open(&self.history_db)?;
+            let (mut queue, jobs) = restore_restorable_queue(&storage)?
+                .ok_or_else(|| anyhow::anyhow!("No saved queue is available"))?;
+            queue.remove_queued(id)?;
+            let retained: Vec<PersistedDownloadJob> =
+                jobs.into_iter().filter(|job| job.id != id).collect();
+            save_restorable_queue(&queue, &retained, &storage)
+        })();
+        match result {
+            Ok(()) => self.status = "Saved queue item removed.".to_owned(),
+            Err(error) => self.status = format!("Could not remove saved queue item: {error:#}"),
+        }
+        self.refresh_saved_queue();
+    }
+
     fn push_log(&mut self, message: String) {
         self.logs.push_back(message);
         while self.logs.len() > 300 {
@@ -155,11 +230,12 @@ impl DownloaderApp {
             .filter(|line| !line.is_empty() && !line.starts_with('#'))
             .map(str::to_owned)
             .collect();
-        if urls.is_empty() {
-            self.status = "Enter at least one HTTP or HTTPS URL.".to_owned();
+        let resume_saved = urls.is_empty() && !self.saved_queue.is_empty();
+        if urls.is_empty() && !resume_saved {
+            self.status = "Enter URLs or restore a saved queue.".to_owned();
             return;
         }
-        if urls.len() > 1 && !self.output.trim().is_empty() {
+        if !resume_saved && urls.len() > 1 && !self.output.trim().is_empty() {
             self.status = "A shared output filename cannot be used for a queue.".to_owned();
             return;
         }
@@ -191,7 +267,8 @@ impl DownloaderApp {
         self.progress_received = 0;
         self.progress_total = None;
         self.status = "Starting download…".to_owned();
-        self.push_log(format!("Starting {} download item(s).", urls.len()));
+        let item_count = if resume_saved { self.saved_queue.len() } else { urls.len() };
+        self.push_log(format!("Starting {} download item(s).", item_count));
 
         thread::spawn(move || {
             let mut command = Command::new(executable);
@@ -201,7 +278,9 @@ impl DownloaderApp {
                 .env("KRB_DOWNLOADER_CANCEL_FILE", &cancel_file)
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
-            if urls.len() == 1 {
+            if resume_saved {
+                command.arg("--resume-queue");
+            } else if urls.len() == 1 {
                 command.arg(&urls[0]);
                 if !output.is_empty() {
                     command.arg("--output").arg(output);
@@ -318,6 +397,7 @@ impl DownloaderApp {
                     self.status = message.clone();
                     self.push_log(message);
                     self.refresh_history();
+                    self.refresh_saved_queue();
                 }
             }
         }
