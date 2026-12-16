@@ -1,6 +1,6 @@
 # Rust 2.x feature-parity audit
 
-Last reviewed: 2026-12-16 (verified candidate `5a7c50e260b6a145fc2ca66a0c8da85e9ae93979`)  
+Last reviewed: 2026-12-16 (current branch head `9aa9832df9bb614f8a8bbda8284fb9fbf1667a0a`)  
 Reference implementation: `main` (Python)  
 Candidate: `rust-v2-rewrite` (Rust 2024, alpha)
 
@@ -47,9 +47,9 @@ The CLI now exposes `--resume-queue` and `--clear-queue` when `--history-db` is 
 - [ ] Review every current Python README, changelog, command-line option, desktop screen and extension workflow against this matrix.
 - [ ] Implement and test every retained capability; document every intentionally retired capability and its user impact.
 - [ ] Import Python settings and SQLite history without storing secrets; verify backup and rollback on copies of real-format test fixtures.
-- [ ] Commit `rust/Cargo.lock` and validate reproducible release builds (lockfile is still absent).
-- [x] Pass Rust format, test, Clippy and release-build jobs on Windows, macOS and Linux for candidate `5a7c50e260b6a145fc2ca66a0c8da85e9ae93979` (GitHub Actions run `49750878890`).
-- [ ] Complete manual Windows 10/11 GUI smoke tests, upgrade/data-preservation checks, keyboard/accessibility/HiDPI review and maintainer sign-off. Automated installer install/uninstall smoke tests passed in run `49750869639`; this does not replace manual QA.
+- [x] Commit `rust/Cargo.lock` (`9aa9832`); reproducible builds still require the current candidate's CI matrix to run successfully.
+- [ ] Pass Rust format, test, Clippy and release-build jobs on Windows, macOS and Linux for the exact current candidate. The latest PR-triggered run is awaiting GitHub Actions approval (`action_required`); no current-candidate test result is claimed.
+- [ ] Complete manual Windows 10/11 GUI smoke tests, upgrade/data-preservation checks, keyboard/accessibility/HiDPI review and maintainer sign-off. An earlier automated installer install/uninstall smoke test passed, but this does not replace manual QA.
 - [ ] Complete browser extension E2E and protocol interoperability tests if those capabilities are retained.
 - [ ] Benchmark startup, idle RAM, active RAM, CPU and throughput against the Python baseline on the same hardware and workload.
 - [ ] Update root documentation, installation, packaging, release workflows and security guidance only after the parity and migration gates pass.
