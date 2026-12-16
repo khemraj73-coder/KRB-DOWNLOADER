@@ -1,0 +1,268 @@
+//! One-way, idempotent migration of legacy Python user data into Rust SQLite.
+//! Close the Python application before running this. Source files are never deleted.
+
+use anyhow::{Context, Result, bail};
+use rusqlite::{Connection, OpenFlags, params};
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashSet,
+    fs,
+    path::{Path, PathBuf},
+    time::{SystemTime, UNIX_EPOCH},
+};
+use url::Url;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LegacyImportReport {
+    pub backup_directory: PathBuf,
+    pub settings_imported: bool,
+    pub history_imported: usize,
+    pub sensitive_rows_skipped: usize,
+    pub already_imported: bool,
+}
+
+fn safe_settings(value: Value) -> Result<Map<String, Value>> {
+    let object = value.as_object().context("Python settings must be a JSON object")?;
+    let forbidden = ["password", "token", "authorization", "cookie", "secret", "credential"];
+    let mut safe = Map::new();
+    for (key, value) in object {
+        let lowered = key.to_ascii_lowercase();
+        if forbidden.iter().any(|part| lowered.contains(part)) {
+            continue;
+        }
+        safe.insert(key.clone(), value.clone());
+    }
+    Ok(safe)
+}
+
+fn sanitized_source_url(raw: &str) -> Option<(String, String)> {
+    let parsed = Url::parse(raw).ok()?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        return None;
+    }
+    let origin = format!(
+        "{}://{}{}",
+        parsed.scheme(),
+        parsed.host_str()?,
+        parsed.port().map(|port| format!(":{port}")).unwrap_or_default()
+    );
+    let path = if parsed.path().is_empty() { "/" } else { parsed.path() };
+    Some((origin, path.to_owned()))
+}
+
+fn fingerprint(settings_path: &Path, history_path: &Path) -> Result<String> {
+    let mut hasher = Sha256::new();
+    for path in [settings_path, history_path] {
+        if path.exists() {
+            hasher.update(fs::read(path).with_context(|| format!("Could not read {}", path.display()))?);
+        }
+        hasher.update([0]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn create_backup(source_dir: &Path, settings_path: &Path, history_path: &Path) -> Result<PathBuf> {
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
+    let backup_dir = source_dir.join(format!("rust-migration-backup-{stamp}"));
+    fs::create_dir(&backup_dir)
+        .with_context(|| format!("Could not create backup directory {}", backup_dir.display()))?;
+
+    if settings_path.exists() {
+        fs::copy(settings_path, backup_dir.join("settings.json"))
+            .context("Could not back up Python settings")?;
+    }
+    if history_path.exists() {
+        // A full WAL checkpoint makes the main database self-contained before copying.
+        let source = Connection::open_with_flags(history_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+            .context("Could not open Python history database for backup")?;
+        let (busy, _, _) = source.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?))
+        })?;
+        if busy != 0 {
+            bail!("Python history database is busy; close the Python app and retry");
+        }
+        drop(source);
+        fs::copy(history_path, backup_dir.join("history.sqlite3"))
+            .context("Could not back up Python history database")?;
+    }
+    Ok(backup_dir)
+}
+
+fn load_python_settings(path: &Path) -> Result<Option<Map<String, Value>>> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let value: Value = serde_json::from_slice(&fs::read(path)?)
+        .context("Python settings file is not valid UTF-8 JSON")?;
+    Ok(Some(safe_settings(value)?))
+}
+
+fn mapped_preferences(settings: &Map<String, Value>) -> Value {
+    let language = settings.get("language").and_then(Value::as_str).unwrap_or("ne");
+    let theme = settings.get("theme").and_then(Value::as_str).unwrap_or("dark");
+    let concurrency = settings.get("max_concurrent").and_then(Value::as_i64)
+        .unwrap_or(3).clamp(1, 16) as u8;
+    let bandwidth = settings.get("speed_limit_bps").and_then(Value::as_i64)
+        .unwrap_or(0).clamp(0, 1_000_000_000) as u64;
+    json!({
+        "theme": if theme == "light" { "light" } else { "dark" },
+        "language": match language { "ne" => "nepali", "hi" => "hindi", _ => "english" },
+        "max_concurrent_downloads": concurrency,
+        "retry_attempts": 3,
+        "max_bandwidth_bytes_per_second": if bandwidth == 0 { None } else { Some(bandwidth) }
+    })
+}
+
+fn table_columns(connection: &Connection, table: &str) -> Result<HashSet<String>> {
+    let mut statement = connection.prepare(&format!("PRAGMA table_info({table})"))?;
+    let rows = statement.query_map([], |row| row.get::<_, String>(1))?;
+    Ok(rows.collect::<rusqlite::Result<HashSet<_>>>()?)
+}
+
+fn unix_now() -> Result<i64> {
+    Ok(i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())?)
+}
+
+/// Import settings.json and history.sqlite3 from the Python data directory.
+/// A backup is created first; target writes are committed in one transaction.
+/// URLs with credentials, query strings or fragments are skipped. Free-form
+/// error text is not imported because it may contain secrets.
+pub fn import_python_data(
+    source_directory: impl AsRef<Path>,
+    target_database: impl AsRef<Path>,
+) -> Result<LegacyImportReport> {
+    let source_directory = source_directory.as_ref();
+    let target_database = target_database.as_ref();
+    if !source_directory.is_dir() {
+        bail!("Python data directory does not exist: {}", source_directory.display());
+    }
+    let settings_path = source_directory.join("settings.json");
+    let history_path = source_directory.join("history.sqlite3");
+    if !settings_path.exists() && !history_path.exists() {
+        bail!("No Python settings or history database found in the source directory");
+    }
+
+    let digest = fingerprint(&settings_path, &history_path)?;
+    let backup_directory = create_backup(source_directory, &settings_path, &history_path)?;
+    let settings = load_python_settings(&settings_path)?;
+
+    let history = if history_path.exists() {
+        let source = Connection::open_with_flags(&history_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .context("Could not open Python history database")?;
+        let columns = table_columns(&source, "downloads")?;
+        let required = ["id", "url", "filename", "state", "total_bytes", "downloaded_bytes", "created_at"];
+        if required.iter().any(|column| !columns.contains(*column)) {
+            bail!("Python downloads table has an unsupported schema; source was not changed");
+        }
+        let mut statement = source.prepare(
+            "SELECT id,url,filename,category,state,total_bytes,downloaded_bytes,created_at,completed_at
+             FROM downloads ORDER BY created_at,id"
+        )?;
+        let mut rows = statement.query([])?;
+        let mut imported = Vec::new();
+        let mut skipped = 0usize;
+        while let Some(row) = rows.next()? {
+            let url: String = row.get(1)?;
+            let Some((origin, path)) = sanitized_source_url(&url) else {
+                skipped += 1;
+                continue;
+            };
+            let id: String = row.get(0)?;
+            let filename: String = row.get(2)?;
+            let category: String = if columns.contains("category") { row.get(3)? } else { "Other".to_owned() };
+            let state: String = row.get(4)?;
+            let total: Option<i64> = row.get(5)?;
+            let downloaded: i64 = row.get(6)?;
+            let created_at: String = row.get(7)?;
+            let completed_at: Option<String> = row.get(8)?;
+            imported.push((id, origin, path, filename, category, state, total, downloaded, created_at, completed_at));
+        }
+        Some((imported, skipped))
+    } else { None };
+
+    drop(crate::storage::Storage::open(target_database)?);
+    let target = Connection::open(target_database)
+        .with_context(|| format!("Could not open Rust database {}", target_database.display()))?;
+    target.execute_batch(
+        "CREATE TABLE IF NOT EXISTS legacy_download_history (
+            legacy_id TEXT PRIMARY KEY NOT NULL,
+            source_origin TEXT NOT NULL,
+            source_path TEXT NOT NULL,
+            filename TEXT NOT NULL,
+            category TEXT NOT NULL,
+            legacy_state TEXT NOT NULL,
+            total_bytes INTEGER,
+            downloaded_bytes INTEGER NOT NULL,
+            created_at TEXT NOT NULL,
+            completed_at TEXT
+        );
+        CREATE TABLE IF NOT EXISTS legacy_import_batches (
+            fingerprint TEXT PRIMARY KEY NOT NULL,
+            imported_at INTEGER NOT NULL,
+            imported_rows INTEGER NOT NULL,
+            skipped_rows INTEGER NOT NULL
+        );"
+    )?;
+
+    let transaction = target.unchecked_transaction()?;
+    let existing: bool = transaction.query_row(
+        "SELECT EXISTS(SELECT 1 FROM legacy_import_batches WHERE fingerprint=?1)",
+        [&digest], |row| row.get(0)
+    )?;
+    if existing {
+        return Ok(LegacyImportReport {
+            backup_directory, settings_imported: false, history_imported: 0,
+            sensitive_rows_skipped: 0, already_imported: true,
+        });
+    }
+
+    let mut settings_imported = false;
+    if let Some(settings) = &settings {
+        let legacy_json = Value::Object(settings.clone());
+        let preferences = mapped_preferences(settings);
+        let now = unix_now()?;
+        transaction.execute(
+            "INSERT INTO app_settings(key,value_json,updated_at) VALUES('legacy.python_settings',?1,?2)
+             ON CONFLICT(key) DO NOTHING",
+            params![serde_json::to_string(&legacy_json)?, now],
+        )?;
+        transaction.execute(
+            "INSERT INTO app_settings(key,value_json,updated_at) VALUES('app.preferences',?1,?2)
+             ON CONFLICT(key) DO NOTHING",
+            params![serde_json::to_string(&preferences)?, now],
+        )?;
+        settings_imported = true;
+    }
+
+    let (mut history_imported, sensitive_rows_skipped) = (0usize, history.as_ref().map_or(0, |v| v.1));
+    if let Some((rows, _)) = history {
+        for (id, origin, path, filename, category, state, total, downloaded, created, completed) in rows {
+            transaction.execute(
+                "INSERT OR IGNORE INTO legacy_download_history
+                 (legacy_id,source_origin,source_path,filename,category,legacy_state,total_bytes,downloaded_bytes,created_at,completed_at)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+                params![id, origin, path, filename, category, state, total, downloaded.max(0), created, completed],
+            )?;
+            history_imported += transaction.changes() as usize;
+        }
+    }
+
+    transaction.execute(
+        "INSERT INTO legacy_import_batches(fingerprint,imported_at,imported_rows,skipped_rows)
+         VALUES(?1,?2,?3,?4)",
+        params![digest, unix_now()?, history_imported as i64, sensitive_rows_skipped as i64],
+    )?;
+    transaction.commit()?;
+
+    Ok(LegacyImportReport {
+        backup_directory, settings_imported, history_imported,
+        sensitive_rows_skipped, already_imported: false,
+    })
+}
