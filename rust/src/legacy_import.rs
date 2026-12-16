@@ -22,18 +22,33 @@ pub struct LegacyImportReport {
     pub already_imported: bool,
 }
 
+fn safe_value(value: &Value) -> Option<Value> {
+    match value {
+        Value::Object(object) => {
+            let forbidden = ["password", "token", "authorization", "cookie", "secret", "credential"];
+            let mut safe = Map::new();
+            for (key, nested) in object {
+                let lowered = key.to_ascii_lowercase();
+                if forbidden.iter().any(|part| lowered.contains(part)) {
+                    continue;
+                }
+                if let Some(cleaned) = safe_value(nested) {
+                    safe.insert(key.clone(), cleaned);
+                }
+            }
+            Some(Value::Object(safe))
+        }
+        Value::Array(items) => Some(Value::Array(items.iter().filter_map(safe_value).collect())),
+        other => Some(other.clone()),
+    }
+}
+
 fn safe_settings(value: Value) -> Result<Map<String, Value>> {
     let object = value.as_object().context("Python settings must be a JSON object")?;
-    let forbidden = ["password", "token", "authorization", "cookie", "secret", "credential"];
-    let mut safe = Map::new();
-    for (key, value) in object {
-        let lowered = key.to_ascii_lowercase();
-        if forbidden.iter().any(|part| lowered.contains(part)) {
-            continue;
-        }
-        safe.insert(key.clone(), value.clone());
+    match safe_value(&Value::Object(object.clone())).context("Could not sanitize Python settings")? {
+        Value::Object(safe) => Ok(safe),
+        _ => unreachable!("object sanitization always returns an object"),
     }
-    Ok(safe)
 }
 
 fn sanitized_source_url(raw: &str) -> Option<(String, String)> {
