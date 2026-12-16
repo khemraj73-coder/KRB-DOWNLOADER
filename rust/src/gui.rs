@@ -15,7 +15,7 @@ use std::{
 };
 
 use crate::{
-    settings::AppSettings,
+    settings::{AppSettings, UiTheme},
     storage::{DownloadHistoryEntry, Storage},
 };
 
@@ -44,6 +44,8 @@ struct DownloaderApp {
     history_db: PathBuf,
     running: bool,
     max_concurrent: u8,
+    theme: UiTheme,
+    confirm_clear_history: bool,
     status: String,
     logs: VecDeque<String>,
     history: Vec<DownloadHistoryEntry>,
@@ -58,16 +60,17 @@ impl Default for DownloaderApp {
             .unwrap_or_else(|_| PathBuf::from("."))
             .join(".krb-downloader")
             .join("history.sqlite3");
-        let max_concurrent = Storage::open(&history_db)
+        let settings = Storage::open(&history_db)
             .and_then(|storage| AppSettings::load(&storage))
-            .map(|settings| settings.max_concurrent_downloads)
-            .unwrap_or(3);
+            .unwrap_or_default();
         let mut app = Self {
             url: String::new(),
             output: String::new(),
             history_db,
             running: false,
-            max_concurrent,
+            max_concurrent: settings.max_concurrent_downloads,
+            theme: settings.theme,
+            confirm_clear_history: false,
             status: "Ready".to_owned(),
             logs: VecDeque::new(),
             history: Vec::new(),
@@ -84,6 +87,7 @@ impl DownloaderApp {
         match Storage::open(&self.history_db).and_then(|storage| {
             let mut settings = AppSettings::load(&storage)?;
             settings.max_concurrent_downloads = self.max_concurrent;
+            settings.theme = self.theme;
             settings.save(&storage)
         }) {
             Ok(()) => {}
@@ -241,6 +245,11 @@ impl DownloaderApp {
 impl eframe::App for DownloaderApp {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.receive_events();
+        match self.theme {
+            UiTheme::Light => context.set_visuals(egui::Visuals::light()),
+            UiTheme::Dark => context.set_visuals(egui::Visuals::dark()),
+            UiTheme::System => context.set_visuals(egui::Visuals::default()),
+        }
         context.request_repaint_after(std::time::Duration::from_millis(250));
 
         egui::TopBottomPanel::top("header").show(context, |ui| {
@@ -281,6 +290,22 @@ impl eframe::App for DownloaderApp {
                 if ui.add(egui::Slider::new(&mut self.max_concurrent, 1..=16)).changed() {
                     self.persist_preferences();
                 }
+                ui.label("Theme");
+                let previous_theme = self.theme;
+                egui::ComboBox::from_id_salt("theme-selector")
+                    .selected_text(match self.theme {
+                        UiTheme::Light => "Light",
+                        UiTheme::Dark => "Dark",
+                        UiTheme::System => "System",
+                    })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.theme, UiTheme::System, "System");
+                        ui.selectable_value(&mut self.theme, UiTheme::Light, "Light");
+                        ui.selectable_value(&mut self.theme, UiTheme::Dark, "Dark");
+                    });
+                if self.theme != previous_theme {
+                    self.persist_preferences();
+                }
                 let button = ui.add_enabled(!self.running, egui::Button::new("Start download / queue"));
                 if button.clicked() {
                     self.start_download();
@@ -303,7 +328,30 @@ impl eframe::App for DownloaderApp {
                         }
                     });
 
-                columns[1].heading("Recent downloads");
+                columns[1].horizontal(|ui| {
+                    ui.heading("Recent downloads");
+                    if ui.button("Refresh").clicked() {
+                        self.refresh_history();
+                    }
+                    if !self.confirm_clear_history && ui.button("Clear history…").clicked() {
+                        self.confirm_clear_history = true;
+                    }
+                    if self.confirm_clear_history {
+                        if ui.button("Confirm clear").clicked() {
+                            match Storage::open(&self.history_db).and_then(|storage| storage.clear_history()) {
+                                Ok(()) => {
+                                    self.history.clear();
+                                    self.status = "Download history cleared.".to_owned();
+                                }
+                                Err(error) => self.status = format!("Could not clear history: {error:#}"),
+                            }
+                            self.confirm_clear_history = false;
+                        }
+                        if ui.button("Keep history").clicked() {
+                            self.confirm_clear_history = false;
+                        }
+                    }
+                });
                 egui::ScrollArea::vertical()
                     .max_height(250.0)
                     .show(&mut columns[1], |ui| {
