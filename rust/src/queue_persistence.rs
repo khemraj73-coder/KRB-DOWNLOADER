@@ -6,11 +6,7 @@
 
 use anyhow::Result;
 
-use crate::{
-    download::DownloadState,
-    queue::DownloadQueue,
-    storage::Storage,
-};
+use crate::{download::DownloadState, queue::DownloadQueue, storage::Storage};
 
 const QUEUE_SETTING_KEY: &str = "download.pending_queue.v1";
 
@@ -62,14 +58,20 @@ pub fn restore_pending_queue(storage: &Storage) -> Result<Option<DownloadQueue>>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{path::PathBuf, time::{SystemTime, UNIX_EPOCH}};
+    use std::{
+        path::PathBuf,
+        time::{SystemTime, UNIX_EPOCH},
+    };
 
     fn database_path() -> PathBuf {
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        std::env::temp_dir().join(format!("krb-queue-snapshot-{}-{nonce}.sqlite3", std::process::id()))
+        std::env::temp_dir().join(format!(
+            "krb-queue-snapshot-{}-{nonce}.sqlite3",
+            std::process::id()
+        ))
     }
 
     #[test]
