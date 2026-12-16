@@ -58,11 +58,7 @@ fn cli_downloads_large_validator_protected_files_with_parallel_ranges() {
                 .lines()
                 .find(|line| line.to_ascii_lowercase().starts_with("range:"))
                 .unwrap_or_else(|| panic!("Expected a Range header in request: {request}"));
-            let range = range_line
-                .split_once('=')
-                .unwrap()
-                .1
-                .trim();
+            let range = range_line.split_once('=').unwrap().1.trim();
             let (start, end) = range.split_once('-').unwrap();
             let start: u64 = start.parse().unwrap();
             let end: u64 = end.parse().unwrap();
