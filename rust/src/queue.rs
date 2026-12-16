@@ -217,121 +217,12 @@ impl DownloadQueue {
         F: Fn(String) -> Fut,
         Fut: std::future::Future<Output = Result<()>>,
     {
-        use futures_util::stream::{FuturesUnordered, StreamExt};
-
-        let mut running = FuturesUnordered::new();
-        let mut outcomes = Vec::new();
-
-        loop {
-            while running.len() < self.max_concurrent
-                && !*cancellation.borrow()
-                && !*paused.borrow()
-            {
-                let Ok(Some(id)) = self.start_next() else {
-                    break;
-                };
-                if self.mark_downloading(&id).is_err() {
-                    let _ = self.fail(&id);
-                    outcomes.push(QueueOutcome {
-                        id,
-                        succeeded: false,
-                        error: Some("Invalid queue worker transition".to_owned()),
-                    });
-                    continue;
-                }
-                let task_id = id.clone();
-                let task = worker(id);
-                running.push(async move { (task_id, task.await) });
-            }
-
-            if *cancellation.borrow() {
-                for item in &mut self.items {
-                    if item.state == DownloadState::Queued {
-                        item.state = DownloadState::Cancelled;
-                        outcomes.push(QueueOutcome {
-                            id: item.id.clone(),
-                            succeeded: false,
-                            error: Some("cancelled by user".to_owned()),
-                        });
-                    }
-                }
-            }
-
-            if running.is_empty()
-                && self.items.iter().any(|item| item.state == DownloadState::Queued)
-                && *paused.borrow()
-                && !*cancellation.borrow()
-            {
-                tokio::select! {
-                    result = paused.changed() => {
-                        result.context("Pause control channel closed")?;
-                    }
-                    result = cancellation.changed() => {
-                        result.context("Cancellation channel closed")?;
-                    }
-                }
-                continue;
-            }
-
-            if running.is_empty()
-                && self.items.iter().any(|item| item.state == DownloadState::Queued)
-                && *paused.borrow()
-                && !*cancellation.borrow()
-            {
-                tokio::select! {
-                    result = paused.changed() => {
-                        result.context("Pause control channel closed")?;
-                    }
-                    result = cancellation.changed() => {
-                        result.context("Cancellation channel closed")?;
-                    }
-                }
-                continue;
-            }
-
-            let Some((id, result)) = running.next().await else {
-                break;
-            };
-            match result {
-                Ok(()) => {
-                    let completion = self.complete(&id);
-                    outcomes.push(QueueOutcome {
-                        id,
-                        succeeded: completion.is_ok(),
-                        error: completion.err().map(|error| error.to_string()),
-                    });
-                }
-                Err(error) if *cancellation.borrow() => {
-                    let transition = self.cancel(&id);
-                    outcomes.push(QueueOutcome {
-                        id,
-                        succeeded: false,
-                        error: Some(match transition {
-                            Ok(()) => "cancelled by user".to_owned(),
-                            Err(state_error) => {
-                                format!("{}; state update failed: {state_error}", error)
-                            }
-                        }),
-                    });
-                }
-                Err(error) => {
-                    let message = error.to_string();
-                    let transition = self.fail(&id);
-                    outcomes.push(QueueOutcome {
-                        id,
-                        succeeded: false,
-                        error: Some(match transition {
-                            Ok(()) => message,
-                            Err(state_error) => {
-                                format!("{message}; state update failed: {state_error}")
-                            }
-                        }),
-                    });
-                }
-            }
-        }
-
-        outcomes
+        // Preserve the simple cancellation API while routing all scheduling
+        // through the single pause-aware implementation.
+        let (_pause_tx, pause_rx) = tokio::sync::watch::channel(false);
+        self.run_workers_with_pause_and_checkpoint(worker, cancellation, pause_rx, |_| Ok(()))
+            .await
+            .unwrap_or_default()
     }
 
     /// Execute workers while durably checkpointing queue lifecycle changes.
