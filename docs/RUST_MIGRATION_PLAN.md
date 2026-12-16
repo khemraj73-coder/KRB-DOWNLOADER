@@ -46,10 +46,11 @@ The first Rust alpha currently provides a small HTTP(S) streaming CLI only. It i
 
 - [x] Cross-platform HTTP(S) CLI streaming, safe temporary-file finalization and URL validation.
 - [x] Validator-checked resume, durable checkpoints, bounded request retry and same-run interrupted-stream recovery.
-- [x] Versioned SQLite schema foundation in `rust/src/storage.rs`: download-history records, JSON settings, bounded history reads, deletion, migration version guard and WAL mode.
+- [x] Versioned SQLite schema foundation in `rust/src/storage.rs`: download-history records, validated progress/status updates, JSON settings, bounded history reads, deletion, migration version guard and WAL mode.
 - [x] History deliberately stores only source origin and path; URL credentials, query strings and fragments are excluded to avoid retaining passwords and signed tokens.
 - [ ] Connect SQLite history to actual download lifecycle events and expose settings through the CLI/desktop app.
 - [ ] Add import/migration from existing Python settings and history formats.
-- [ ] Run the full Rust matrix (tests, Clippy and release build) after the SQLite addition; the result must be recorded against the exact commit.
+- [ ] Connect the storage API to actual CLI download lifecycle events and expose settings through the CLI/desktop app.
+- [ ] Run the full Rust matrix (tests, Clippy and release build) after the progress-update addition; record results against the exact commit.
 
 The SQLite module is an initial persistence layer, not completion of the full storage parity requirement. Database backup/recovery, retention policy, schema migration tests across released versions, and lifecycle integration remain release work.
