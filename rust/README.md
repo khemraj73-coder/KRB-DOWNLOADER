@@ -57,6 +57,16 @@ krb-downloader "https://example.test/archive.zip" --output archive.zip --history
 
 The CLI creates the parent directory and database on first use. It records the queued download, periodically updates byte progress at durable resume checkpoints, and records a terminal status. History reads/writes use Tokio's blocking thread pool so SQLite work does not block the async runtime. The database stores only URL origin and path; credentials, query parameters and fragments are omitted. The storage API also exposes safe retention pruning: callers may remove completed, failed, and cancelled entries whose finish time is at or before a cutoff timestamp (falling back to creation time when no finish time exists), while queued and downloading records are preserved. The current alpha exposes history persistence through the CLI flag and Rust storage API; a user-facing history browser, retention controls, import/export and settings UI are not yet implemented.
 
+## Native desktop preview
+
+A first native desktop preview is available through the `--gui` flag:
+
+```sh
+krb-downloader --gui
+```
+
+The current eframe/egui window supports a single HTTP(S) download or a pasted multi-URL batch, a configurable worker count for batches, activity output, and recent SQLite history. It delegates transfers to the same CLI engine and stores its default history database under `.krb-downloader/history.sqlite3` in the current working directory. This is an early preview, not yet a production desktop release: in-window pause/resume/cancel, live progress bars, per-item controls, settings editing, localization, accessibility review, and packaged installers remain outstanding.
+
 ## Build and test
 
 ```sh
@@ -69,6 +79,6 @@ cargo build --release
 
 ## Not yet at feature parity
 
-The bounded in-memory FIFO queue and batch CLI are implemented, including saved concurrency, retry and aggregate bandwidth preferences, and per-item history through the existing download path. Segmented transfers, active batch cancellation, persistent queue recovery, persistent settings UI, full-featured desktop GUI, Nepali/English/Hindi UI, FTP/FTPS, finite HLS, browser handoff, browser extensions, Windows installer, and full security/manual QA remain to be implemented and tested. Do not publish this alpha as a stable release.
+The bounded in-memory FIFO queue and batch CLI are implemented, including saved concurrency, retry and aggregate bandwidth preferences, and per-item history through the existing download path. Segmented transfers, active batch cancellation, persistent queue recovery, persistent settings UI, production-ready desktop GUI (the current GUI is an early preview), Nepali/English/Hindi UI, FTP/FTPS, finite HLS, browser handoff, browser extensions, Windows installer, and full security/manual QA remain to be implemented and tested. Do not publish this alpha as a stable release.
 
 See [the migration plan](../docs/RUST_MIGRATION_PLAN.md).
