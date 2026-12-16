@@ -171,11 +171,8 @@ impl DownloaderApp {
         }
     }
 
-
     fn refresh_saved_queue(&mut self) {
-        match Storage::open(&self.history_db)
-            .and_then(|storage| restore_restorable_queue(&storage))
-        {
+        match Storage::open(&self.history_db).and_then(|storage| restore_restorable_queue(&storage)) {
             Ok(Some((_queue, jobs))) => self.saved_queue = jobs,
             Ok(None) => self.saved_queue.clear(),
             Err(error) => {
@@ -304,7 +301,11 @@ impl DownloaderApp {
         self.progress_received = 0;
         self.progress_total = None;
         self.status = "Starting download…".to_owned();
-        let item_count = if resume_saved { self.saved_queue.len() } else { urls.len() };
+        let item_count = if resume_saved {
+            self.saved_queue.len()
+        } else {
+            urls.len()
+        };
         self.push_log(format!("Starting {} download item(s).", item_count));
 
         thread::spawn(move || {
