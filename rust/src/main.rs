@@ -1069,7 +1069,10 @@ mod tests {
     #[test]
     fn uses_default_name_for_root_url() {
         let args = Args::try_parse_from(["krb-downloader", "https://example.test/"]).unwrap();
-        assert_eq!(output_path(&args, args.url.as_deref().unwrap()).unwrap(), PathBuf::from("download"));
+        assert_eq!(
+            output_path(&args, args.url.as_deref().unwrap()).unwrap(),
+            PathBuf::from("download")
+        );
     }
 
     #[test]
