@@ -306,6 +306,51 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cancellation_stops_admission_and_marks_active_and_pending_jobs_cancelled() {
+        use std::time::Duration;
+
+        let mut queue = DownloadQueue::new(2).unwrap();
+        for id in ["a", "b", "c", "d", "e"] {
+            queue.enqueue(id).unwrap();
+        }
+
+        let (cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
+        let trigger = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            let _ = cancel_tx.send(true);
+        });
+        let worker_cancel = cancel_rx.clone();
+        let outcomes = queue
+            .run_workers_with_cancellation(
+                move |_id| {
+                    let mut cancellation = worker_cancel.clone();
+                    async move {
+                        tokio::select! {
+                            _ = tokio::time::sleep(Duration::from_secs(1)) => Ok(()),
+                            changed = cancellation.changed() => {
+                                changed?;
+                                bail!("cancelled by user");
+                            }
+                        }
+                    }
+                },
+                cancel_rx,
+            )
+            .await;
+        trigger.await.unwrap();
+
+        assert_eq!(outcomes.len(), 5);
+        assert!(outcomes.iter().all(|outcome| !outcome.succeeded));
+        assert!(outcomes.iter().all(|outcome| {
+            outcome.error.as_deref() == Some("cancelled by user")
+        }));
+        assert!(queue.items().iter().all(|item| {
+            item.state == DownloadState::Cancelled
+        }));
+        assert_eq!(queue.active_count(), 0);
+    }
+
+    #[tokio::test]
     async fn records_worker_errors_and_continues_the_queue() {
         let mut queue = DownloadQueue::new(1).unwrap();
         queue.enqueue("bad").unwrap();
