@@ -443,8 +443,12 @@ async fn main() -> Result<()> {
         {
             Ok(total) => total,
             Err(error) => {
-                mark_history_failed(args.history_db.as_deref(), history_entry_id, metadata.offset)
-                    .await?;
+                mark_history_failed(
+                    args.history_db.as_deref(),
+                    history_entry_id,
+                    metadata.offset,
+                )
+                .await?;
                 return Err(error);
             }
         };
@@ -487,9 +491,7 @@ async fn main() -> Result<()> {
     };
 
     state = state.transition(DownloadState::Downloading)?;
-    if let (Some(database_path), Some(entry_id)) =
-                        (&args.history_db, history_entry_id)
-                    {
+    if let (Some(database_path), Some(entry_id)) = (&args.history_db, history_entry_id) {
         if let Some(total_bytes) = total {
             set_history_total(database_path, entry_id, total_bytes).await?;
         }
@@ -570,7 +572,9 @@ async fn main() -> Result<()> {
                         let _ = fs::remove_file(&temporary).await;
                         let _ = fs::remove_file(&sidecar).await;
                     }
-                    if let (Some(database_path), Some(entry_id)) = (&args.history_db, history_entry_id) {
+                    if let (Some(database_path), Some(entry_id)) =
+                        (&args.history_db, history_entry_id)
+                    {
                         update_history(
                             database_path,
                             entry_id,
@@ -609,7 +613,9 @@ async fn main() -> Result<()> {
                     _ = sleep(delay) => {},
                     signal = &mut interrupt => {
                         signal.context("Could not listen for Ctrl-C")?;
-                        if let (Some(database_path), Some(entry_id)) = (&args.history_db, history_entry_id) {
+                        if let (Some(database_path), Some(entry_id)) =
+                        (&args.history_db, history_entry_id)
+                    {
                             update_history(
                                 database_path,
                                 entry_id,
