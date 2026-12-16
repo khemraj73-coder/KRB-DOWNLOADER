@@ -43,7 +43,7 @@ Replace the Python desktop application and its Python runtime dependencies with 
 
 ## Initial alpha implementation
 
-The current Rust alpha provides an HTTP(S) streaming CLI, SQLite-backed transfer history/settings foundation, bounded queue execution, validator-checked single-stream resume and an early eframe/egui desktop preview. It is intentionally not feature complete and must not be presented as a stable replacement. The desktop preview in `rust/src/gui.rs` delegates work to a child CLI process and currently lacks in-window pause/resume/cancel, live per-item progress and full queue management. The current implementation is a single Rust crate under `rust/`; any future multi-crate split is optional and must not be described as already implemented. Performance budgets, visual rules, renderer scope, and measurement gates are defined in [the Performance and UI Standard](PERFORMANCE_UI_STANDARD.md). Each feature must be ported with tests before the stable release is considered.
+The current Rust alpha provides an HTTP(S) streaming CLI, SQLite-backed transfer history/settings foundation, bounded queue execution, validator-checked single-stream resume and an early eframe/egui desktop preview with byte-progress display. It is intentionally not feature complete and must not be presented as a stable replacement. The desktop preview in `rust/src/gui.rs` delegates work to a child CLI process and currently lacks in-window pause/resume/cancel, per-item progress and full queue management. The current implementation is a single Rust crate under `rust/`; any future multi-crate split is optional and must not be described as already implemented. Performance budgets, visual rules, renderer scope, and measurement gates are defined in [the Performance and UI Standard](PERFORMANCE_UI_STANDARD.md). Each feature must be ported with tests before the stable release is considered.
 
 
 ## Implemented Rust foundation (December 2026)
@@ -63,6 +63,9 @@ The SQLite module is an initial persistence layer, not completion of the full st
 
 
 ## Python-to-Rust cutover gates
+
+The feature-by-feature comparison against the current Python product is maintained in [RUST_PARITY_AUDIT.md](RUST_PARITY_AUDIT.md). Treat that matrix as a mandatory review checklist and update it whenever either implementation changes.
+
 
 The Python implementation remains the stable application until **all** gates below are checked against the exact candidate commit. A green Rust unit-test matrix alone is not enough to replace it.
 
