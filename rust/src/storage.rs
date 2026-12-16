@@ -157,6 +157,36 @@ impl Storage {
         Ok(self.connection.last_insert_rowid())
     }
 
+    /// Record the server-reported total size once it becomes known.
+    ///
+    /// Returns false when the history entry does not exist. A total smaller than
+    /// already persisted progress is rejected without changing the row.
+    pub fn set_download_total(&self, id: i64, total_bytes: u64) -> Result<bool> {
+        let total_bytes = to_sqlite_integer(total_bytes)?;
+        let changed = self.connection.execute(
+            "UPDATE download_history
+             SET total_bytes = ?2
+             WHERE id = ?1 AND downloaded_bytes <= ?2",
+            params![id, total_bytes],
+        )?;
+        if changed > 0 {
+            return Ok(true);
+        }
+
+        let existing_progress: Option<i64> = self.connection.query_row(
+            "SELECT downloaded_bytes FROM download_history WHERE id = ?1",
+            [id],
+            |row| row.get(0),
+        ).optional()?;
+        match existing_progress {
+            Some(downloaded) if downloaded > total_bytes => {
+                bail!("Known total cannot be smaller than already downloaded bytes")
+            }
+            Some(_) => Ok(true),
+            None => Ok(false),
+        }
+    }
+
     /// Update byte progress and lifecycle status for an existing history entry.
     ///
     /// A missing ID returns `false`. Invalid statuses and byte counts that exceed
@@ -397,6 +427,31 @@ mod tests {
     }
 
     #[test]
+    #[test]
+    fn records_server_total_and_rejects_total_below_progress() {
+        let path = test_database("total-size");
+        let storage = Storage::open(&path).unwrap();
+        let id = storage.record_download(NewDownloadRecord {
+            source_url: "https://example.test/file",
+            destination: Path::new("file"),
+            total_bytes: None,
+            downloaded_bytes: 0,
+            status: "queued",
+            finished_at: None,
+        }).unwrap();
+
+        assert!(storage.set_download_total(id, 100).unwrap());
+        assert!(storage.update_download_progress(id, 40, "downloading", None).unwrap());
+        assert!(storage.set_download_total(id, 39).is_err());
+        assert!(!storage.set_download_total(id + 999, 100).unwrap());
+        let entry = storage.list_history(10).unwrap().remove(0);
+        assert_eq!(entry.total_bytes, Some(100));
+        assert_eq!(entry.downloaded_bytes, 40);
+
+        drop(storage);
+        let _ = std::fs::remove_file(&path);
+    }
+
     fn updates_download_progress_and_rejects_inconsistent_updates() {
         let path = test_database("progress");
         let storage = Storage::open(&path).unwrap();
