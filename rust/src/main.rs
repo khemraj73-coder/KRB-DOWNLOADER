@@ -510,13 +510,14 @@ async fn main() -> Result<()> {
         let worker_retry_policy = retry_policy;
         let worker_bandwidth_limiter = bandwidth_limiter.clone();
         let scheduler_cancellation = cancellation.clone();
+        let worker_cancellation_seed = cancellation.clone();
         let outcomes = queue
             .run_workers_with_cancellation(
                 move |id| {
                     let url = url_by_id.get(&id).cloned();
                     let history_db = history_db.clone();
                     let worker_bandwidth_limiter = worker_bandwidth_limiter.clone();
-                    let mut worker_cancellation = cancellation.clone();
+                    let worker_cancellation = worker_cancellation_seed.clone();
                     async move {
                         let url = url.context("Queue item has no associated URL")?;
                         download_one(
