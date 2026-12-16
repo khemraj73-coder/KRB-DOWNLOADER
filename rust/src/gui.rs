@@ -40,6 +40,7 @@ struct DownloaderApp {
     output: String,
     history_db: PathBuf,
     running: bool,
+    max_concurrent: u8,
     status: String,
     logs: VecDeque<String>,
     history: Vec<DownloadHistoryEntry>,
@@ -59,6 +60,7 @@ impl Default for DownloaderApp {
             output: String::new(),
             history_db,
             running: false,
+            max_concurrent: 3,
             status: "Ready".to_owned(),
             logs: VecDeque::new(),
             history: Vec::new(),
@@ -88,9 +90,19 @@ impl DownloaderApp {
     }
 
     fn start_download(&mut self) {
-        let url = self.url.trim().to_owned();
-        if url.is_empty() {
-            self.status = "Enter an HTTP or HTTPS URL first.".to_owned();
+        let urls: Vec<String> = self
+            .url
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with('#'))
+            .map(str::to_owned)
+            .collect();
+        if urls.is_empty() {
+            self.status = "Enter at least one HTTP or HTTPS URL.".to_owned();
+            return;
+        }
+        if urls.len() > 1 && !self.output.trim().is_empty() {
+            self.status = "A shared output filename cannot be used for a queue.".to_owned();
             return;
         }
         if self.running {
@@ -107,6 +119,7 @@ impl DownloaderApp {
         };
         let database = self.history_db.clone();
         let output = self.output.trim().to_owned();
+        let max_concurrent = self.max_concurrent;
         let sender = self.sender.clone();
 
         self.running = true;
@@ -116,13 +129,39 @@ impl DownloaderApp {
         thread::spawn(move || {
             let mut command = Command::new(executable);
             command
-                .arg(&url)
                 .arg("--history-db")
                 .arg(&database)
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
-            if !output.is_empty() {
-                command.arg("--output").arg(output);
+            if urls.len() == 1 {
+                command.arg(&urls[0]);
+                if !output.is_empty() {
+                    command.arg("--output").arg(output);
+                }
+            } else {
+                let queue_file = database
+                    .parent()
+                    .unwrap_or_else(|| std::path::Path::new("."))
+                    .join("queue.txt");
+                if let Some(parent) = queue_file.parent() {
+                    if let Err(error) = std::fs::create_dir_all(parent) {
+                        let _ = sender.send(UiEvent::Finished(format!(
+                            "Could not create queue directory: {error}"
+                        )));
+                        return;
+                    }
+                }
+                if let Err(error) = std::fs::write(&queue_file, urls.join("\\n")) {
+                    let _ = sender.send(UiEvent::Finished(format!(
+                        "Could not save queue file: {error}"
+                    )));
+                    return;
+                }
+                command
+                    .arg("--queue-file")
+                    .arg(queue_file)
+                    .arg("--max-concurrent")
+                    .arg(max_concurrent.to_string());
             }
 
             let mut child = match command.spawn() {
@@ -205,21 +244,24 @@ impl eframe::App for DownloaderApp {
         egui::CentralPanel::default().show(context, |ui| {
             ui.add_space(8.0);
             ui.heading("New download");
-            ui.label("Paste a direct HTTP or HTTPS file URL.");
+            ui.label("Paste one direct HTTP or HTTPS URL per line. Multiple URLs run as a queue.");
             ui.add(
-                egui::TextEdit::singleline(&mut self.url)
+                egui::TextEdit::multiline(&mut self.url)
                     .hint_text("https://example.com/file.zip")
-                    .desired_width(f32::INFINITY),
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(3),
             );
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.label("Save as (optional)");
+                ui.label("Save as (single download only)");
                 ui.add(
                     egui::TextEdit::singleline(&mut self.output)
                         .hint_text("file.zip")
                         .desired_width(260.0),
                 );
-                let button = ui.add_enabled(!self.running, egui::Button::new("Start download"));
+                ui.label("Workers");
+                ui.add(egui::Slider::new(&mut self.max_concurrent, 1..=16));
+                let button = ui.add_enabled(!self.running, egui::Button::new("Start download / queue"));
                 if button.clicked() {
                     self.start_download();
                 }
@@ -264,7 +306,7 @@ impl eframe::App for DownloaderApp {
 
             ui.separator();
             ui.weak(format!("History database: {}", self.history_db.display()));
-            ui.weak("This preview supports one active transfer. Pause, resume, cancel and multi-item queue controls are not yet available in this window.");
+            ui.weak("This preview supports a single transfer or a batch queue. Pause, resume, cancel, per-item controls and a live progress bar are not yet available in this window.");
         });
     }
 }
