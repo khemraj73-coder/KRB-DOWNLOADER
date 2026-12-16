@@ -876,6 +876,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn parses_queue_files_and_ignores_blank_lines_and_comments() {
+        let urls = parse_queue_text(
+            "# downloads\n\nhttps://example.test/a.zip\n  https://example.test/b.zip  \n",
+        )
+        .unwrap();
+        assert_eq!(
+            urls,
+            vec![
+                "https://example.test/a.zip".to_owned(),
+                "https://example.test/b.zip".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_or_empty_queue_files() {
+        assert!(parse_queue_text("# no jobs yet\n\n").is_err());
+        assert!(parse_queue_text("https://example.test/a.zip\nftp://example.test/b.zip").is_err());
+    }
+
+    #[test]
     fn rejects_truncated_downloads_when_length_is_known() {
         assert!(validate_received_length(99, Some(100)).is_err());
         assert!(validate_received_length(101, Some(100)).is_err());
