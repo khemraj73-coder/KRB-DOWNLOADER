@@ -90,3 +90,21 @@ See [the migration plan](../docs/RUST_MIGRATION_PLAN.md).
 
 
 Windows packaging uses a per-user install under `%LOCALAPPDATA%\\Programs\\KRB DOWNLOADER` and keeps the SQLite user-data directory separate from the application binaries so uninstall does not remove download history or preferences.
+
+
+## Import data from the Python edition
+
+The migration utility imports the legacy settings.json and history.sqlite3 into a new Rust SQLite database. **Close the Python app first.** It creates a timestamped backup folder beside the Python data directory before writing anything to the Rust database. It never deletes the Python source files.
+
+From the repository root:
+
+\`\`\`sh
+cd rust
+cargo run --release --bin krb-import-python -- "<PYTHON_DATA_DIRECTORY>" "<RUST_HISTORY_DATABASE>"
+\`\`\`
+
+For example, on Windows, the Python data directory is normally %LOCALAPPDATA%\\KRB DOWNLOADER; if portable.flag is beside the Python executable, use the adjacent data directory instead. Select the Rust history database path used by the new installation as the second argument.
+
+The importer preserves the complete safe settings object under legacy.python_settings, maps supported language/theme/concurrency/bandwidth preferences into app.preferences, and archives legacy history rows in legacy_download_history with their original string IDs, category, state and timestamp strings. Rust's normal history table remains separate because its numeric IDs and schema differ. Credentials, signed/query URLs and fragment-bearing URLs are skipped; free-form error text is not imported because it may contain secrets. The import fingerprint prevents importing the same source snapshot twice. A changed source snapshot can be imported as a new batch.
+
+This is an initial data-preservation migration, not yet a UI history merge. The legacy history archive is retained in SQLite for later display/export work. Always keep the generated backup until the Rust app has been verified with the migrated database.
