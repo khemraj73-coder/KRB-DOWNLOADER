@@ -163,7 +163,7 @@ impl DownloadQueue {
     pub async fn run_workers_with_cancellation<F, Fut>(
         &mut self,
         worker: F,
-        mut cancellation: tokio::sync::watch::Receiver<bool>,
+        cancellation: tokio::sync::watch::Receiver<bool>,
     ) -> Vec<QueueOutcome>
     where
         F: Fn(String) -> Fut,
