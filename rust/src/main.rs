@@ -503,6 +503,20 @@ async fn main() -> Result<()> {
             }
         });
     }
+    let (pause_tx, pause_receiver) = watch::channel(false);
+    if let Some(pause_path) = std::env::var_os("KRB_DOWNLOADER_PAUSE_FILE").map(PathBuf::from) {
+        tokio::spawn(async move {
+            let mut last_state = false;
+            loop {
+                let paused = fs::try_exists(&pause_path).await.unwrap_or(false);
+                if paused != last_state {
+                    let _ = pause_tx.send(paused);
+                    last_state = paused;
+                }
+                sleep(Duration::from_millis(100)).await;
+            }
+        });
+    }
     let settings = load_settings(args.history_db.clone()).await?;
     settings.validate()?;
     let retry_policy = retry_policy_from_settings(&settings);
@@ -646,10 +660,11 @@ async fn main() -> Result<()> {
         let worker_retry_policy = retry_policy;
         let worker_bandwidth_limiter = bandwidth_limiter.clone();
         let scheduler_cancellation = cancellation.clone();
+        let scheduler_pause = pause_receiver.clone();
         let worker_cancellation_seed = cancellation.clone();
         let checkpoint_database_for_worker = checkpoint_database.clone();
         let outcomes = queue
-            .run_workers_with_cancellation_and_checkpoint(
+            .run_workers_with_pause_and_checkpoint(
                 move |id| {
                     let url = url_by_id.get(&id).cloned();
                     let job = worker_job_by_id.get(&id).cloned();
@@ -679,6 +694,7 @@ async fn main() -> Result<()> {
                     }
                 },
                 scheduler_cancellation,
+                scheduler_pause,
                 move |queue_state| {
                     let Some(database) = checkpoint_database_for_worker.as_ref() else {
                         return Ok(());
