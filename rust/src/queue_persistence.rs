@@ -226,12 +226,12 @@ mod tests {
             PersistedDownloadJob {
                 id: "job-1".to_owned(),
                 source_url: "https://example.test/files/one.zip".to_owned(),
-                destination: "downloads/one.zip".to_owned(),
+                destination: "one.zip".to_owned(),
             },
             PersistedDownloadJob {
                 id: "job-2".to_owned(),
                 source_url: "http://example.test/two.bin".to_owned(),
-                destination: "downloads/two.bin".to_owned(),
+                destination: "two.bin".to_owned(),
             },
         ];
         save_download_jobs(&jobs, &storage).unwrap();
@@ -257,7 +257,7 @@ mod tests {
             let job = PersistedDownloadJob {
                 id: "job".to_owned(),
                 source_url: source_url.to_owned(),
-                destination: "downloads/file.zip".to_owned(),
+                destination: "file.zip".to_owned(),
             };
             assert!(
                 save_download_jobs(&[job], &storage).is_err(),
@@ -296,14 +296,14 @@ mod tests {
         let valid = PersistedDownloadJob {
             id: "job".to_owned(),
             source_url: "https://example.test/file".to_owned(),
-            destination: "downloads/file".to_owned(),
+            destination: "file".to_owned(),
         };
         let mut invalid_id = valid.clone();
         invalid_id.id = "job\nmalicious".to_owned();
         assert!(save_download_jobs(&[invalid_id], &storage).is_err());
 
         let mut invalid_destination = valid;
-        invalid_destination.destination = "downloads/file\0hidden".to_owned();
+        invalid_destination.destination = "file\0hidden".to_owned();
         assert!(save_download_jobs(&[invalid_destination], &storage).is_err());
         assert!(restore_download_jobs(&storage).unwrap().is_none());
         drop(storage);
@@ -348,7 +348,7 @@ mod tests {
         let corrupted = vec![PersistedDownloadJob {
             id: "job".to_owned(),
             source_url: "https://example.test/file?token=secret".to_owned(),
-            destination: "downloads/file".to_owned(),
+            destination: "file".to_owned(),
         }];
         storage
             .set_setting(DOWNLOAD_JOBS_SETTING_KEY, &corrupted)
@@ -497,7 +497,7 @@ mod atomic_snapshot_tests {
         PersistedDownloadJob {
             id: id.to_owned(),
             source_url: url.to_owned(),
-            destination: format!("downloads/{id}.bin"),
+            destination: format!("{id}.bin"),
         }
     }
 
