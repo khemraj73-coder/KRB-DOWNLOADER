@@ -36,9 +36,9 @@ The current implementation is a single Rust crate under `rust/`, not the multi-c
 - [ ] FTP/FTPS certificate validation and explicit plaintext FTP opt-in.
 - [ ] Finite unencrypted HLS only; reject DRM/encrypted/live/unsupported playlists.
 - [ ] Authenticated loopback handoff; explicit browser user action; origin and CSRF protections.
-- [x] CLI, native desktop preview and Windows x64 packaging with automated install/uninstall smoke test; [ ] manual Windows 10/11 GUI, upgrade and data-preservation QA.
+- [x] CLI, native desktop preview and Windows x64 packaging; automated Windows install/uninstall smoke test and SHA-256 artifact generation passed on candidate `dbeae899d409311bf69e7f33f2fdb7cb64143119` (workflow run `49851531142`); [ ] manual Windows 10/11 GUI, upgrade and data-preservation QA.
 - [ ] Browser extension E2E tests for Chromium and Firefox.
-- [x] Unit, integration and security CI checks pass on the current candidate; [ ] property/fuzz and cross-platform race testing remain.
+- [x] Rust formatting, all-target tests, Clippy with warnings denied, and release builds passed on Linux, Windows and macOS for candidate `dbeae899d409311bf69e7f33f2fdb7cb64143119`; General CI and Security Audit also passed. [ ] Property/fuzz and cross-platform race testing remain.
 - [ ] Dependency/license audit, privacy review, manual QA and maintainer sign-off.
 
 ## Initial alpha implementation
@@ -54,8 +54,8 @@ The current Rust alpha provides an HTTP(S) streaming CLI, SQLite-backed transfer
 - [x] History deliberately stores only source origin and path; URL credentials, query strings and fragments are excluded to avoid retaining passwords and signed tokens.
 - [ ] Add import/migration from existing Python settings and history formats.
 - [x] Connect opt-in SQLite history to CLI download creation, progress checkpoints, cancellation, stream failure and completion.
-- [x] Complete the Rust format, test, Clippy and release-build matrix on Linux, Windows and macOS for candidate `5a7c50e260b6a145fc2ca66a0c8da85e9ae93979` (run `49750878890`).
-- [x] Generate and commit `rust/Cargo.lock`; validate locked dependency resolution and reproducible builds on the current candidate CI matrix.
+- [x] Complete the Rust format, test, Clippy and release-build matrix on Linux, Windows and macOS for candidate `dbeae899d409311bf69e7f33f2fdb7cb64143119` (Rust rewrite CI run `49851546039`).
+- [x] Generate and commit `rust/Cargo.lock`; validate locked dependency resolution and reproducible builds on candidate `dbeae899d409311bf69e7f33f2fdb7cb64143119`.
 - [ ] Import/migrate Python settings and history without losing user data; document backup and rollback.
 - [ ] Expose persistent settings through the CLI/desktop app and recover stale in-progress history entries after an unclean exit.
 
