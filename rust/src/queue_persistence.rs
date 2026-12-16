@@ -486,14 +486,22 @@ mod atomic_snapshot_tests {
         ];
         save_restorable_queue(&queue, &jobs, &storage).unwrap();
 
-        let (restored, restored_jobs) =
-            restore_restorable_queue(&storage).unwrap().unwrap();
+        let (restored, restored_jobs) = restore_restorable_queue(&storage).unwrap().unwrap();
         assert_eq!(restored.max_concurrent(), 3);
         assert_eq!(
-            restored.items().iter().map(|item| item.id.as_str()).collect::<Vec<_>>(),
+            restored
+                .items()
+                .iter()
+                .map(|item| item.id.as_str())
+                .collect::<Vec<_>>(),
             vec!["first", "second", "third"]
         );
-        assert!(restored.items().iter().all(|item| item.state == DownloadState::Queued));
+        assert!(
+            restored
+                .items()
+                .iter()
+                .all(|item| item.state == DownloadState::Queued)
+        );
         assert_eq!(restored_jobs, jobs);
 
         clear_restorable_queue(&storage).unwrap();
