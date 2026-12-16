@@ -545,11 +545,11 @@ impl eframe::App for DownloaderApp {
                     self.start_download();
                 }
                 let pause_button = ui.add_enabled(
-                    self.running && self.queue_mode && !self.cancel_requested,
+                    self.running && !self.cancel_requested,
                     egui::Button::new(if self.pause_requested {
-                        localized(self.language, "Resume queue", "सूची पुनः सुरु गर्नुहोस्", "कतार फिर शुरू करें")
+                        localized(self.language, "Resume", "पुनः सुरु गर्नुहोस्", "फिर शुरू करें")
                     } else {
-                        localized(self.language, "Pause queue", "सूची रोक्नुहोस्", "कतार रोकें")
+                        localized(self.language, "Pause", "रोक्नुहोस्", "रोकें")
                     }),
                 );
                 if pause_button.clicked() {
@@ -558,7 +558,7 @@ impl eframe::App for DownloaderApp {
                             match std::fs::remove_file(path) {
                                 Ok(()) => {
                                     self.pause_requested = false;
-                                    self.status = "Queue resumed; new downloads may start.".to_owned();
+                                    self.status = "Resumed; the active transfer continues from its saved stream position.".to_owned();
                                 }
                                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                                     self.pause_requested = false;
@@ -570,7 +570,7 @@ impl eframe::App for DownloaderApp {
                             match std::fs::write(path, b"pause") {
                                 Ok(()) => {
                                     self.pause_requested = true;
-                                    self.status = "Queue paused; active downloads will finish before waiting.".to_owned();
+                                    self.status = "Paused; active transfer streams are suspended and the queue will not start new jobs.".to_owned();
                                 }
                                 Err(error) => self.status = format!("Could not pause queue: {error}"),
                             }
