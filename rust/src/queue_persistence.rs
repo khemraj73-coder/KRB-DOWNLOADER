@@ -55,6 +55,11 @@ pub fn restore_pending_queue(storage: &Storage) -> Result<Option<DownloadQueue>>
     Ok(Some(queue))
 }
 
+/// Delete the saved pending-queue snapshot after the user clears the queue.
+pub fn clear_pending_queue(storage: &Storage) -> Result<()> {
+    storage.delete_setting(QUEUE_SETTING_KEY)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,6 +101,23 @@ mod tests {
         assert_eq!(restored.items()[1].id, "third");
         assert_eq!(restored.items()[1].state, DownloadState::Queued);
 
+        drop(storage);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+
+    #[test]
+    fn clearing_snapshot_removes_saved_queue() {
+        let path = database_path();
+        let storage = Storage::open(&path).unwrap();
+        let mut queue = DownloadQueue::new(1).unwrap();
+        queue.enqueue("pending").unwrap();
+        save_pending_queue(&queue, &storage).unwrap();
+        assert!(restore_pending_queue(&storage).unwrap().is_some());
+
+        clear_pending_queue(&storage).unwrap();
+        assert!(restore_pending_queue(&storage).unwrap().is_none());
         drop(storage);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
