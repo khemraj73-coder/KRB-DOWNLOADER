@@ -263,7 +263,7 @@ impl DownloaderApp {
                             Ok(count) => count,
                         };
                         pending.push_str(&String::from_utf8_lossy(&buffer[..count]));
-                        while let Some(index) = pending.find(|ch| ch == '\r' || ch == '\n') {
+                        while let Some(index) = pending.find(['\r', '\n']) {
                             let line: String = pending.drain(..index).collect();
                             let delimiter = pending.chars().next();
                             if delimiter.is_some() {
@@ -321,32 +321,6 @@ impl DownloaderApp {
                 }
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::parse_progress_line;
-
-    #[test]
-    fn parses_progress_with_known_total() {
-        assert_eq!(
-            parse_progress_line("Downloaded 512/1024 bytes (50.0%)"),
-            Some((512, Some(1024)))
-        );
-    }
-
-    #[test]
-    fn parses_progress_without_known_total() {
-        assert_eq!(
-            parse_progress_line("Downloaded 2048 bytes"),
-            Some((2048, None))
-        );
-    }
-
-    #[test]
-    fn ignores_non_progress_output() {
-        assert_eq!(parse_progress_line("Connecting to example.com"), None);
     }
 }
 
@@ -533,3 +507,30 @@ impl eframe::App for DownloaderApp {
         });
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::parse_progress_line;
+
+    #[test]
+    fn parses_progress_with_known_total() {
+        assert_eq!(
+            parse_progress_line("Downloaded 512/1024 bytes (50.0%)"),
+            Some((512, Some(1024)))
+        );
+    }
+
+    #[test]
+    fn parses_progress_without_known_total() {
+        assert_eq!(
+            parse_progress_line("Downloaded 2048 bytes"),
+            Some((2048, None))
+        );
+    }
+
+    #[test]
+    fn ignores_non_progress_output() {
+        assert_eq!(parse_progress_line("Connecting to example.com"), None);
+    }
+}
+
