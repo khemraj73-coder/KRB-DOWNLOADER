@@ -162,11 +162,10 @@ mod tests {
         time::{SystemTime, UNIX_EPOCH},
     };
 
+    static NEXT_DATABASE_ID: AtomicU64 = AtomicU64::new(0);
+
     fn database_path() -> PathBuf {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
+        let nonce = NEXT_DATABASE_ID.fetch_add(1, Ordering::Relaxed);
         std::env::temp_dir().join(format!(
             "krb-queue-snapshot-{}-{nonce}.sqlite3",
             std::process::id()
