@@ -279,7 +279,7 @@ impl DownloaderApp {
                 Ok(status) if status.success() => "Download completed.".to_owned(),
                 Ok(_) if was_cancelled => {
                     "Download cancelled safely; resumable partial data was preserved.".to_owned()
-                },
+                }
                 Ok(status) => format!("Download process exited with {status}."),
                 Err(error) => format!("Could not wait for download process: {error}"),
             };
