@@ -33,8 +33,8 @@ use tokio::{
     about = "KRB DOWNLOADER — Rust edition"
 )]
 struct Args {
-    /// HTTP or HTTPS URL to download (omit when using --queue-file)
-    #[arg(required_unless_present = "queue_file", conflicts_with = "queue_file")]
+    /// Launch the native desktop interface\n    #[arg(long)]\n    gui: bool,\n    /// HTTP or HTTPS URL to download (omit when using --queue-file)
+    #[arg(required_unless_present_any = ["queue_file", "gui"], conflicts_with = "queue_file")]
     url: Option<String>,
     /// Output file path (defaults to the URL filename)
     #[arg(short, long)]
