@@ -686,7 +686,7 @@ impl eframe::App for DownloaderApp {
 
             ui.separator();
             ui.weak(format!("{}: {}", localized(self.language, "History database", "इतिहास डाटाबेस", "इतिहास डेटाबेस"), self.history_db.display()));
-            ui.weak(localized(self.language, "Saved queues can be restored, reordered and edited. Pause stops new queue admissions while already-running downloads finish; Resume starts the remaining queue.", "सुरक्षित सूची पुनः सुरु गर्न, क्रम मिलाउन र सम्पादन गर्न सकिन्छ। रोक्दा हाल चलिरहेका डाउनलोड पूरा हुन्छन् र नयाँ डाउनलोड रोकिन्छन्।", "सहेजी कतार को फिर शुरू, क्रमबद्ध और संपादित किया जा सकता है। रोकने पर चल रहे डाउनलोड पूरे होंगे और नए डाउनलोड रुकेंगे।"));
+            ui.weak(localized(self.language, "Saved queues can be restored, reordered and edited. Pause stops new queue admissions while already-running downloads finish; Resume starts the remaining queue.", "सुरक्षित सूची पुनः सुरु गर्न, क्रम मिलाउन र सम्पादन गर्न सकिन्छ। रोक्दा सक्रिय डाउनलोड सुरक्षित बिन्दुमा रोकिन्छन् र नयाँ डाउनलोड सुरु हुँदैनन्।", "सहेजी कतार को फिर शुरू, क्रमबद्ध और संपादित किया जा सकता है। रोकने पर सक्रिय डाउनलोड सुरक्षित सीमा पर रुकते हैं और नए डाउनलोड शुरू नहीं होते।"));
         });
     }
 }
