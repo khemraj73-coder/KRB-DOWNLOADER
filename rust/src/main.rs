@@ -244,9 +244,9 @@ async fn send_with_retry(
                 tokio::select! {
                     _ = sleep(delay) => {},
                     signal = cancellation.changed() => {
-                signal.context("Cancellation channel closed")?;
-                bail!("Download cancelled by user");
-            }
+                        signal.context("Cancellation channel closed")?;
+                        bail!("Download cancelled by user");
+                    }
                 }
             }
             Ok(response) => return Ok(response),
@@ -511,29 +511,32 @@ async fn main() -> Result<()> {
         let worker_bandwidth_limiter = bandwidth_limiter.clone();
         let scheduler_cancellation = cancellation.clone();
         let outcomes = queue
-            .run_workers_with_cancellation(move |id| {
-                let url = url_by_id.get(&id).cloned();
-                let history_db = history_db.clone();
-                let worker_bandwidth_limiter = worker_bandwidth_limiter.clone();
-                let mut worker_cancellation = cancellation.clone();
-                async move {
-                    let url = url.context("Queue item has no associated URL")?;
-                    download_one(
-                        Args {
-                            url: Some(url),
-                            output: None,
-                            timeout,
-                            history_db,
-                            queue_file: None,
-                            max_concurrent: None,
-                        },
-                        worker_retry_policy,
-                        worker_bandwidth_limiter,
-                        worker_cancellation,
-                    )
-                    .await
-                }
-            }, scheduler_cancellation)
+            .run_workers_with_cancellation(
+                move |id| {
+                    let url = url_by_id.get(&id).cloned();
+                    let history_db = history_db.clone();
+                    let worker_bandwidth_limiter = worker_bandwidth_limiter.clone();
+                    let mut worker_cancellation = cancellation.clone();
+                    async move {
+                        let url = url.context("Queue item has no associated URL")?;
+                        download_one(
+                            Args {
+                                url: Some(url),
+                                output: None,
+                                timeout,
+                                history_db,
+                                queue_file: None,
+                                max_concurrent: None,
+                            },
+                            worker_retry_policy,
+                            worker_bandwidth_limiter,
+                            worker_cancellation,
+                        )
+                        .await
+                    }
+                },
+                scheduler_cancellation,
+            )
             .await;
 
         let mut failures = 0;
@@ -668,9 +671,19 @@ async fn download_one(
             Ok(response) => response,
             Err(error) => {
                 if *cancellation.borrow() {
-                    mark_history_cancelled(args.history_db.as_deref(), history_entry_id, metadata.offset).await?;
+                    mark_history_cancelled(
+                        args.history_db.as_deref(),
+                        history_entry_id,
+                        metadata.offset,
+                    )
+                    .await?;
                 } else {
-                    mark_history_failed(args.history_db.as_deref(), history_entry_id, metadata.offset).await?;
+                    mark_history_failed(
+                        args.history_db.as_deref(),
+                        history_entry_id,
+                        metadata.offset,
+                    )
+                    .await?;
                 }
                 return Err(error).context("Resume request failed");
             }
@@ -701,7 +714,9 @@ async fn download_one(
         if sidecar.exists() {
             bail!("Resume metadata exists without its partial file; refusing an unsafe restart");
         }
-        let response = match send_with_retry(client.get(parsed), retry_policy, &mut cancellation).await {
+        let response = match send_with_retry(client.get(parsed), retry_policy, &mut cancellation)
+            .await
+        {
             Ok(response) => response,
             Err(error) => {
                 if *cancellation.borrow() {
@@ -878,7 +893,8 @@ async fn download_one(
                         return Err(error).context("Could not prepare automatic resume request");
                     }
                 };
-                let resumed = match send_with_retry(request, retry_policy, &mut cancellation).await {
+                let resumed = match send_with_retry(request, retry_policy, &mut cancellation).await
+                {
                     Ok(response) => response,
                     Err(error) => {
                         if *cancellation.borrow() {
@@ -886,7 +902,8 @@ async fn download_one(
                                 args.history_db.as_deref(),
                                 history_entry_id,
                                 progress.received_bytes,
-                            ).await?;
+                            )
+                            .await?;
                         } else {
                             mark_history_failed(
                                 args.history_db.as_deref(),
