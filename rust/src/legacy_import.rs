@@ -306,7 +306,7 @@ mod tests {
 
         fs::write(
             &settings_path,
-            r#"{"language":"ne","theme":"dark","max_concurrent":5,"speed_limit_bps":0,"download_directory":"D:/Downloads","api_token":"must-not-import"}"#,
+            r#"{"language":"ne","theme":"dark","max_concurrent":5,"speed_limit_bps":0,"download_directory":"D:/Downloads","api_token":"must-not-import","integrations":{"refresh_token":"nested-secret","label":"safe"}}"#,
         ).unwrap();
 
         let legacy = Connection::open(&history_path).unwrap();
@@ -352,6 +352,8 @@ mod tests {
             [], |row| row.get(0)
         ).unwrap();
         assert!(!raw_settings.contains("api_token"));
+        assert!(!raw_settings.contains("nested-secret"));
+        assert!(raw_settings.contains("safe"));
         let preferences: Value = serde_json::from_str(&target.query_row::<String,_,_>(
             "SELECT value_json FROM app_settings WHERE key='app.preferences'",
             [], |row| row.get(0)
