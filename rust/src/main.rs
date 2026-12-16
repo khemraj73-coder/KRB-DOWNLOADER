@@ -641,6 +641,7 @@ async fn main() -> Result<()> {
         }
 
         let timeout = args.timeout;
+        let worker_job_by_id = job_by_id.clone();
         let history_db = args.history_db.clone();
         let worker_retry_policy = retry_policy;
         let worker_bandwidth_limiter = bandwidth_limiter.clone();
@@ -650,15 +651,17 @@ async fn main() -> Result<()> {
             .run_workers_with_cancellation_and_checkpoint(
                 move |id| {
                     let url = url_by_id.get(&id).cloned();
+                    let job = worker_job_by_id.get(&id).cloned();
                     let history_db = history_db.clone();
                     let worker_bandwidth_limiter = worker_bandwidth_limiter.clone();
                     let worker_cancellation = worker_cancellation_seed.clone();
                     async move {
                         let url = url.context("Queue item has no associated URL")?;
+                        let job = job.context("Queue item has no associated descriptor")?;
                         download_one(
                             Args {
                                 url: Some(url),
-                                output: None,
+                                output: Some(PathBuf::from(job.destination)),
                                 timeout,
                                 history_db,
                                 queue_file: None,
