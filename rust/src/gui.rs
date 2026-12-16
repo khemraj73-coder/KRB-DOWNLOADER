@@ -60,10 +60,9 @@ fn default_history_db_path() -> PathBuf {
         let base = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
-        return base
-            .join("KRB DOWNLOADER")
+        base.join("KRB DOWNLOADER")
             .join(".krb-downloader")
-            .join("history.sqlite3");
+            .join("history.sqlite3")
     }
     #[cfg(not(windows))]
     {
