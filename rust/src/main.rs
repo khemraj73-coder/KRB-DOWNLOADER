@@ -668,7 +668,7 @@ async fn download_one(args: Args) -> Result<()> {
                 if !can_resume || stream_retries + 1 >= retry_policy.attempts() {
                     let resumable = if can_resume {
                         sync_resume_checkpoint(
-                            &mut file, &sidecar, &args.url, &progress, total, &validator,
+                            &mut file, &sidecar, url, &progress, total, &validator,
                         )
                         .await?
                     } else {
@@ -697,11 +697,11 @@ async fn download_one(args: Args) -> Result<()> {
                 }
 
                 sync_resume_checkpoint(
-                    &mut file, &sidecar, &args.url, &progress, total, &validator,
+                    &mut file, &sidecar, url, &progress, total, &validator,
                 )
                 .await?;
                 let metadata = ResumeMetadata::new(
-                    &args.url,
+                    url,
                     progress.received_bytes,
                     total,
                     validator.0.clone(),
@@ -804,7 +804,7 @@ async fn download_one(args: Args) -> Result<()> {
         progress.record(chunk.len() as u64)?;
 
         if progress.received_bytes.saturating_sub(last_checkpoint) >= RESUME_CHECKPOINT_INTERVAL {
-            sync_resume_checkpoint(&mut file, &sidecar, &args.url, &progress, total, &validator)
+            sync_resume_checkpoint(&mut file, &sidecar, url, &progress, total, &validator)
                 .await?;
             last_checkpoint = progress.received_bytes;
             if let (Some(database_path), Some(entry_id)) = (&args.history_db, history_entry_id) {
@@ -832,7 +832,7 @@ async fn download_one(args: Args) -> Result<()> {
     if total.is_some_and(|total_bytes| progress.received_bytes < total_bytes)
         && progress.received_bytes > last_checkpoint
     {
-        sync_resume_checkpoint(&mut file, &sidecar, &args.url, &progress, total, &validator)
+        sync_resume_checkpoint(&mut file, &sidecar, url, &progress, total, &validator)
             .await?;
     }
 
