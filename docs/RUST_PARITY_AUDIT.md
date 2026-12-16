@@ -12,14 +12,14 @@ The candidate currently contains a direct HTTP(S) streaming engine, validator-ch
 
 ## Queue persistence implementation note
 
-`rust/src/queue_persistence.rs` now contains a tested SQLite snapshot serializer/restorer for queue IDs and the concurrency limit. It deliberately does not store source URLs or credentials. This helper is **not yet connected** to CLI queue execution or GUI startup, and the current snapshot alone cannot reconstruct the original URL-to-job mapping after restart. Therefore persistent queue recovery remains **not implemented for users** and must not be counted as parity until a privacy-safe, end-to-end recovery design is integrated and tested.
+The CLI now exposes `--resume-queue` and `--clear-queue` when `--history-db` is supplied. New queue-file runs persist queue order, concurrency and matching job descriptors in one SQLite setting; the scheduler checkpoints lifecycle transitions and restores interrupted active jobs as queued. Restored descriptors are revalidated before use, and the download engine independently validates its partial-file sidecar and remote validator before appending bytes. Signed/private URLs containing credentials, query parameters or fragments are deliberately rejected for persistence rather than written to SQLite. The desktop GUI does not yet expose queue restore/clear controls, and the integrated CLI lifecycle still requires cross-platform crash/restart integration tests before this can be considered release parity.
 
 ## User-visible feature comparison
 
 | Python product capability (main README and desktop app) | Rust candidate status | Cutover requirement |
 |---|---|---|
 | Direct HTTP/HTTPS downloads | Implemented in CLI and GUI | Cross-platform integration tests on final candidate |
-| Multi-URL queue | Implemented; bounded worker concurrency | GUI per-item queue view, retry/remove/reorder and queue recovery |
+| Multi-URL queue | CLI bounded worker concurrency with SQLite checkpoint/restore via `--resume-queue`; queue model supports waiting-item reorder/remove | GUI per-item queue view and end-to-end crash/restart tests |
 | Resume after interruption | Single-stream validator-checked resume | Crash/restart tests and Windows/macOS/Linux validation |
 | Multi-connection / segmented downloads | Not implemented | Implement with safe range validation and tests, or explicitly retire |
 | Live byte progress and speed display | GUI shows byte progress; no complete speed/graph UX | Per-item progress, speed, ETA and aggregate progress |
@@ -47,7 +47,7 @@ The candidate currently contains a direct HTTP(S) streaming engine, validator-ch
 - [ ] Review every current Python README, changelog, command-line option, desktop screen and extension workflow against this matrix.
 - [ ] Implement and test every retained capability; document every intentionally retired capability and its user impact.
 - [ ] Import Python settings and SQLite history without storing secrets; verify backup and rollback on copies of real-format test fixtures.
-- [ ] Commit `rust/Cargo.lock` and validate reproducible release builds.
+- [ ] Commit `rust/Cargo.lock` and validate reproducible release builds (lockfile is still absent).
 - [ ] Pass Rust format, test, Clippy and release-build jobs on Windows, macOS and Linux for the exact candidate SHA.
 - [ ] Complete real Windows 10/11 GUI smoke tests, installer lifecycle, keyboard/accessibility/HiDPI and security/license review.
 - [ ] Complete browser extension E2E and protocol interoperability tests if those capabilities are retained.
