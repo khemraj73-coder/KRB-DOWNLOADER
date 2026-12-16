@@ -833,7 +833,7 @@ async fn download_segmented(
     history_db: Option<&Path>,
     history_entry_id: Option<i64>,
 ) -> Result<bool> {
-    use reqwest::header::{ACCEPT_RANGES, CONTENT_RANGE, IF_RANGE, RANGE};
+    use reqwest::header::{ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, IF_RANGE, RANGE};
 
     let head = send_with_retry(client.head(url), retry_policy, &mut cancellation).await?;
     if head.status() != StatusCode::OK
@@ -845,7 +845,14 @@ async fn download_segmented(
     {
         return Ok(false);
     }
-    let Some(total) = head.content_length() else {
+    // reqwest may report an empty body length for HEAD even when the
+    // server correctly sends Content-Length for the corresponding GET.
+    let Some(total) = head
+        .headers()
+        .get(CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok())
+    else {
         return Ok(false);
     };
     if total < SEGMENTED_DOWNLOAD_MIN_SIZE {
