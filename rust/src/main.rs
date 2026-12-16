@@ -630,7 +630,10 @@ async fn main() -> Result<()> {
 
         if jobs.is_empty() {
             if args.resume_queue {
-                let database = args.history_db.clone().context("--history-db is required")?;
+                let database = args
+                    .history_db
+                    .clone()
+                    .context("--history-db is required")?;
                 tokio::task::spawn_blocking(move || -> Result<()> {
                     let storage = Storage::open(database)?;
                     clear_restorable_queue(&storage)
@@ -800,9 +803,15 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
-    download_one(args, retry_policy, bandwidth_limiter, cancellation, pause_receiver).await
+    download_one(
+        args,
+        retry_policy,
+        bandwidth_limiter,
+        cancellation,
+        pause_receiver,
+    )
+    .await
 }
-
 
 const SEGMENTED_DOWNLOAD_MIN_SIZE: u64 = 16 * 1024 * 1024;
 const SEGMENTED_DOWNLOAD_WORKERS: u64 = 4;
@@ -840,10 +849,7 @@ async fn download_segmented(
         return Ok(false);
     }
     let validator = response_validator(head.headers());
-    let if_range = validator
-        .0
-        .clone()
-        .or_else(|| validator.1.clone());
+    let if_range = validator.0.clone().or_else(|| validator.1.clone());
     let Some(if_range) = if_range else {
         return Ok(false);
     };
@@ -858,13 +864,22 @@ async fn download_segmented(
         .create_new(true)
         .open(temporary)
         .await
-        .with_context(|| format!("Could not create segmented temporary file: {}", temporary.display()))?;
+        .with_context(|| {
+            format!(
+                "Could not create segmented temporary file: {}",
+                temporary.display()
+            )
+        })?;
     output.set_len(total).await?;
     output.sync_data().await?;
     drop(output);
 
     let file = Arc::new(Mutex::new(
-        OpenOptions::new().write(true).read(true).open(temporary).await?,
+        OpenOptions::new()
+            .write(true)
+            .read(true)
+            .open(temporary)
+            .await?,
     ));
     let segment_size = total.div_ceil(SEGMENTED_DOWNLOAD_WORKERS);
     let mut tasks = futures_util::stream::FuturesUnordered::new();
@@ -900,7 +915,9 @@ async fn download_segmented(
                 .and_then(|value| value.to_str().ok())
                 .context("Segment response omitted a valid Content-Range")?;
             if actual_range != expected_range {
-                bail!("Segment Content-Range mismatch: expected {expected_range}, got {actual_range}");
+                bail!(
+                    "Segment Content-Range mismatch: expected {expected_range}, got {actual_range}"
+                );
             }
             if response.content_length() != Some(expected_bytes) {
                 bail!("Segment Content-Length does not match the requested byte range");
@@ -991,7 +1008,10 @@ async fn download_segmented(
     if let Err(error) = fs::remove_file(temporary).await {
         eprintln!("Warning: segmented download completed but temporary cleanup failed: {error}");
     }
-    eprintln!("\nCompleted with {SEGMENTED_DOWNLOAD_WORKERS} parallel range workers: {}", destination.display());
+    eprintln!(
+        "\nCompleted with {SEGMENTED_DOWNLOAD_WORKERS} parallel range workers: {}",
+        destination.display()
+    );
     Ok(true)
 }
 
@@ -1082,19 +1102,9 @@ async fn download_one(
             Err(error) => {
                 let _ = fs::remove_file(&temporary).await;
                 if *cancellation.borrow() {
-                    mark_history_cancelled(
-                        args.history_db.as_deref(),
-                        history_entry_id,
-                        0,
-                    )
-                    .await?;
+                    mark_history_cancelled(args.history_db.as_deref(), history_entry_id, 0).await?;
                 } else {
-                    mark_history_failed(
-                        args.history_db.as_deref(),
-                        history_entry_id,
-                        0,
-                    )
-                    .await?;
+                    mark_history_failed(args.history_db.as_deref(), history_entry_id, 0).await?;
                 }
                 return Err(error);
             }
@@ -1548,9 +1558,8 @@ mod tests {
     async fn pause_gate_waits_until_resume_signal() {
         let (pause_tx, mut paused) = watch::channel(true);
         let (_cancel_tx, mut cancellation) = watch::channel(false);
-        let waiter = tokio::spawn(async move {
-            wait_for_resume(&mut paused, &mut cancellation).await
-        });
+        let waiter =
+            tokio::spawn(async move { wait_for_resume(&mut paused, &mut cancellation).await });
 
         tokio::time::sleep(Duration::from_millis(20)).await;
         assert!(!waiter.is_finished());
@@ -1577,9 +1586,8 @@ mod tests {
         let (_cancel_tx, mut cancel_rx) = watch::channel(false);
 
         pause_tx.send(true).unwrap();
-        let wait = tokio::spawn(async move {
-            wait_for_resume(&mut pause_rx, &mut cancel_rx).await
-        });
+        let wait =
+            tokio::spawn(async move { wait_for_resume(&mut pause_rx, &mut cancel_rx).await });
         tokio::task::yield_now().await;
         assert!(!wait.is_finished());
 
