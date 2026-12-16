@@ -609,17 +609,69 @@ async fn main() -> Result<()> {
                     _ = sleep(delay) => {},
                     signal = &mut interrupt => {
                         signal.context("Could not listen for Ctrl-C")?;
+                        if let (Some(database_path), Some(entry_id)) = (&args.history_db, history_entry_id) {
+                            update_history(
+                                database_path,
+                                entry_id,
+                                progress.received_bytes,
+                                "cancelled",
+                                Some(unix_timestamp()?),
+                            )
+                            .await?;
+                        }
+                        state = state.transition(DownloadState::Cancelled)?;
+                        eprintln!("\\n{}: partial download retained for a future resume", state.label());
                         bail!("Download cancelled by user");
                     }
                 }
 
-                let request = apply_resume_headers(client.get(&args.url), &metadata)?;
-                let resumed = send_with_retry(request)
-                    .await
-                    .context("Automatic stream resume request failed")?;
-                let resumed_total =
-                    validate_resume_response(resumed.status(), resumed.headers(), &metadata)?;
+                let request = match apply_resume_headers(client.get(&args.url), &metadata) {
+                    Ok(request) => request,
+                    Err(error) => {
+                        mark_history_failed(
+                            args.history_db.as_deref(),
+                            history_entry_id,
+                            progress.received_bytes,
+                        )
+                        .await?;
+                        return Err(error).context("Could not prepare automatic resume request");
+                    }
+                };
+                let resumed = match send_with_retry(request).await {
+                    Ok(response) => response,
+                    Err(error) => {
+                        mark_history_failed(
+                            args.history_db.as_deref(),
+                            history_entry_id,
+                            progress.received_bytes,
+                        )
+                        .await?;
+                        return Err(error).context("Automatic stream resume request failed");
+                    }
+                };
+                let resumed_total = match validate_resume_response(
+                    resumed.status(),
+                    resumed.headers(),
+                    &metadata,
+                ) {
+                    Ok(total_bytes) => total_bytes,
+                    Err(error) => {
+                        mark_history_failed(
+                            args.history_db.as_deref(),
+                            history_entry_id,
+                            progress.received_bytes,
+                        )
+                        .await?;
+                        return Err(error).context("Automatic stream resume validation failed");
+                    }
+                };
                 if Some(resumed_total) != total {
+                    mark_history_failed(
+                        args.history_db.as_deref(),
+                        history_entry_id,
+                        progress.received_bytes,
+                    )
+                    .await?;
                     bail!("Remote file size changed during automatic stream resume");
                 }
 
