@@ -1,8 +1,6 @@
 use krb_downloader::{
     queue::DownloadQueue,
-    queue_persistence::{
-        PersistedDownloadJob, restore_restorable_queue, save_restorable_queue,
-    },
+    queue_persistence::{PersistedDownloadJob, restore_restorable_queue, save_restorable_queue},
     storage::Storage,
 };
 use std::{
@@ -61,19 +59,15 @@ fn cli_restores_saved_queue_and_clears_snapshot_after_completion() {
         let (mut head, _) = listener.accept().unwrap();
         let head_request = read_request(&mut head);
         assert!(head_request.starts_with("HEAD /file.bin HTTP/"));
-        head.write_all(
-            b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\n",
-        )
-        .unwrap();
+        head.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\n")
+            .unwrap();
         drop(head);
 
         let (mut get, _) = listener.accept().unwrap();
         let get_request = read_request(&mut get);
         assert!(get_request.starts_with("GET /file.bin HTTP/"));
-        get.write_all(
-            b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nsuccess",
-        )
-        .unwrap();
+        get.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nsuccess")
+            .unwrap();
     });
 
     let output = Command::new(env!("CARGO_BIN_EXE_krb-downloader"))
