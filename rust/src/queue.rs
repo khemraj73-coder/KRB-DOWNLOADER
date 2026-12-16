@@ -197,7 +197,9 @@ impl DownloadQueue {
                         succeeded: false,
                         error: Some(match transition {
                             Ok(()) => message,
-                            Err(state_error) => format!("{message}; state update failed: {state_error}"),
+                            Err(state_error) => {
+                                format!("{message}; state update failed: {state_error}")
+                            }
                         }),
                     });
                 }
@@ -253,7 +255,12 @@ mod tests {
         assert!(outcomes.iter().all(|outcome| outcome.succeeded));
         assert_eq!(peak.load(Ordering::SeqCst), 2);
         assert_eq!(queue.active_count(), 0);
-        assert!(queue.items().iter().all(|item| item.state == DownloadState::Completed));
+        assert!(
+            queue
+                .items()
+                .iter()
+                .all(|item| item.state == DownloadState::Completed)
+        );
     }
 
     #[tokio::test]
