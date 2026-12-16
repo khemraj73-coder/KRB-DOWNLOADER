@@ -38,7 +38,7 @@ Measure on a documented Windows 11 reference machine and record OS, CPU, RAM, bu
 - UI interaction latency: target < 100 ms for ordinary local actions.
 - UI progress refresh: 4–10 updates per second; do not redraw for every network chunk.
 - Download memory: bounded streaming; never buffer a complete file in RAM.
-- Default concurrency: 4 tasks, user-configurable with a safe upper bound.
+- Default concurrency: 3 tasks in the current Rust settings; user-configurable up to the validated limit of 16.
 - Runtime worker threads: explicitly bounded; do not automatically spawn one thread per CPU core without measurement.
 - Idle CPU: no busy polling; event-driven updates and timers only when required.
 - Release build: optimized, stripped where platform-safe, and benchmarked separately from debug builds.
