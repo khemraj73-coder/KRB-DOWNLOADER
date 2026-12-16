@@ -1,6 +1,6 @@
 # Rust 2.x feature-parity audit
 
-Last reviewed: 2026-12-16  
+Last reviewed: 2026-12-16 (verified candidate `5a7c50e260b6a145fc2ca66a0c8da85e9ae93979`)  
 Reference implementation: `main` (Python)  
 Candidate: `rust-v2-rewrite` (Rust 2024, alpha)
 
@@ -39,7 +39,7 @@ The CLI now exposes `--resume-queue` and `--clear-queue` when `--history-db` is 
 | First-run setup / disclaimer / folder selection | Not implemented in Rust preview | Port and test onboarding and destination selection |
 | Clipboard confirmation | Not implemented | Port with explicit user confirmation, or retire |
 | Browser extension / user-initiated handoff | Not implemented in Rust candidate | Secure native messaging/loopback design and Chromium/Firefox E2E, or retire |
-| Windows executable and installer | Windows x64 binary and Inno Setup per-user installer build/release workflow added; SHA-256 manifest generated; signing and real install/upgrade/uninstall QA not yet verified | Run installer workflow on exact release candidate, test clean install/upgrade/uninstall and data preservation; document unsigned status or sign binaries |
+| Windows executable and installer | Windows x64 binary and Inno Setup per-user installer built; automated install/uninstall smoke test and SHA-256 artifact generation passed on candidate `5a7c50e`; signing and manual Windows 10/11 install/upgrade/data-preservation QA remain unverified | Complete manual clean install/upgrade/uninstall and data-preservation QA; document unsigned status or sign binaries |
 | Portable mode | Not implemented | Port with safe writable-path rules, or retire |
 
 ## Release gates
@@ -48,8 +48,8 @@ The CLI now exposes `--resume-queue` and `--clear-queue` when `--history-db` is 
 - [ ] Implement and test every retained capability; document every intentionally retired capability and its user impact.
 - [ ] Import Python settings and SQLite history without storing secrets; verify backup and rollback on copies of real-format test fixtures.
 - [ ] Commit `rust/Cargo.lock` and validate reproducible release builds (lockfile is still absent).
-- [ ] Pass Rust format, test, Clippy and release-build jobs on Windows, macOS and Linux for the exact candidate SHA.
-- [ ] Complete real Windows 10/11 GUI smoke tests, installer lifecycle, keyboard/accessibility/HiDPI and security/license review.
+- [x] Pass Rust format, test, Clippy and release-build jobs on Windows, macOS and Linux for candidate `5a7c50e260b6a145fc2ca66a0c8da85e9ae93979` (GitHub Actions run `49750878890`).
+- [ ] Complete manual Windows 10/11 GUI smoke tests, upgrade/data-preservation checks, keyboard/accessibility/HiDPI review and maintainer sign-off. Automated installer install/uninstall smoke tests passed in run `49750869639`; this does not replace manual QA.
 - [ ] Complete browser extension E2E and protocol interoperability tests if those capabilities are retained.
 - [ ] Benchmark startup, idle RAM, active RAM, CPU and throughput against the Python baseline on the same hardware and workload.
 - [ ] Update root documentation, installation, packaging, release workflows and security guidance only after the parity and migration gates pass.
