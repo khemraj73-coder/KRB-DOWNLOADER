@@ -71,6 +71,54 @@ impl DownloadQueue {
         self.items.iter().find(|item| item.id == id)
     }
 
+    /// Remove a job only while it is waiting; active and terminal jobs retain
+    /// their lifecycle record and cannot be silently discarded.
+    pub fn remove_queued(&mut self, id: &str) -> Result<QueueItem> {
+        let index = self
+            .items
+            .iter()
+            .position(|item| item.id == id)
+            .ok_or_else(|| anyhow::anyhow!("Unknown queue item ID: {id}"))?;
+        if self.items[index].state != DownloadState::Queued {
+            bail!("Only queued items can be removed");
+        }
+        Ok(self.items.remove(index))
+    }
+
+    /// Move a waiting item to another waiting position (zero-based).
+    /// Active and terminal jobs are never reordered.
+    pub fn move_queued(&mut self, id: &str, new_position: usize) -> Result<()> {
+        let old_position = self
+            .items
+            .iter()
+            .position(|item| item.id == id)
+            .ok_or_else(|| anyhow::anyhow!("Unknown queue item ID: {id}"))?;
+        if self.items[old_position].state != DownloadState::Queued {
+            bail!("Only queued items can be reordered");
+        }
+        let queued_count = self
+            .items
+            .iter()
+            .filter(|item| item.state == DownloadState::Queued)
+            .count();
+        if new_position >= queued_count {
+            bail!("Queue position is out of range");
+        }
+        let item = self.items.remove(old_position);
+        let queued_indices: Vec<usize> = self
+            .items
+            .iter()
+            .enumerate()
+            .filter_map(|(index, queued)| (queued.state == DownloadState::Queued).then_some(index))
+            .collect();
+        let insert_at = queued_indices
+            .get(new_position)
+            .copied()
+            .unwrap_or(self.items.len());
+        self.items.insert(insert_at, item);
+        Ok(())
+    }
+
     pub fn active_count(&self) -> usize {
         self.items
             .iter()
@@ -459,6 +507,27 @@ mod tests {
         queue.fail("fail-me").unwrap();
         assert_eq!(queue.active_count(), 0);
         assert_eq!(queue.get("fail-me").unwrap().state, DownloadState::Failed);
+    }
+
+    #[test]
+    fn removes_and_reorders_only_waiting_items() {
+        let mut queue = DownloadQueue::new(1).unwrap();
+        queue.enqueue("a").unwrap();
+        queue.enqueue("b").unwrap();
+        queue.enqueue("c").unwrap();
+        queue.start_next().unwrap(); // a is active and remains pinned first
+
+        queue.move_queued("c", 0).unwrap();
+        assert_eq!(queue.items()[0].id, "a");
+        assert_eq!(queue.items()[1].id, "c");
+        assert_eq!(queue.items()[2].id, "b");
+
+        let removed = queue.remove_queued("c").unwrap();
+        assert_eq!(removed.id, "c");
+        assert!(queue.get("c").is_none());
+        assert!(queue.remove_queued("a").is_err());
+        assert!(queue.move_queued("a", 0).is_err());
+        assert!(queue.move_queued("b", 1).is_err());
     }
 
     #[test]
