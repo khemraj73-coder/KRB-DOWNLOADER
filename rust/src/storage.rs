@@ -173,11 +173,14 @@ impl Storage {
             return Ok(true);
         }
 
-        let existing_progress: Option<i64> = self.connection.query_row(
-            "SELECT downloaded_bytes FROM download_history WHERE id = ?1",
-            [id],
-            |row| row.get(0),
-        ).optional()?;
+        let existing_progress: Option<i64> = self
+            .connection
+            .query_row(
+                "SELECT downloaded_bytes FROM download_history WHERE id = ?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?;
         match existing_progress {
             Some(downloaded) if downloaded > total_bytes => {
                 bail!("Known total cannot be smaller than already downloaded bytes")
@@ -430,17 +433,23 @@ mod tests {
     fn records_server_total_and_rejects_total_below_progress() {
         let path = test_database("total-size");
         let storage = Storage::open(&path).unwrap();
-        let id = storage.record_download(NewDownloadRecord {
-            source_url: "https://example.test/file",
-            destination: Path::new("file"),
-            total_bytes: None,
-            downloaded_bytes: 0,
-            status: "queued",
-            finished_at: None,
-        }).unwrap();
+        let id = storage
+            .record_download(NewDownloadRecord {
+                source_url: "https://example.test/file",
+                destination: Path::new("file"),
+                total_bytes: None,
+                downloaded_bytes: 0,
+                status: "queued",
+                finished_at: None,
+            })
+            .unwrap();
 
         assert!(storage.set_download_total(id, 100).unwrap());
-        assert!(storage.update_download_progress(id, 40, "downloading", None).unwrap());
+        assert!(
+            storage
+                .update_download_progress(id, 40, "downloading", None)
+                .unwrap()
+        );
         assert!(storage.set_download_total(id, 39).is_err());
         assert!(!storage.set_download_total(id + 999, 100).unwrap());
         let entry = storage.list_history(10).unwrap().remove(0);
@@ -455,25 +464,47 @@ mod tests {
     fn updates_download_progress_and_rejects_inconsistent_updates() {
         let path = test_database("progress");
         let storage = Storage::open(&path).unwrap();
-        let id = storage.record_download(NewDownloadRecord {
-            source_url: "https://example.test/file",
-            destination: Path::new("file"),
-            total_bytes: Some(100),
-            downloaded_bytes: 0,
-            status: "queued",
-            finished_at: None,
-        }).unwrap();
+        let id = storage
+            .record_download(NewDownloadRecord {
+                source_url: "https://example.test/file",
+                destination: Path::new("file"),
+                total_bytes: Some(100),
+                downloaded_bytes: 0,
+                status: "queued",
+                finished_at: None,
+            })
+            .unwrap();
 
-        assert!(storage.update_download_progress(id, 45, "downloading", None).unwrap());
-        assert!(storage.update_download_progress(id, 100, "completed", Some(1_800_000_000)).unwrap());
+        assert!(
+            storage
+                .update_download_progress(id, 45, "downloading", None)
+                .unwrap()
+        );
+        assert!(
+            storage
+                .update_download_progress(id, 100, "completed", Some(1_800_000_000))
+                .unwrap()
+        );
         let entry = storage.list_history(10).unwrap().remove(0);
         assert_eq!(entry.downloaded_bytes, 100);
         assert_eq!(entry.status, "completed");
         assert_eq!(entry.finished_at, Some(1_800_000_000));
 
-        assert!(storage.update_download_progress(id, 101, "completed", Some(1_800_000_001)).is_err());
-        assert!(storage.update_download_progress(id, 10, "unknown", None).is_err());
-        assert!(!storage.update_download_progress(id + 999, 0, "failed", Some(1_800_000_000)).unwrap());
+        assert!(
+            storage
+                .update_download_progress(id, 101, "completed", Some(1_800_000_001))
+                .is_err()
+        );
+        assert!(
+            storage
+                .update_download_progress(id, 10, "unknown", None)
+                .is_err()
+        );
+        assert!(
+            !storage
+                .update_download_progress(id + 999, 0, "failed", Some(1_800_000_000))
+                .unwrap()
+        );
 
         drop(storage);
         let _ = std::fs::remove_file(&path);
