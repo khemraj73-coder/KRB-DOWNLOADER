@@ -270,12 +270,13 @@ impl Storage {
 
     /// Remove old terminal history entries while preserving active downloads.
     ///
-    /// The cutoff is an inclusive Unix timestamp. Queued and downloading rows
-    /// are never removed, even when their creation time is older than the cutoff.
+    /// The cutoff is an inclusive Unix timestamp applied to finished_at.
+    /// Rows without a finish time fall back to created_at. Active rows are
+    /// never removed, even when they are older than the cutoff.
     pub fn prune_terminal_history_before(&self, cutoff_unix_seconds: i64) -> Result<usize> {
         Ok(self.connection.execute(
             "DELETE FROM download_history
-             WHERE created_at <= ?1
+             WHERE COALESCE(finished_at, created_at) <= ?1
                AND status IN ('completed', 'failed', 'cancelled')",
             [cutoff_unix_seconds],
         )?)
@@ -552,10 +553,13 @@ mod tests {
                     finished_at: None,
                 })
                 .unwrap();
-            storage.connection.execute(
-                "UPDATE download_history SET created_at = ?1 WHERE id = ?2",
-                params![created_at, id],
-            ).unwrap();
+            storage
+                .connection
+                .execute(
+                    "UPDATE download_history SET created_at = ?1 WHERE id = ?2",
+                    params![created_at, id],
+                )
+                .unwrap();
             id
         };
 
