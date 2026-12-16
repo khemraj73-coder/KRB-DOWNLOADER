@@ -225,6 +225,32 @@ async fn persist_metadata(path: &Path, metadata: &ResumeMetadata) -> Result<()> 
     Ok(())
 }
 
+async fn wait_for_resume(
+    paused: &mut watch::Receiver<bool>,
+    cancellation: &mut watch::Receiver<bool>,
+) -> Result<()> {
+    while *paused.borrow() {
+        if *cancellation.borrow() {
+            bail!("Download cancelled by user");
+        }
+        tokio::select! {
+            result = paused.changed() => {
+                result.context("Pause control channel closed")?;
+            }
+            result = cancellation.changed() => {
+                result.context("Cancellation control channel closed")?;
+                if *cancellation.borrow() {
+                    bail!("Download cancelled by user");
+                }
+            }
+        }
+    }
+    if *cancellation.borrow() {
+        bail!("Download cancelled by user");
+    }
+    Ok(())
+}
+
 async fn send_with_retry(
     request: reqwest::RequestBuilder,
     policy: RetryPolicy,
@@ -661,6 +687,7 @@ async fn main() -> Result<()> {
         let worker_bandwidth_limiter = bandwidth_limiter.clone();
         let scheduler_cancellation = cancellation.clone();
         let scheduler_pause = pause_receiver.clone();
+        let worker_pause_seed = pause_receiver.clone();
         let worker_cancellation_seed = cancellation.clone();
         let checkpoint_database_for_worker = checkpoint_database.clone();
         let outcomes = queue
@@ -671,6 +698,7 @@ async fn main() -> Result<()> {
                     let history_db = history_db.clone();
                     let worker_bandwidth_limiter = worker_bandwidth_limiter.clone();
                     let worker_cancellation = worker_cancellation_seed.clone();
+                    let worker_pause = worker_pause_seed.clone();
                     async move {
                         let url = url.context("Queue item has no associated URL")?;
                         let job = job.context("Queue item has no associated descriptor")?;
@@ -689,6 +717,7 @@ async fn main() -> Result<()> {
                             worker_retry_policy,
                             worker_bandwidth_limiter,
                             worker_cancellation,
+                            worker_pause,
                         )
                         .await
                     }
@@ -759,7 +788,7 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
-    download_one(args, retry_policy, bandwidth_limiter, cancellation).await
+    download_one(args, retry_policy, bandwidth_limiter, cancellation, pause_receiver).await
 }
 
 async fn download_one(
@@ -767,6 +796,7 @@ async fn download_one(
     retry_policy: RetryPolicy,
     bandwidth_limiter: Option<SharedBandwidthLimiter>,
     mut cancellation: watch::Receiver<bool>,
+    mut paused: watch::Receiver<bool>,
 ) -> Result<()> {
     let url = args
         .url
@@ -961,6 +991,11 @@ async fn download_one(
     loop {
         let chunk_result = tokio::select! {
             result = stream.next() => result,
+            signal = paused.changed() => {
+                signal.context("Pause control channel closed")?;
+                wait_for_resume(&mut paused, &mut cancellation).await?;
+                continue;
+            }
             signal = cancellation.changed() => {
                 signal.context("Cancellation channel closed")?;
                 let resumable = sync_resume_checkpoint(
