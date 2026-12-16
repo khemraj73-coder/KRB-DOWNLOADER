@@ -97,7 +97,9 @@ pub fn restore_download_jobs(storage: &Storage) -> Result<Option<Vec<PersistedDo
 
 /// Remove persisted download descriptors.
 pub fn clear_download_jobs(storage: &Storage) -> Result<()> {
-    storage.delete_setting(DOWNLOAD_JOBS_SETTING_KEY).map(|_| ())
+    storage
+        .delete_setting(DOWNLOAD_JOBS_SETTING_KEY)
+        .map(|_| ())
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
