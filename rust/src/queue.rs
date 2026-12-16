@@ -223,7 +223,10 @@ impl DownloadQueue {
         let mut outcomes = Vec::new();
 
         loop {
-            while running.len() < self.max_concurrent && !*cancellation.borrow() {
+            while running.len() < self.max_concurrent
+                && !*cancellation.borrow()
+                && !*paused.borrow()
+            {
                 let Ok(Some(id)) = self.start_next() else {
                     break;
                 };
@@ -252,6 +255,22 @@ impl DownloadQueue {
                         });
                     }
                 }
+            }
+
+            if running.is_empty()
+                && self.items.iter().any(|item| item.state == DownloadState::Queued)
+                && *paused.borrow()
+                && !*cancellation.borrow()
+            {
+                tokio::select! {
+                    result = paused.changed() => {
+                        result.context("Pause control channel closed")?;
+                    }
+                    result = cancellation.changed() => {
+                        result.context("Cancellation channel closed")?;
+                    }
+                }
+                continue;
             }
 
             let Some((id, result)) = running.next().await else {
@@ -308,6 +327,25 @@ impl DownloadQueue {
         &mut self,
         worker: F,
         cancellation: tokio::sync::watch::Receiver<bool>,
+        checkpoint: C,
+    ) -> Result<Vec<QueueOutcome>>
+    where
+        F: Fn(String) -> Fut,
+        Fut: std::future::Future<Output = Result<()>>,
+        C: FnMut(&Self) -> Result<()>,
+    {
+        let (_pause_tx, pause_rx) = tokio::sync::watch::channel(false);
+        self.run_workers_with_pause_and_checkpoint(worker, cancellation, pause_rx, checkpoint)
+            .await
+    }
+
+    /// Pause queue admission while allowing already-running transfers to finish.
+    /// The scheduler waits for a resume signal before starting the next queued item.
+    pub async fn run_workers_with_pause_and_checkpoint<F, Fut, C>(
+        &mut self,
+        worker: F,
+        cancellation: tokio::sync::watch::Receiver<bool>,
+        mut paused: tokio::sync::watch::Receiver<bool>,
         mut checkpoint: C,
     ) -> Result<Vec<QueueOutcome>>
     where
