@@ -43,9 +43,13 @@ Run several HTTP(S) downloads from a UTF-8 text file, one URL per line. Blank li
 krb-downloader --queue-file downloads.txt
 krb-downloader --queue-file downloads.txt --max-concurrent 5
 krb-downloader --queue-file downloads.txt --history-db "$HOME/.local/share/krb-downloader/history.sqlite3"
+# After an interruption, restore unfinished jobs:
+krb-downloader --resume-queue --history-db "$HOME/.local/share/krb-downloader/history.sqlite3"
+# Remove the saved queue:
+krb-downloader --clear-queue --history-db "$HOME/.local/share/krb-downloader/history.sqlite3"
 ```
 
-Queue files do not accept a shared `--output` path; each URL determines its own sanitized filename. If two URLs resolve to the same destination filename, the existing destination-conflict protection prevents overwriting. The current CLI batch runner still keeps its live queue in memory; individual transfer history is persisted when `--history-db` is enabled. The storage layer now provides an experimental atomic queue snapshot API: queue order, concurrency and matching job descriptors are written as one SQLite setting, then restored together with interrupted active jobs returned to the queued state. The API validates that every pending queue ID has exactly one descriptor in the same order. It accepts only plain HTTP(S) URLs without embedded credentials, query parameters, or fragments, so signed/private links are deliberately not saved. This API has unit coverage but is not yet wired into the CLI or GUI startup/shutdown lifecycle.
+Queue files do not accept a shared `--output` path; each URL determines its own sanitized filename. If two URLs resolve to the same destination filename, the existing destination-conflict protection prevents overwriting. When `--history-db` is supplied, the CLI now saves queue order, concurrency and matching job descriptors together in one SQLite setting. The scheduler checkpoints after worker admission and each terminal transition, so a process restart can restore unfinished jobs in FIFO order and rely on the download engine's validator-checked partial-file resume. Use `--resume-queue --history-db <path>` to continue the saved queue, or `--clear-queue --history-db <path>` to discard it. Query-bearing/signed URLs are still downloaded normally, but that entire queue is deliberately excluded from restart persistence so access tokens are never stored. This recovery path is available in the CLI; the desktop GUI still needs to expose queue restoration and controls.
 
 ## SQLite history
 
@@ -79,6 +83,6 @@ cargo build --release
 
 ## Not yet at feature parity
 
-The bounded in-memory FIFO queue and batch CLI are implemented, including saved concurrency, retry and aggregate bandwidth preferences, and per-item history through the existing download path. An experimental atomic SQLite queue snapshot API now stores queue order, concurrency and validated non-secret HTTP(S) job descriptors together, with unit-tested restoration and consistency checks; end-to-end CLI/GUI restart recovery is not integrated yet. Segmented transfers, active batch cancellation, end-to-end persistent queue recovery, persistent settings UI, production-ready desktop GUI (the current GUI is an early preview), Nepali/English/Hindi UI, FTP/FTPS, finite HLS, browser handoff, browser extensions, Windows installer, and full security/manual QA remain to be implemented and tested. Do not publish this alpha as a stable release.
+The bounded FIFO queue and batch CLI are implemented, including saved concurrency, retry and aggregate bandwidth preferences, per-item history, and CLI restart recovery for non-secret HTTP(S) URLs. The scheduler persists queue state as workers start and finish; `--resume-queue` restores unfinished work and `--clear-queue` removes the saved snapshot. Signed/query-bearing URLs are not persisted. GUI queue management and GUI restart recovery are still outstanding. Segmented transfers, active batch cancellation, end-to-end persistent queue recovery, persistent settings UI, production-ready desktop GUI (the current GUI is an early preview), Nepali/English/Hindi UI, FTP/FTPS, finite HLS, browser handoff, browser extensions, Windows installer, and full security/manual QA remain to be implemented and tested. Do not publish this alpha as a stable release.
 
 See [the migration plan](../docs/RUST_MIGRATION_PLAN.md).
