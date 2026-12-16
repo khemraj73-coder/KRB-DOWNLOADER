@@ -676,7 +676,7 @@ async fn main() -> Result<()> {
                 },
                 scheduler_cancellation,
                 move |queue_state| {
-                    let Some(database) = checkpoint_database.as_ref() else {
+                    let Some(database) = checkpoint_database_for_worker.as_ref() else {
                         return Ok(());
                     };
                     let pending_jobs: Vec<PersistedDownloadJob> = queue_state
