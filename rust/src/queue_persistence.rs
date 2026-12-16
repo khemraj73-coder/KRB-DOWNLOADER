@@ -47,8 +47,10 @@ fn validate_persisted_job(job: &PersistedDownloadJob) -> Result<()> {
     if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
         bail!("Only valid HTTP(S) URLs can be persisted");
     }
-    if !url.username().is_empty() || url.password().is_some()
-        || url.query().is_some() || url.fragment().is_some()
+    if !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
     {
         bail!("URLs containing credentials, query parameters, or fragments cannot be persisted");
     }
@@ -79,7 +81,8 @@ pub fn save_download_jobs(jobs: &[PersistedDownloadJob], storage: &Storage) -> R
 
 /// Restore validated, non-secret job descriptors in their saved order.
 pub fn restore_download_jobs(storage: &Storage) -> Result<Option<Vec<PersistedDownloadJob>>> {
-    let Some(jobs) = storage.get_setting::<Vec<PersistedDownloadJob>>(DOWNLOAD_JOBS_SETTING_KEY)? else {
+    let Some(jobs) = storage.get_setting::<Vec<PersistedDownloadJob>>(DOWNLOAD_JOBS_SETTING_KEY)?
+    else {
         return Ok(None);
     };
     if jobs.len() > MAX_PERSISTED_JOBS {
@@ -255,7 +258,10 @@ mod tests {
                 source_url: source_url.to_owned(),
                 destination: "downloads/file.zip".to_owned(),
             };
-            assert!(save_download_jobs(&[job], &storage).is_err(), "{source_url}");
+            assert!(
+                save_download_jobs(&[job], &storage).is_err(),
+                "{source_url}"
+            );
         }
         assert!(restore_download_jobs(&storage).unwrap().is_none());
         drop(storage);
