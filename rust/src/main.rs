@@ -691,6 +691,42 @@ mod tests {
         );
     }
 
+    #[tokio::test]
+    async fn history_helper_persists_progress_and_terminal_status() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let database = std::env::temp_dir().join(format!(
+            "krb-cli-history-{}-{unique}.sqlite3",
+            std::process::id()
+        ));
+        let storage = Storage::open(&database).unwrap();
+        let id = storage.record_download(NewDownloadRecord {
+            source_url: "https://example.test/file.bin?token=do-not-store",
+            destination: Path::new("file.bin"),
+            total_bytes: Some(20),
+            downloaded_bytes: 0,
+            status: "queued",
+            finished_at: None,
+        }).unwrap();
+        drop(storage);
+
+        update_history(&database, id, 12, "downloading", None).await.unwrap();
+        update_history(&database, id, 20, "completed", Some(1_800_000_000)).await.unwrap();
+
+        let storage = Storage::open(&database).unwrap();
+        let entry = storage.list_history(10).unwrap().remove(0);
+        assert_eq!(entry.downloaded_bytes, 20);
+        assert_eq!(entry.status, "completed");
+        assert_eq!(entry.finished_at, Some(1_800_000_000));
+        assert!(!entry.source_path.contains("token"));
+        drop(storage);
+        let _ = std::fs::remove_file(&database);
+        let _ = std::fs::remove_file(database.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(database.with_extension("sqlite3-shm"));
+    }
+
     #[test]
     fn accepts_http_and_https_urls() {
         assert!(validate_download_url("http://example.test/file.zip").is_ok());
