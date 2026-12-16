@@ -600,42 +600,6 @@ impl eframe::App for DownloaderApp {
                         .hint_text("file.zip")
                         .desired_width(260.0),
                 );
-                ui.label(localized(self.language, "Workers", "एकैपटक डाउनलोड", "एक साथ डाउनलोड"));
-                if ui.add(egui::Slider::new(&mut self.max_concurrent, 1..=16)).changed() {
-                    self.persist_preferences();
-                }
-                ui.label(localized(self.language, "Theme", "थिम", "थीम"));
-                let previous_theme = self.theme;
-                egui::ComboBox::from_id_salt("theme-selector")
-                    .selected_text(match self.theme {
-                        UiTheme::Light => "Light",
-                        UiTheme::Dark => "Dark",
-                        UiTheme::System => "System",
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.theme, UiTheme::System, "System");
-                        ui.selectable_value(&mut self.theme, UiTheme::Light, "Light");
-                        ui.selectable_value(&mut self.theme, UiTheme::Dark, "Dark");
-                    });
-                if self.theme != previous_theme {
-                    self.persist_preferences();
-                }
-                ui.label(localized(self.language, "Language", "भाषा", "भाषा"));
-                let previous_language = self.language;
-                egui::ComboBox::from_id_salt("language-selector")
-                    .selected_text(match self.language {
-                        UiLanguage::English => "English",
-                        UiLanguage::Nepali => "नेपाली",
-                        UiLanguage::Hindi => "हिन्दी",
-                    })
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.language, UiLanguage::English, "English");
-                        ui.selectable_value(&mut self.language, UiLanguage::Nepali, "नेपाली");
-                        ui.selectable_value(&mut self.language, UiLanguage::Hindi, "हिन्दी");
-                    });
-                if self.language != previous_language {
-                    self.persist_preferences();
-                }
                 let button = ui.add_enabled(
                     !self.running,
                     egui::Button::new(localized(self.language, "Start download / queue", "डाउनलोड सुरु गर्नुहोस्", "डाउनलोड शुरू करें")),
