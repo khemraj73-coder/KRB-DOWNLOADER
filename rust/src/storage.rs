@@ -47,9 +47,13 @@ impl Storage {
     /// Open or create the database and apply all supported migrations.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref().to_path_buf();
-        if let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) {
-            std::fs::create_dir_all(parent)
-                .with_context(|| format!("Could not create database directory: {}", parent.display()))?;
+        if let Some(parent) = path
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+        {
+            std::fs::create_dir_all(parent).with_context(|| {
+                format!("Could not create database directory: {}", parent.display())
+            })?;
         }
 
         let mut connection = Connection::open(&path)
@@ -104,11 +108,15 @@ impl Storage {
         if !ALLOWED_STATUSES.contains(&record.status) {
             bail!("Unsupported download history status: {}", record.status);
         }
-        if record.total_bytes.is_some_and(|total| record.downloaded_bytes > total) {
+        if record
+            .total_bytes
+            .is_some_and(|total| record.downloaded_bytes > total)
+        {
             bail!("Downloaded byte count cannot exceed the known total");
         }
 
-        let parsed = url::Url::parse(record.source_url).context("Invalid source URL for history")?;
+        let parsed =
+            url::Url::parse(record.source_url).context("Invalid source URL for history")?;
         if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
             bail!("Download history accepts HTTP(S) source URLs only");
         }
@@ -116,7 +124,10 @@ impl Storage {
             "{}://{}{}",
             parsed.scheme(),
             parsed.host_str().unwrap_or_default(),
-            parsed.port().map(|port| format!(":{port}")).unwrap_or_default()
+            parsed
+                .port()
+                .map(|port| format!(":{port}"))
+                .unwrap_or_default()
         );
         let source_path = if parsed.path().is_empty() {
             "/".to_owned()
@@ -183,13 +194,16 @@ impl Storage {
     }
 
     pub fn clear_history(&self) -> Result<usize> {
-        Ok(self.connection.execute("DELETE FROM download_history", [])?)
+        Ok(self
+            .connection
+            .execute("DELETE FROM download_history", [])?)
     }
 
     /// Persist a JSON-compatible setting under a stable, namespaced key.
     pub fn set_setting<T: Serialize>(&self, key: &str, value: &T) -> Result<()> {
         validate_setting_key(key)?;
-        let json = serde_json::to_string(value).context("Could not serialize application setting")?;
+        let json =
+            serde_json::to_string(value).context("Could not serialize application setting")?;
         self.connection.execute(
             "INSERT INTO app_settings(key, value_json, updated_at)
              VALUES (?1, ?2, ?3)
@@ -219,7 +233,10 @@ impl Storage {
 
     pub fn delete_setting(&self, key: &str) -> Result<bool> {
         validate_setting_key(key)?;
-        Ok(self.connection.execute("DELETE FROM app_settings WHERE key = ?1", [key])? > 0)
+        Ok(self
+            .connection
+            .execute("DELETE FROM app_settings WHERE key = ?1", [key])?
+            > 0)
     }
 }
 
@@ -288,13 +305,17 @@ mod tests {
         assert!(!history[0].source_path.contains("token"));
 
         storage.set_setting("ui.theme", &"dark").unwrap();
-        storage.set_setting("download.max_concurrent", &4_u8).unwrap();
+        storage
+            .set_setting("download.max_concurrent", &4_u8)
+            .unwrap();
         assert_eq!(
             storage.get_setting::<String>("ui.theme").unwrap(),
             Some("dark".to_owned())
         );
         assert_eq!(
-            storage.get_setting::<u8>("download.max_concurrent").unwrap(),
+            storage
+                .get_setting::<u8>("download.max_concurrent")
+                .unwrap(),
             Some(4)
         );
         assert_eq!(storage.get_setting::<bool>("missing").unwrap(), None);
@@ -356,7 +377,9 @@ mod tests {
     fn rejects_newer_unknown_database_schema() {
         let path = test_database("future-version");
         let connection = Connection::open(&path).unwrap();
-        connection.pragma_update(None, "user_version", SCHEMA_VERSION + 1).unwrap();
+        connection
+            .pragma_update(None, "user_version", SCHEMA_VERSION + 1)
+            .unwrap();
         drop(connection);
         assert!(Storage::open(&path).is_err());
         let _ = std::fs::remove_file(&path);
