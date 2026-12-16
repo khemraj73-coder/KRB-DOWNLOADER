@@ -223,8 +223,8 @@ mod tests {
 
     #[tokio::test]
     async fn runs_workers_with_the_configured_concurrency_bound() {
-        use std::sync::atomic::{AtomicUsize, Ordering};
         use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
         use std::time::Duration;
 
         let mut queue = DownloadQueue::new(2).unwrap();
