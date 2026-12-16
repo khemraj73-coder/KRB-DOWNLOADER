@@ -8,14 +8,14 @@ AppId={{7D1B60A1-2F4E-4B36-9D5A-8C1F9F2D6B31}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher="Khemraj Bhattarai"
-DefaultDirName={autopf}\KRB DOWNLOADER
+DefaultDirName={localappdata}\Programs\KRB DOWNLOADER
 DefaultGroupName=KRB DOWNLOADER
 UninstallDisplayIcon={app}\krb-downloader.exe
 OutputDir=..\dist
 OutputBaseFilename=KRB-DOWNLOADER-Setup-{#AppVersion}-x64
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-PrivilegesRequired=admin
+PrivilegesRequired=lowest
 WizardStyle=modern
 Compression=lzma2
 SolidCompression=yes
@@ -25,13 +25,13 @@ RestartApplications=no
 VersionInfoVersion=2.0.0.0
 VersionInfoProductName={#AppName}
 VersionInfoCompany=Khemraj Bhattarai
-LicenseFile=..\LICENSE
+LicenseFile=..\..\LICENSE
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
 
 [Files]
-Source: "..\target\release\krb-downloader.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\x86_64-pc-windows-msvc\release\krb-downloader.exe"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\KRB DOWNLOADER"; Filename: "{app}\krb-downloader.exe"; Parameters: "--gui"
