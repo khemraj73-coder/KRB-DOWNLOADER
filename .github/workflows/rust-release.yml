@@ -26,21 +26,36 @@ jobs:
           targets: x86_64-pc-windows-msvc
           components: rustfmt, clippy
 
+      - name: Generate and commit dependency lockfile if missing
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "rust\Cargo.lock")) {
+            Push-Location rust
+            cargo generate-lockfile
+            if ($LASTEXITCODE -ne 0) { throw "Cargo lockfile generation failed" }
+            Pop-Location
+            git add -- rust/Cargo.lock
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "build: commit Rust dependency lockfile"
+            if ($LASTEXITCODE -ne 0) { throw "Cargo.lock commit failed" }
+            git push origin "HEAD:$env:GITHUB_REF_NAME"
+            if ($LASTEXITCODE -ne 0) { throw "Cargo.lock push failed" }
+          }
+
       - name: Verify formatting
         working-directory: rust
         run: cargo fmt --all -- --check
 
       - name: Run Rust tests
         working-directory: rust
-        run: cargo test --all-targets --target x86_64-pc-windows-msvc
+        run: cargo test --locked --all-targets --target x86_64-pc-windows-msvc
 
       - name: Run Clippy
         working-directory: rust
-        run: cargo clippy --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+        run: cargo clippy --locked --all-targets --target x86_64-pc-windows-msvc -- -D warnings
 
       - name: Build optimized Windows binary
         working-directory: rust
-        run: cargo build --release --target x86_64-pc-windows-msvc
+        run: cargo build --locked --release --target x86_64-pc-windows-msvc
 
       - name: Install Inno Setup
         shell: pwsh
