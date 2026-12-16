@@ -153,13 +153,29 @@ impl DownloadQueue {
         F: Fn(String) -> Fut,
         Fut: std::future::Future<Output = Result<()>>,
     {
+        let (_cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
+        self.run_workers_with_cancellation(worker, cancel_rx).await
+    }
+
+    /// Execute jobs with bounded concurrency and cooperative cancellation.
+    /// Once cancellation is signalled, no queued work is started; active workers
+    /// are given the same signal and must checkpoint/clean up before returning.
+    pub async fn run_workers_with_cancellation<F, Fut>(
+        &mut self,
+        worker: F,
+        mut cancellation: tokio::sync::watch::Receiver<bool>,
+    ) -> Vec<QueueOutcome>
+    where
+        F: Fn(String) -> Fut,
+        Fut: std::future::Future<Output = Result<()>>,
+    {
         use futures_util::stream::{FuturesUnordered, StreamExt};
 
         let mut running = FuturesUnordered::new();
         let mut outcomes = Vec::new();
 
         loop {
-            while running.len() < self.max_concurrent {
+            while running.len() < self.max_concurrent && !*cancellation.borrow() {
                 let Ok(Some(id)) = self.start_next() else {
                     break;
                 };
@@ -177,6 +193,19 @@ impl DownloadQueue {
                 running.push(async move { (task_id, task.await) });
             }
 
+            if *cancellation.borrow() {
+                for item in &mut self.items {
+                    if item.state == DownloadState::Queued {
+                        item.state = DownloadState::Cancelled;
+                        outcomes.push(QueueOutcome {
+                            id: item.id.clone(),
+                            succeeded: false,
+                            error: Some("cancelled by user".to_owned()),
+                        });
+                    }
+                }
+            }
+
             let Some((id, result)) = running.next().await else {
                 break;
             };
@@ -187,6 +216,19 @@ impl DownloadQueue {
                         id,
                         succeeded: completion.is_ok(),
                         error: completion.err().map(|error| error.to_string()),
+                    });
+                }
+                Err(error) if *cancellation.borrow() => {
+                    let transition = self.cancel(&id);
+                    outcomes.push(QueueOutcome {
+                        id,
+                        succeeded: false,
+                        error: Some(match transition {
+                            Ok(()) => "cancelled by user".to_owned(),
+                            Err(state_error) => {
+                                format!("{}; state update failed: {state_error}", error)
+                            }
+                        }),
                     });
                 }
                 Err(error) => {
