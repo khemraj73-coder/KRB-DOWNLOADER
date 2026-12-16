@@ -267,3 +267,102 @@ pub fn import_python_data(
         sensitive_rows_skipped, already_imported: false,
     })
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir() -> PathBuf {
+        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let path = std::env::temp_dir().join(format!("krb-legacy-import-{}-{nonce}", std::process::id()));
+        fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    #[test]
+    fn imports_safe_settings_and_history_and_is_idempotent() {
+        let source = temp_dir();
+        let target_dir = temp_dir();
+        let settings_path = source.join("settings.json");
+        let history_path = source.join("history.sqlite3");
+        let target_path = target_dir.join("rust.sqlite3");
+
+        fs::write(
+            &settings_path,
+            r#"{"language":"ne","theme":"dark","max_concurrent":5,"speed_limit_bps":0,"download_directory":"D:/Downloads","api_token":"must-not-import"}"#,
+        ).unwrap();
+
+        let legacy = Connection::open(&history_path).unwrap();
+        legacy.execute_batch(
+            "CREATE TABLE downloads (
+                id TEXT PRIMARY KEY, url TEXT NOT NULL, filename TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT 'Other', state TEXT NOT NULL,
+                total_bytes INTEGER, downloaded_bytes INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL, completed_at TEXT, error TEXT
+            );"
+        ).unwrap();
+        legacy.execute(
+            "INSERT INTO downloads(id,url,filename,category,state,total_bytes,downloaded_bytes,created_at,completed_at,error)
+             VALUES('old-1','https://example.test/archive.zip','archive.zip','Archive','completed',100,100,'2026-01-01T10:00:00','2026-01-01T10:01:00','')",
+            []
+        ).unwrap();
+        legacy.execute(
+            "INSERT INTO downloads(id,url,filename,category,state,total_bytes,downloaded_bytes,created_at)
+             VALUES('signed-2','https://example.test/file.zip?token=secret','file.zip','Other','failed',NULL,0,'2026-01-02T10:00:00')",
+            []
+        ).unwrap();
+        drop(legacy);
+
+        let report = import_python_data(&source, &target_path).unwrap();
+        assert!(report.settings_imported);
+        assert_eq!(report.history_imported, 1);
+        assert_eq!(report.sensitive_rows_skipped, 1);
+        assert!(report.backup_directory.join("settings.json").exists());
+        assert!(report.backup_directory.join("history.sqlite3").exists());
+
+        let target = Connection::open(&target_path).unwrap();
+        let (origin, path, category, state): (String, String, String, String) = target.query_row(
+            "SELECT source_origin,source_path,category,legacy_state FROM legacy_download_history WHERE legacy_id='old-1'",
+            [], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?,row.get(3)?))
+        ).unwrap();
+        assert_eq!(origin, "https://example.test");
+        assert_eq!(path, "/archive.zip");
+        assert_eq!(category, "Archive");
+        assert_eq!(state, "completed");
+
+        let raw_settings: String = target.query_row(
+            "SELECT value_json FROM app_settings WHERE key='legacy.python_settings'",
+            [], |row| row.get(0)
+        ).unwrap();
+        assert!(!raw_settings.contains("api_token"));
+        let preferences: Value = serde_json::from_str(&target.query_row::<String,_,_>(
+            "SELECT value_json FROM app_settings WHERE key='app.preferences'",
+            [], |row| row.get(0)
+        ).unwrap()).unwrap();
+        assert_eq!(preferences["language"], "nepali");
+        assert_eq!(preferences["max_concurrent_downloads"], 5);
+        drop(target);
+
+        let repeated = import_python_data(&source, &target_path).unwrap();
+        assert!(repeated.already_imported);
+        let target = Connection::open(&target_path).unwrap();
+        let count: i64 = target.query_row("SELECT COUNT(*) FROM legacy_download_history", [], |row| row.get(0)).unwrap();
+        assert_eq!(count, 1);
+
+        let _ = fs::remove_dir_all(source);
+        let _ = fs::remove_dir_all(target_dir);
+    }
+
+    #[test]
+    fn rejects_credential_bearing_and_signed_urls() {
+        assert!(sanitized_source_url("https://user:pass@example.test/a").is_none());
+        assert!(sanitized_source_url("https://example.test/a?signature=private").is_none());
+        assert!(sanitized_source_url("https://example.test/a#fragment").is_none());
+        assert_eq!(
+            sanitized_source_url("https://example.test:8443/a").unwrap(),
+            ("https://example.test:8443".to_owned(), "/a".to_owned())
+        );
+    }
+}
