@@ -379,6 +379,24 @@ async fn mark_history_failed(
     Ok(())
 }
 
+async fn mark_history_cancelled(
+    database_path: Option<&Path>,
+    entry_id: Option<i64>,
+    downloaded_bytes: u64,
+) -> Result<()> {
+    if let (Some(database_path), Some(entry_id)) = (database_path, entry_id) {
+        update_history(
+            database_path,
+            entry_id,
+            downloaded_bytes,
+            "cancelled",
+            Some(unix_timestamp()?),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 fn unix_timestamp() -> Result<i64> {
     i64::try_from(
         std::time::SystemTime::now()
@@ -491,6 +509,7 @@ async fn main() -> Result<()> {
         let history_db = args.history_db.clone();
         let worker_retry_policy = retry_policy;
         let worker_bandwidth_limiter = bandwidth_limiter.clone();
+        let scheduler_cancellation = cancellation.clone();
         let outcomes = queue
             .run_workers_with_cancellation(move |id| {
                 let url = url_by_id.get(&id).cloned();
@@ -514,7 +533,7 @@ async fn main() -> Result<()> {
                     )
                     .await
                 }
-            }, cancellation.clone())
+            }, scheduler_cancellation)
             .await;
 
         let mut failures = 0;
@@ -648,12 +667,11 @@ async fn download_one(
         let response = match send_with_retry(request, retry_policy, &mut cancellation).await {
             Ok(response) => response,
             Err(error) => {
-                mark_history_failed(
-                    args.history_db.as_deref(),
-                    history_entry_id,
-                    metadata.offset,
-                )
-                .await?;
+                if *cancellation.borrow() {
+                    mark_history_cancelled(args.history_db.as_deref(), history_entry_id, metadata.offset).await?;
+                } else {
+                    mark_history_failed(args.history_db.as_deref(), history_entry_id, metadata.offset).await?;
+                }
                 return Err(error).context("Resume request failed");
             }
         };
@@ -686,7 +704,11 @@ async fn download_one(
         let response = match send_with_retry(client.get(parsed), retry_policy, &mut cancellation).await {
             Ok(response) => response,
             Err(error) => {
-                mark_history_failed(args.history_db.as_deref(), history_entry_id, 0).await?;
+                if *cancellation.borrow() {
+                    mark_history_cancelled(args.history_db.as_deref(), history_entry_id, 0).await?;
+                } else {
+                    mark_history_failed(args.history_db.as_deref(), history_entry_id, 0).await?;
+                }
                 return Err(error).context("Download request failed");
             }
         };
@@ -824,8 +846,8 @@ async fn download_one(
                 );
                 tokio::select! {
                     _ = sleep(delay) => {},
-                    signal = &mut interrupt => {
-                        signal.context("Could not listen for Ctrl-C")?;
+                    signal = cancellation.changed() => {
+                        signal.context("Cancellation channel closed")?;
                         if let (Some(database_path), Some(entry_id)) =
                         (&args.history_db, history_entry_id)
                     {
@@ -859,12 +881,19 @@ async fn download_one(
                 let resumed = match send_with_retry(request, retry_policy, &mut cancellation).await {
                     Ok(response) => response,
                     Err(error) => {
-                        mark_history_failed(
-                            args.history_db.as_deref(),
-                            history_entry_id,
-                            progress.received_bytes,
-                        )
-                        .await?;
+                        if *cancellation.borrow() {
+                            mark_history_cancelled(
+                                args.history_db.as_deref(),
+                                history_entry_id,
+                                progress.received_bytes,
+                            ).await?;
+                        } else {
+                            mark_history_failed(
+                                args.history_db.as_deref(),
+                                history_entry_id,
+                                progress.received_bytes,
+                            ).await?;
+                        }
                         return Err(error).context("Automatic stream resume request failed");
                     }
                 };
