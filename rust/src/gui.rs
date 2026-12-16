@@ -18,7 +18,8 @@ use std::{
 
 use crate::{
     queue_persistence::{
-        PersistedDownloadJob, restore_restorable_queue, save_restorable_queue,
+        PersistedDownloadJob, clear_restorable_queue, restore_restorable_queue,
+        save_restorable_queue,
     },
     settings::{AppSettings, UiLanguage, UiTheme},
     storage::{DownloadHistoryEntry, Storage},
@@ -51,6 +52,26 @@ fn parse_progress_line(line: &str) -> Option<(u64, Option<u64>)> {
         None => (value.parse().ok()?, None),
     };
     Some((received, total))
+}
+
+fn default_history_db_path() -> PathBuf {
+    #[cfg(windows)]
+    {
+        let base = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+        return base
+            .join("KRB DOWNLOADER")
+            .join(".krb-downloader")
+            .join("history.sqlite3");
+    }
+    #[cfg(not(windows))]
+    {
+        std::env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join(".krb-downloader")
+            .join("history.sqlite3")
+    }
 }
 
 pub fn run() -> eframe::Result<()> {
@@ -94,10 +115,7 @@ struct DownloaderApp {
 impl Default for DownloaderApp {
     fn default() -> Self {
         let (sender, receiver) = mpsc::channel();
-        let history_db = std::env::current_dir()
-            .unwrap_or_else(|_| PathBuf::from("."))
-            .join(".krb-downloader")
-            .join("history.sqlite3");
+        let history_db = default_history_db_path();
         let settings = Storage::open(&history_db)
             .and_then(|storage| AppSettings::load(&storage))
             .unwrap_or_default();
@@ -213,7 +231,11 @@ impl DownloaderApp {
             queue.remove_queued(id)?;
             let retained: Vec<PersistedDownloadJob> =
                 jobs.into_iter().filter(|job| job.id != id).collect();
-            save_restorable_queue(&queue, &retained, &storage)
+            if queue.items().is_empty() {
+                clear_restorable_queue(&storage)
+            } else {
+                save_restorable_queue(&queue, &retained, &storage)
+            }
         })();
         match result {
             Ok(()) => self.status = "Saved queue item removed.".to_owned(),
