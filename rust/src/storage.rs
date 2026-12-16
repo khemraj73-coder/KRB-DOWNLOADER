@@ -427,7 +427,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn records_server_total_and_rejects_total_below_progress() {
         let path = test_database("total-size");
         let storage = Storage::open(&path).unwrap();
@@ -452,6 +451,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
+    #[test]
     fn updates_download_progress_and_rejects_inconsistent_updates() {
         let path = test_database("progress");
         let storage = Storage::open(&path).unwrap();
