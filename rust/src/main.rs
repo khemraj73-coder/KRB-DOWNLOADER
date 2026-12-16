@@ -872,7 +872,8 @@ async fn download_one(args: Args) -> Result<()> {
             progress.received_bytes,
         )
         .await?;
-        return Err(error).context("Could not finalize download without overwriting an existing file");
+        return Err(error)
+            .context("Could not finalize download without overwriting an existing file");
     }
 
     // Once the destination hard link exists, the downloaded file is complete.
@@ -889,9 +890,7 @@ async fn download_one(args: Args) -> Result<()> {
         .await?;
     }
     if let Err(error) = fs::remove_file(&temporary).await {
-        eprintln!(
-            "Warning: completed file is safe, but temporary link cleanup failed: {error}"
-        );
+        eprintln!("Warning: completed file is safe, but temporary link cleanup failed: {error}");
     }
     if sidecar.exists() {
         if let Err(error) = fs::remove_file(&sidecar).await {
