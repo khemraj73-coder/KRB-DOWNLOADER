@@ -22,7 +22,7 @@ use std::{
 use tokio::{
     fs::{self, OpenOptions},
     io::AsyncWriteExt,
-    sync::Mutex,
+    sync::{Mutex, watch},
     time::{Instant, sleep},
 };
 
@@ -215,6 +215,7 @@ async fn persist_metadata(path: &Path, metadata: &ResumeMetadata) -> Result<()> 
 async fn send_with_retry(
     request: reqwest::RequestBuilder,
     policy: RetryPolicy,
+    cancellation: &mut watch::Receiver<bool>,
 ) -> Result<reqwest::Response> {
     let attempts = policy.attempts();
 
@@ -224,8 +225,8 @@ async fn send_with_retry(
             .context("Could not safely clone the idempotent download request")?;
         let send_result = tokio::select! {
             result = retryable_request.send() => result,
-            signal = tokio::signal::ctrl_c() => {
-                signal.context("Could not listen for Ctrl-C")?;
+            signal = cancellation.changed() => {
+                signal.context("Cancellation channel closed")?;
                 bail!("Download cancelled by user");
             }
         };
@@ -242,10 +243,10 @@ async fn send_with_retry(
                 );
                 tokio::select! {
                     _ = sleep(delay) => {},
-                    signal = tokio::signal::ctrl_c() => {
-                        signal.context("Could not listen for Ctrl-C")?;
-                        bail!("Download cancelled by user");
-                    }
+                    signal = cancellation.changed() => {
+                signal.context("Cancellation channel closed")?;
+                bail!("Download cancelled by user");
+            }
                 }
             }
             Ok(response) => return Ok(response),
@@ -259,10 +260,10 @@ async fn send_with_retry(
                 );
                 tokio::select! {
                     _ = sleep(delay) => {},
-                    signal = tokio::signal::ctrl_c() => {
-                        signal.context("Could not listen for Ctrl-C")?;
-                        bail!("Download cancelled by user");
-                    }
+                    signal = cancellation.changed() => {
+                signal.context("Cancellation channel closed")?;
+                bail!("Download cancelled by user");
+            }
                 }
             }
             Err(error) => return Err(error).context("HTTP download request failed"),
@@ -446,6 +447,12 @@ fn parse_queue_text(contents: &str) -> Result<Vec<String>> {
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
+    let (cancel_tx, cancellation) = watch::channel(false);
+    tokio::spawn(async move {
+        if tokio::signal::ctrl_c().await.is_ok() {
+            let _ = cancel_tx.send(true);
+        }
+    });
     let settings = load_settings(args.history_db.clone()).await?;
     settings.validate()?;
     let retry_policy = retry_policy_from_settings(&settings);
@@ -485,10 +492,11 @@ async fn main() -> Result<()> {
         let worker_retry_policy = retry_policy;
         let worker_bandwidth_limiter = bandwidth_limiter.clone();
         let outcomes = queue
-            .run_workers(move |id| {
+            .run_workers_with_cancellation(move |id| {
                 let url = url_by_id.get(&id).cloned();
                 let history_db = history_db.clone();
                 let worker_bandwidth_limiter = worker_bandwidth_limiter.clone();
+                let mut worker_cancellation = cancellation.clone();
                 async move {
                     let url = url.context("Queue item has no associated URL")?;
                     download_one(
@@ -502,16 +510,19 @@ async fn main() -> Result<()> {
                         },
                         worker_retry_policy,
                         worker_bandwidth_limiter,
+                        worker_cancellation,
                     )
                     .await
                 }
-            })
+            }, cancellation.clone())
             .await;
 
         let mut failures = 0;
         for outcome in outcomes {
             if outcome.succeeded {
                 println!("{} completed", outcome.id);
+            } else if outcome.error.as_deref() == Some("cancelled by user") {
+                eprintln!("{} cancelled", outcome.id);
             } else {
                 failures += 1;
                 eprintln!(
@@ -521,19 +532,23 @@ async fn main() -> Result<()> {
                 );
             }
         }
+        if *cancellation.borrow() {
+            bail!("Batch cancelled by user; resumable partial files were retained");
+        }
         if failures > 0 {
             bail!("{failures} queued download(s) failed");
         }
         return Ok(());
     }
 
-    download_one(args, retry_policy, bandwidth_limiter).await
+    download_one(args, retry_policy, bandwidth_limiter, cancellation).await
 }
 
 async fn download_one(
     args: Args,
     retry_policy: RetryPolicy,
     bandwidth_limiter: Option<SharedBandwidthLimiter>,
+    mut cancellation: watch::Receiver<bool>,
 ) -> Result<()> {
     let url = args
         .url
@@ -630,7 +645,7 @@ async fn download_one(
         metadata.validate_partial_length(fs::metadata(&temporary).await?.len())?;
 
         let request = apply_resume_headers(client.get(parsed), &metadata)?;
-        let response = match send_with_retry(request, retry_policy).await {
+        let response = match send_with_retry(request, retry_policy, &mut cancellation).await {
             Ok(response) => response,
             Err(error) => {
                 mark_history_failed(
@@ -668,7 +683,7 @@ async fn download_one(
         if sidecar.exists() {
             bail!("Resume metadata exists without its partial file; refusing an unsafe restart");
         }
-        let response = match send_with_retry(client.get(parsed), retry_policy).await {
+        let response = match send_with_retry(client.get(parsed), retry_policy, &mut cancellation).await {
             Ok(response) => response,
             Err(error) => {
                 mark_history_failed(args.history_db.as_deref(), history_entry_id, 0).await?;
@@ -710,13 +725,11 @@ async fn download_one(
     let mut stream = response.bytes_stream();
     let mut last_checkpoint = progress.received_bytes;
     let mut stream_retries = 0_u32;
-    let interrupt = tokio::signal::ctrl_c();
-    tokio::pin!(interrupt);
     loop {
         let chunk_result = tokio::select! {
             result = stream.next() => result,
-            signal = &mut interrupt => {
-                signal.context("Could not listen for Ctrl-C")?;
+            signal = cancellation.changed() => {
+                signal.context("Cancellation channel closed")?;
                 let resumable = sync_resume_checkpoint(
                     &mut file,
                     &sidecar,
@@ -843,7 +856,7 @@ async fn download_one(
                         return Err(error).context("Could not prepare automatic resume request");
                     }
                 };
-                let resumed = match send_with_retry(request, retry_policy).await {
+                let resumed = match send_with_retry(request, retry_policy, &mut cancellation).await {
                     Ok(response) => response,
                     Err(error) => {
                         mark_history_failed(
