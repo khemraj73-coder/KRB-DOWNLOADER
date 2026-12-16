@@ -683,7 +683,6 @@ async fn main() -> Result<()> {
         .await?;
     }
 
-
     Ok(())
 }
 
@@ -772,14 +771,16 @@ mod tests {
             std::process::id()
         ));
         let storage = Storage::open(&database).unwrap();
-        let id = storage.record_download(NewDownloadRecord {
-            source_url: "https://example.test/file.bin",
-            destination: Path::new("file.bin"),
-            total_bytes: None,
-            downloaded_bytes: 0,
-            status: "queued",
-            finished_at: None,
-        }).unwrap();
+        let id = storage
+            .record_download(NewDownloadRecord {
+                source_url: "https://example.test/file.bin",
+                destination: Path::new("file.bin"),
+                total_bytes: None,
+                downloaded_bytes: 0,
+                status: "queued",
+                finished_at: None,
+            })
+            .unwrap();
         drop(storage);
 
         mark_history_failed(Some(&database), Some(id), 0).await.unwrap();
@@ -805,19 +806,25 @@ mod tests {
             std::process::id()
         ));
         let storage = Storage::open(&database).unwrap();
-        let id = storage.record_download(NewDownloadRecord {
-            source_url: "https://example.test/file.bin?token=do-not-store",
-            destination: Path::new("file.bin"),
-            total_bytes: None,
-            downloaded_bytes: 0,
-            status: "queued",
-            finished_at: None,
-        }).unwrap();
+        let id = storage
+            .record_download(NewDownloadRecord {
+                source_url: "https://example.test/file.bin?token=do-not-store",
+                destination: Path::new("file.bin"),
+                total_bytes: None,
+                downloaded_bytes: 0,
+                status: "queued",
+                finished_at: None,
+            })
+            .unwrap();
         drop(storage);
 
         set_history_total(&database, id, 20).await.unwrap();
-        update_history(&database, id, 12, "downloading", None).await.unwrap();
-        update_history(&database, id, 20, "completed", Some(1_800_000_000)).await.unwrap();
+        update_history(&database, id, 12, "downloading", None)
+            .await
+            .unwrap();
+        update_history(&database, id, 20, "completed", Some(1_800_000_000))
+            .await
+            .unwrap();
 
         let storage = Storage::open(&database).unwrap();
         let entry = storage.list_history(10).unwrap().remove(0);
