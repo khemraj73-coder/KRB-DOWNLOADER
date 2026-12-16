@@ -95,6 +95,7 @@ struct DownloaderApp {
     max_concurrent: u8,
     theme: UiTheme,
     language: UiLanguage,
+    show_settings: bool,
     confirm_clear_history: bool,
     cancel_file: Option<PathBuf>,
     cancel_requested: bool,
@@ -126,6 +127,7 @@ impl Default for DownloaderApp {
             max_concurrent: settings.max_concurrent_downloads,
             theme: settings.theme,
             language: settings.language,
+            show_settings: false,
             confirm_clear_history: false,
             cancel_file: None,
             cancel_requested: false,
@@ -422,6 +424,65 @@ impl DownloaderApp {
         });
     }
 
+    fn show_settings_page(&mut self, ui: &mut egui::Ui) {
+        ui.heading(localized(self.language, "Settings", "सेटिङहरू", "सेटिंग्स"));
+        ui.label(localized(self.language, "Changes are saved automatically on this device.", "परिवर्तनहरू यस उपकरणमा स्वतः सुरक्षित हुन्छन्।", "बदलाव इस डिवाइस पर अपने-आप सहेजे जाते हैं।"));
+        ui.add_space(10.0);
+        ui.group(|ui| {
+            ui.heading(localized(self.language, "General & downloads", "सामान्य तथा डाउनलोड", "सामान्य और डाउनलोड"));
+            ui.horizontal(|ui| {
+                ui.label(localized(self.language, "Maximum concurrent downloads", "एकैपटक हुने डाउनलोड", "एक साथ डाउनलोड"));
+                if ui.add(egui::Slider::new(&mut self.max_concurrent, 1..=16).text("workers")).changed() { self.persist_preferences(); }
+            });
+            ui.label(localized(self.language, "Higher worker counts may use more network bandwidth and system resources.", "धेरै Workers प्रयोग गर्दा नेटवर्क र प्रणालीका स्रोत बढी प्रयोग हुन सक्छन्।", "अधिक Workers से नेटवर्क और सिस्टम संसाधन अधिक उपयोग हो सकते हैं।"));
+        });
+        ui.add_space(8.0);
+        ui.group(|ui| {
+            ui.heading(localized(self.language, "Appearance", "रूपरङ", "दिखावट"));
+            let previous = self.theme;
+            egui::ComboBox::from_id_salt("settings-theme-selector").selected_text(match self.theme { UiTheme::Light => "Light", UiTheme::Dark => "Dark", UiTheme::System => "System" }).show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.theme, UiTheme::System, "System");
+                ui.selectable_value(&mut self.theme, UiTheme::Light, "Light");
+                ui.selectable_value(&mut self.theme, UiTheme::Dark, "Dark");
+            });
+            if self.theme != previous { self.persist_preferences(); }
+        });
+        ui.add_space(8.0);
+        ui.group(|ui| {
+            ui.heading(localized(self.language, "Language", "भाषा", "भाषा"));
+            let previous = self.language;
+            egui::ComboBox::from_id_salt("settings-language-selector").selected_text(match self.language { UiLanguage::English => "English", UiLanguage::Nepali => "नेपाली", UiLanguage::Hindi => "हिन्दी" }).show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.language, UiLanguage::English, "English");
+                ui.selectable_value(&mut self.language, UiLanguage::Nepali, "नेपाली");
+                ui.selectable_value(&mut self.language, UiLanguage::Hindi, "हिन्दी");
+            });
+            if self.language != previous { self.persist_preferences(); }
+            ui.label(localized(self.language, "Some screens and messages are still being translated.", "केही स्क्रिन र सन्देशहरूको अनुवाद अझै पूरा हुँदैछ।", "कुछ स्क्रीन और संदेशों का अनुवाद अभी पूरा होना बाकी है।"));
+        });
+        ui.add_space(8.0);
+        ui.group(|ui| {
+            ui.heading(localized(self.language, "History & storage", "इतिहास तथा भण्डारण", "इतिहास और स्टोरेज"));
+            ui.label(localized(self.language, "Download history database", "डाउनलोड इतिहास डाटाबेस", "डाउनलोड इतिहास डेटाबेस"));
+            ui.monospace(self.history_db.display().to_string());
+            ui.label(localized(self.language, "History is stored locally. Queue URLs containing credentials or query secrets are not persisted.", "इतिहास उपकरणमै सुरक्षित हुन्छ। गोप्य विवरण भएका URL सुरक्षित सूचीमा राखिँदैनन्।", "इतिहास स्थानीय रूप से सहेजा जाता है। गोपनीय जानकारी वाले URL सहेजी गई कतार में नहीं रखे जाते।"));
+        });
+        ui.add_space(8.0);
+        ui.group(|ui| {
+            ui.heading(localized(self.language, "About", "एपबारे", "ऐप के बारे में"));
+            ui.label("KRB DOWNLOADER · Rust 2.0.0-alpha.1");
+            ui.label(localized(self.language, "A preview release. Some advanced features are not available yet.", "यो पूर्वावलोकन संस्करण हो। केही उन्नत सुविधाहरू अझै उपलब्ध छैनन्।", "यह पूर्वावलोकन संस्करण है। कुछ उन्नत सुविधाएँ अभी उपलब्ध नहीं हैं।"));
+        });
+        ui.add_space(10.0);
+        if ui.button(localized(self.language, "Reset supported settings to defaults", "समर्थित सेटिङहरू पूर्वनिर्धारितमा फर्काउनुहोस्", "समर्थित सेटिंग्स डिफ़ॉल्ट पर रीसेट करें")).clicked() {
+            let defaults = AppSettings::default();
+            self.max_concurrent = defaults.max_concurrent_downloads;
+            self.theme = defaults.theme;
+            self.language = defaults.language;
+            self.persist_preferences();
+            self.status = "Supported settings reset to defaults.".to_owned();
+        }
+    }
+
     fn receive_events(&mut self) {
         while let Ok(event) = self.receiver.try_recv() {
             match event {
@@ -457,6 +518,17 @@ impl eframe::App for DownloaderApp {
         }
         context.request_repaint_after(std::time::Duration::from_millis(250));
 
+        egui::SidePanel::left("primary-navigation").resizable(false).default_width(148.0).show(context, |ui| {
+            ui.add_space(8.0);
+            ui.heading("KRB DOWNLOADER");
+            ui.separator();
+            if ui.selectable_label(!self.show_settings, localized(self.language, "⌂  Home", "⌂  गृहपृष्ठ", "⌂  होम")).clicked() { self.show_settings = false; }
+            if ui.selectable_label(self.show_settings, localized(self.language, "⚙  Settings", "⚙  सेटिङहरू", "⚙  सेटिंग्स")).clicked() { self.show_settings = true; }
+            ui.separator();
+            ui.weak(localized(self.language, "More sections will be enabled as their workflows are completed.", "थप खण्डहरूका काम पूरा हुँदै जाँदा उपलब्ध गराइनेछन्।", "अन्य अनुभागों के वर्कफ़्लो पूरे होने पर वे उपलब्ध होंगे।"));
+            ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| { ui.small("Rust 2.0 · alpha"); });
+        });
+
         egui::TopBottomPanel::top("header").show(context, |ui| {
             ui.horizontal(|ui| {
                 ui.heading("KRB DOWNLOADER");
@@ -479,6 +551,10 @@ impl eframe::App for DownloaderApp {
         });
 
         egui::CentralPanel::default().show(context, |ui| {
+            if self.show_settings {
+                ui.add_space(8.0);
+                self.show_settings_page(ui);
+            } else {
             ui.add_space(8.0);
             ui.heading(localized(self.language, "New download", "नयाँ डाउनलोड", "नया डाउनलोड"));
             ui.label(localized(self.language, "Paste one direct HTTP or HTTPS URL per line. Multiple URLs run as a queue.", "प्रति पङ्क्ति एउटा HTTP वा HTTPS लिङ्क राख्नुहोस्। धेरै लिङ्कहरू क्रमशः डाउनलोड हुन्छन्।", "हर पंक्ति में एक HTTP या HTTPS लिंक डालें। कई लिंक कतार में डाउनलोड होंगे।"));
@@ -688,6 +764,7 @@ impl eframe::App for DownloaderApp {
             ui.separator();
             ui.weak(format!("{}: {}", localized(self.language, "History database", "इतिहास डाटाबेस", "इतिहास डेटाबेस"), self.history_db.display()));
             ui.weak(localized(self.language, "Saved queues can be restored, reordered and edited. Pause stops new queue admissions while already-running downloads finish; Resume starts the remaining queue.", "सुरक्षित सूची पुनः सुरु गर्न, क्रम मिलाउन र सम्पादन गर्न सकिन्छ। रोक्दा सक्रिय डाउनलोड सुरक्षित बिन्दुमा रोकिन्छन् र नयाँ डाउनलोड सुरु हुँदैनन्।", "सहेजी कतार को फिर शुरू, क्रमबद्ध और संपादित किया जा सकता है। रोकने पर सक्रिय डाउनलोड सुरक्षित सीमा पर रुकते हैं और नए डाउनलोड शुरू नहीं होते।"));
+            }
         });
     }
 }
