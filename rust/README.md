@@ -4,7 +4,7 @@ This directory contains the isolated Rust 2.x migration. The existing Python app
 
 ## Current alpha scope
 
-- Initial native desktop preview launched with `krb-downloader --gui` (or `cargo run --release -- --gui`). It uses the same Rust CLI engine in a child process and supports one direct HTTP(S) download or a pasted multi-URL batch, a saved worker-count and Light/Dark/System appearance preferences, activity output, recent SQLite history with refresh and confirmed clear controls. Only one foreground download process can run from the window at a time. This is not feature parity: in-window pause/resume/cancel controls, per-item queue management, live progress bars, file-picker integration, localization, accessibility review, and packaged installers are not yet available.
+- Initial native desktop preview launched with `krb-downloader --gui` (or `cargo run --release -- --gui`). It uses the same Rust CLI engine in a child process and supports one direct HTTP(S) download or a pasted multi-URL batch, a saved worker-count and Light/Dark/System appearance preferences, activity output, recent SQLite history with refresh and confirmed clear controls. Only one foreground download process can run from the window at a time. This is not feature parity: in-window pause/resume/cancel controls, per-item queue management, file-picker integration, localization, accessibility review, and packaged installers are not yet available. The window now displays live byte progress for the foreground transfer.
 
 - Rust 2024 / Tokio asynchronous command-line downloader.
 - HTTP(S) streaming with TLS verification through rustls.
@@ -65,7 +65,7 @@ A first native desktop preview is available through the `--gui` flag:
 krb-downloader --gui
 ```
 
-The current eframe/egui window supports a single HTTP(S) download or a pasted multi-URL batch, a configurable worker count for batches, activity output, and recent SQLite history. It delegates transfers to the same CLI engine and stores its default history database under `.krb-downloader/history.sqlite3` in the current working directory. This is an early preview, not yet a production desktop release: in-window pause/resume/cancel, live progress bars, per-item controls, settings editing, localization, accessibility review, and packaged installers remain outstanding.
+The current eframe/egui window supports a single HTTP(S) download or a pasted multi-URL batch, a configurable worker count for batches, saved Light/Dark/System appearance preference, live byte progress, activity output, and recent SQLite history with refresh and confirmed clear actions. It delegates transfers to the same CLI engine and stores its default history database under `.krb-downloader/history.sqlite3` in the current working directory. This is an early preview, not yet a production desktop release: in-window pause/resume/cancel, per-item controls, localization, accessibility review, file-picker integration, and packaged installers remain outstanding.
 
 ## Build and test
 
