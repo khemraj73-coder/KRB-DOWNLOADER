@@ -2,6 +2,7 @@
 
 pub mod download;
 pub mod gui;
+pub mod legacy_import;
 pub mod queue;
 pub mod queue_persistence;
 pub mod resume;
