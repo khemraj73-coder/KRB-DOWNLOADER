@@ -474,11 +474,23 @@ async fn main() -> Result<()> {
         return Ok(());
     }
     let (cancel_tx, cancellation) = watch::channel(false);
+    let ctrl_c_sender = cancel_tx.clone();
     tokio::spawn(async move {
         if tokio::signal::ctrl_c().await.is_ok() {
-            let _ = cancel_tx.send(true);
+            let _ = ctrl_c_sender.send(true);
         }
     });
+    if let Some(cancel_path) = std::env::var_os("KRB_DOWNLOADER_CANCEL_FILE").map(PathBuf::from) {
+        tokio::spawn(async move {
+            loop {
+                if fs::try_exists(&cancel_path).await.unwrap_or(false) {
+                    let _ = cancel_tx.send(true);
+                    break;
+                }
+                sleep(Duration::from_millis(100)).await;
+            }
+        });
+    }
     let settings = load_settings(args.history_db.clone()).await?;
     settings.validate()?;
     let retry_policy = retry_policy_from_settings(&settings);
