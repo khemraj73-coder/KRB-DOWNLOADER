@@ -27,11 +27,11 @@ jobs:
         with:
           workspaces: rust -> rust
       - name: Apply Rust formatting on branch pushes
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && matrix.os == 'ubuntu-latest'
         working-directory: rust
         run: cargo fmt --all
       - name: Commit formatting fixes on branch pushes
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && matrix.os == 'ubuntu-latest'
         shell: bash
         run: |
           if ! git -C .. diff --quiet -- rust; then
@@ -42,6 +42,7 @@ jobs:
             git -C .. push
           fi
       - name: Verify Rust formatting
+        if: github.event_name == 'pull_request'
         working-directory: rust
         run: cargo fmt --all -- --check
       - name: Test
