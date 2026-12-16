@@ -1,6 +1,6 @@
 # Rust 2.x feature-parity audit
 
-Last reviewed: 2026-12-16 (current branch head `9aa9832df9bb614f8a8bbda8284fb9fbf1667a0a`)  
+Last reviewed: 2026-12-16 (candidate CI verified at `dbeae899d409311bf69e7f33f2fdb7cb64143119`)  
 Reference implementation: `main` (Python)  
 Candidate: `rust-v2-rewrite` (Rust 2024, alpha)
 
@@ -39,7 +39,7 @@ The CLI now exposes `--resume-queue` and `--clear-queue` when `--history-db` is 
 | First-run setup / disclaimer / folder selection | Not implemented in Rust preview | Port and test onboarding and destination selection |
 | Clipboard confirmation | Not implemented | Port with explicit user confirmation, or retire |
 | Browser extension / user-initiated handoff | Not implemented in Rust candidate | Secure native messaging/loopback design and Chromium/Firefox E2E, or retire |
-| Windows executable and installer | Windows x64 binary and Inno Setup per-user installer built; automated install/uninstall smoke test and SHA-256 artifact generation passed on candidate `5a7c50e`; signing and manual Windows 10/11 install/upgrade/data-preservation QA remain unverified | Complete manual clean install/upgrade/uninstall and data-preservation QA; document unsigned status or sign binaries |
+| Windows executable and installer | Windows x64 binary and Inno Setup per-user installer built; automated install/uninstall smoke test and SHA-256 artifact generation passed on candidate `dbeae899`; signing and manual Windows 10/11 install/upgrade/data-preservation QA remain unverified | Complete manual clean install/upgrade/uninstall and data-preservation QA; document unsigned status or sign binaries |
 | Portable mode | Not implemented | Port with safe writable-path rules, or retire |
 
 ## Release gates
@@ -47,9 +47,10 @@ The CLI now exposes `--resume-queue` and `--clear-queue` when `--history-db` is 
 - [ ] Review every current Python README, changelog, command-line option, desktop screen and extension workflow against this matrix.
 - [ ] Implement and test every retained capability; document every intentionally retired capability and its user impact.
 - [ ] Import Python settings and SQLite history without storing secrets; verify backup and rollback on copies of real-format test fixtures.
-- [x] Commit `rust/Cargo.lock` (`9aa9832`); reproducible builds still require the current candidate's CI matrix to run successfully.
-- [ ] Pass Rust format, test, Clippy and release-build jobs on Windows, macOS and Linux for the exact current candidate. The latest PR-triggered run is awaiting GitHub Actions approval (`action_required`); no current-candidate test result is claimed.
-- [ ] Complete manual Windows 10/11 GUI smoke tests, upgrade/data-preservation checks, keyboard/accessibility/HiDPI review and maintainer sign-off. An earlier automated installer install/uninstall smoke test passed, but this does not replace manual QA.
+- [x] Commit `rust/Cargo.lock`; locked dependency resolution and reproducible builds passed on candidate `dbeae899`.
+- [x] Pass Rust format, all-target tests, Clippy with warnings denied, and release-build jobs on Windows, macOS and Linux for exact candidate `dbeae899` (Rust rewrite CI run `49851546039`). General CI and Security Audit also passed for this candidate.
+- [x] Build the Windows x64 installer, run automated install/uninstall smoke test, and generate SHA-256 checksums on candidate `dbeae899` (workflow run `49851531142`). The artifact is an unsigned alpha build; this does not replace manual QA.
+- [ ] Complete manual Windows 10/11 GUI smoke tests, upgrade/data-preservation checks, keyboard/accessibility/HiDPI review and maintainer sign-off.
 - [ ] Complete browser extension E2E and protocol interoperability tests if those capabilities are retained.
 - [ ] Benchmark startup, idle RAM, active RAM, CPU and throughput against the Python baseline on the same hardware and workload.
 - [ ] Update root documentation, installation, packaging, release workflows and security guidance only after the parity and migration gates pass.
