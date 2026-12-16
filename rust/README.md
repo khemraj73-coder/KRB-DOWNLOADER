@@ -4,7 +4,7 @@ This directory contains the isolated Rust 2.x migration. The existing Python app
 
 ## Current alpha scope
 
-- Initial native desktop preview launched with `krb-downloader --gui` (or `cargo run --release -- --gui`). It uses the same Rust CLI engine in a child process and supports one direct HTTP(S) download or a pasted multi-URL batch, a saved worker-count and Light/Dark/System appearance preferences, activity output, recent SQLite history with refresh and confirmed clear controls. Only one foreground download process can run from the window at a time. This is not feature parity: in-window pause/resume/cancel controls, per-item queue management, file-picker integration, localization, accessibility review, and packaged installers are not yet available. The window now displays live byte progress for the foreground transfer.
+- Initial native desktop preview launched with `krb-downloader --gui` (or `cargo run --release -- --gui`). It uses the same Rust CLI engine in a child process and supports one direct HTTP(S) download or a pasted multi-URL batch, a saved worker-count and Light/Dark/System appearance preferences, activity output, recent SQLite history with refresh and confirmed clear controls. Only one foreground download process can run from the window at a time. This is not feature parity: per-item queue management, pause/resume controls, file-picker integration, localization, accessibility review, and packaged installers are not yet available. The Cancel safely control signals the CLI's cooperative cancellation path so the engine can checkpoint resumable data. The window now displays live byte progress for the foreground transfer.
 
 - Rust 2024 / Tokio asynchronous command-line downloader.
 - HTTP(S) streaming with TLS verification through rustls.
