@@ -8,7 +8,7 @@ This document is a migration gate, not a claim that the Rust edition is complete
 
 ## Current Rust candidate
 
-The candidate currently contains a direct HTTP(S) streaming engine, validator-checked **single-stream** resume, retry/backoff, safe temporary-file finalization, a bounded FIFO batch queue, SQLite history/settings foundations, and an early eframe/egui desktop preview. The desktop preview launches the CLI as a child process and displays byte progress, recent history, concurrency preference and a light/dark/system theme choice. A cooperative Cancel button signals the CLI through a per-run file so the engine can stop and preserve resumable partial data; pause/resume and per-item queue controls remain outstanding.
+The candidate currently contains a direct HTTP(S) streaming engine, validator-checked **single-stream** resume, retry/backoff, safe temporary-file finalization, a bounded FIFO batch queue, SQLite history/settings foundations, and an early eframe/egui desktop preview. The desktop preview launches the CLI as a child process and displays byte progress, recent history, concurrency preference, a light/dark/system theme choice, and a persisted English/Nepali/Hindi selector with initial translations for core controls and history. Translation coverage is partial. A cooperative Cancel button signals the CLI through a per-run file so the engine can stop and preserve resumable partial data; pause/resume and per-item queue controls remain outstanding.
 
 ## User-visible feature comparison
 
@@ -25,7 +25,7 @@ The candidate currently contains a direct HTTP(S) streaming engine, validator-ch
 | Proxy configuration | Not exposed by current Rust CLI/UI | Port and test, or document retirement |
 | FTP / verified FTPS | Not implemented | Port with certificate validation and explicit plaintext FTP opt-in, or retire |
 | Finite unencrypted HLS | Not implemented | Port with strict playlist restrictions, or retire |
-| Nepali / English / Hindi interface | Settings model has a language field; complete UI translations are not implemented | Translate and review every user-facing screen in all three languages |
+| Nepali / English / Hindi interface | Persisted language selector and initial translations for core controls/history; coverage is partial | Translate and linguistically review every user-facing screen in all three languages |
 | Dark / light themes | Theme selector and persistence foundation implemented | Verify actual system-theme behavior and all UI states |
 | Download history | SQLite history foundation and recent-history panel implemented | Import Python history, backup, restore, retention and migration tests |
 | Persistent settings | Typed SQLite settings foundation implemented | Import existing Python settings and expose all supported settings in UI |
