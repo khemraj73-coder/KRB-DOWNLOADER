@@ -439,3 +439,104 @@ pub fn restore_restorable_queue(
 pub fn clear_restorable_queue(storage: &Storage) -> Result<()> {
     storage.delete_setting(RESTORABLE_QUEUE_SETTING_KEY).map(|_| ())
 }
+
+
+#[cfg(test)]
+mod atomic_snapshot_tests {
+    use super::*;
+    use std::{
+        path::PathBuf,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    fn database_path() -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "krb-atomic-queue-{}-{nonce}.sqlite3",
+            std::process::id()
+        ))
+    }
+
+    fn job(id: &str, url: &str) -> PersistedDownloadJob {
+        PersistedDownloadJob {
+            id: id.to_owned(),
+            source_url: url.to_owned(),
+            destination: format!("downloads/{id}.bin"),
+        }
+    }
+
+    #[test]
+    fn atomically_restores_matching_queue_and_job_descriptors_in_order() {
+        let path = database_path();
+        let storage = Storage::open(&path).unwrap();
+        let mut queue = DownloadQueue::new(3).unwrap();
+        queue.enqueue("first").unwrap();
+        queue.enqueue("second").unwrap();
+        queue.enqueue("third").unwrap();
+        let active = queue.start_next().unwrap().unwrap();
+        queue.mark_downloading(&active).unwrap();
+
+        let jobs = vec![
+            job("first", "https://example.test/first.bin"),
+            job("second", "https://example.test/second.bin"),
+            job("third", "https://example.test/third.bin"),
+        ];
+        save_restorable_queue(&queue, &jobs, &storage).unwrap();
+
+        let (restored, restored_jobs) =
+            restore_restorable_queue(&storage).unwrap().unwrap();
+        assert_eq!(restored.max_concurrent(), 3);
+        assert_eq!(
+            restored.items().iter().map(|item| item.id.as_str()).collect::<Vec<_>>(),
+            vec!["first", "second", "third"]
+        );
+        assert!(restored.items().iter().all(|item| item.state == DownloadState::Queued));
+        assert_eq!(restored_jobs, jobs);
+
+        clear_restorable_queue(&storage).unwrap();
+        assert!(restore_restorable_queue(&storage).unwrap().is_none());
+        drop(storage);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+
+    #[test]
+    fn rejects_queue_and_descriptor_mismatch_without_saving_partial_state() {
+        let path = database_path();
+        let storage = Storage::open(&path).unwrap();
+        let mut queue = DownloadQueue::new(1).unwrap();
+        queue.enqueue("expected").unwrap();
+
+        let mismatched = vec![job("different", "https://example.test/file.bin")];
+        assert!(save_restorable_queue(&queue, &mismatched, &storage).is_err());
+        assert!(restore_restorable_queue(&storage).unwrap().is_none());
+
+        let missing = Vec::new();
+        assert!(save_restorable_queue(&queue, &missing, &storage).is_err());
+        assert!(restore_restorable_queue(&storage).unwrap().is_none());
+        drop(storage);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+
+    #[test]
+    fn refuses_sensitive_urls_in_atomic_snapshot() {
+        let path = database_path();
+        let storage = Storage::open(&path).unwrap();
+        let mut queue = DownloadQueue::new(1).unwrap();
+        queue.enqueue("private").unwrap();
+        let jobs = vec![job("private", "https://example.test/file.bin?token=secret")];
+
+        assert!(save_restorable_queue(&queue, &jobs, &storage).is_err());
+        assert!(restore_restorable_queue(&storage).unwrap().is_none());
+        drop(storage);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+}
