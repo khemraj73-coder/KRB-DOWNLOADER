@@ -172,7 +172,8 @@ impl DownloaderApp {
     }
 
     fn refresh_saved_queue(&mut self) {
-        match Storage::open(&self.history_db).and_then(|storage| restore_restorable_queue(&storage)) {
+        match Storage::open(&self.history_db).and_then(|storage| restore_restorable_queue(&storage))
+        {
             Ok(Some((_queue, jobs))) => self.saved_queue = jobs,
             Ok(None) => self.saved_queue.clear(),
             Err(error) => {
