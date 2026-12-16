@@ -12,6 +12,15 @@ pub struct QueueItem {
     pub state: DownloadState,
 }
 
+
+/// Outcome reported by one completed worker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueueOutcome {
+    pub id: String,
+    pub succeeded: bool,
+    pub error: Option<String>,
+}
+
 /// FIFO scheduler for download work.
 ///
 /// This module deliberately schedules jobs but does not perform network I/O.
@@ -129,6 +138,70 @@ impl DownloadQueue {
         Ok(())
     }
 
+    /// Execute queued jobs with bounded concurrency.
+    ///
+    /// The supplied worker performs the actual job (for downloads, call the
+    /// downloader engine here). The scheduler owns FIFO admission and terminal
+    /// state updates. A fresh queue should be used for each invocation.
+    pub async fn run_workers<F, Fut>(&mut self, worker: F) -> Vec<QueueOutcome>
+    where
+        F: Fn(String) -> Fut,
+        Fut: std::future::Future<Output = Result<()>>,
+    {
+        use futures_util::stream::{FuturesUnordered, StreamExt};
+
+        let mut running = FuturesUnordered::new();
+        let mut outcomes = Vec::new();
+
+        loop {
+            while running.len() < self.max_concurrent {
+                let Ok(Some(id)) = self.start_next() else {
+                    break;
+                };
+                if self.mark_downloading(&id).is_err() {
+                    let _ = self.fail(&id);
+                    outcomes.push(QueueOutcome {
+                        id,
+                        succeeded: false,
+                        error: Some("Invalid queue worker transition".to_owned()),
+                    });
+                    continue;
+                }
+                let task_id = id.clone();
+                let task = worker(id);
+                running.push(async move { (task_id, task.await) });
+            }
+
+            let Some((id, result)) = running.next().await else {
+                break;
+            };
+            match result {
+                Ok(()) => {
+                    let completion = self.complete(&id);
+                    outcomes.push(QueueOutcome {
+                        id,
+                        succeeded: completion.is_ok(),
+                        error: completion.err().map(|error| error.to_string()),
+                    });
+                }
+                Err(error) => {
+                    let message = error.to_string();
+                    let transition = self.fail(&id);
+                    outcomes.push(QueueOutcome {
+                        id,
+                        succeeded: false,
+                        error: Some(match transition {
+                            Ok(()) => message,
+                            Err(state_error) => format!("{message}; state update failed: {state_error}"),
+                        }),
+                    });
+                }
+            }
+        }
+
+        outcomes
+    }
+
     fn item_mut(&mut self, id: &str) -> Result<&mut QueueItem> {
         self.items
             .iter_mut()
@@ -140,6 +213,66 @@ impl DownloadQueue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn runs_workers_with_the_configured_concurrency_bound() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        let mut queue = DownloadQueue::new(2).unwrap();
+        for id in ["a", "b", "c", "d", "e"] {
+            queue.enqueue(id).unwrap();
+        }
+
+        let active = Arc::new(AtomicUsize::new(0));
+        let peak = Arc::new(AtomicUsize::new(0));
+        let worker = {
+            let active = Arc::clone(&active);
+            let peak = Arc::clone(&peak);
+            move |_id: String| {
+                let active = Arc::clone(&active);
+                let peak = Arc::clone(&peak);
+                async move {
+                    let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                    peak.fetch_max(now, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                    active.fetch_sub(1, Ordering::SeqCst);
+                    Ok(())
+                }
+            }
+        };
+
+        let outcomes = queue.run_workers(worker).await;
+        assert_eq!(outcomes.len(), 5);
+        assert!(outcomes.iter().all(|outcome| outcome.succeeded));
+        assert_eq!(peak.load(Ordering::SeqCst), 2);
+        assert_eq!(queue.active_count(), 0);
+        assert!(queue.items().iter().all(|item| item.state == DownloadState::Completed));
+    }
+
+    #[tokio::test]
+    async fn records_worker_errors_and_continues_the_queue() {
+        let mut queue = DownloadQueue::new(1).unwrap();
+        queue.enqueue("bad").unwrap();
+        queue.enqueue("good").unwrap();
+
+        let outcomes = queue
+            .run_workers(|id| async move {
+                if id == "bad" {
+                    bail!("simulated worker failure");
+                }
+                Ok(())
+            })
+            .await;
+
+        assert_eq!(outcomes.len(), 2);
+        assert!(!outcomes[0].succeeded);
+        assert!(outcomes[0].error.as_deref().unwrap().contains("simulated"));
+        assert!(outcomes[1].succeeded);
+        assert_eq!(queue.get("bad").unwrap().state, DownloadState::Failed);
+        assert_eq!(queue.get("good").unwrap().state, DownloadState::Completed);
+    }
 
     #[test]
     fn enforces_fifo_and_concurrency_limit() {
