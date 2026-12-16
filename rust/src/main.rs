@@ -971,8 +971,7 @@ async fn download_segmented(
                 output.seek(SeekFrom::Start(start + received)).await?;
                 output.write_all(&chunk).await?;
                 received = next;
-                let aggregate = total_received
-                    .fetch_add(chunk.len() as u64, Ordering::Relaxed)
+                let aggregate = total_received.fetch_add(chunk.len() as u64, Ordering::Relaxed)
                     + chunk.len() as u64;
                 if aggregate.saturating_sub(last_progress_report) >= 1024 * 1024
                     || aggregate == total
