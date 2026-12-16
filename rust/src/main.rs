@@ -292,6 +292,24 @@ async fn set_history_total(database_path: &Path, entry_id: i64, total_bytes: u64
     Ok(())
 }
 
+async fn mark_history_failed(
+    database_path: Option<&Path>,
+    entry_id: Option<i64>,
+    downloaded_bytes: u64,
+) -> Result<()> {
+    if let (Some(database_path), Some(entry_id)) = (database_path, entry_id) {
+        update_history(
+            database_path,
+            entry_id,
+            downloaded_bytes,
+            "failed",
+            Some(unix_timestamp()?),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 fn unix_timestamp() -> Result<i64> {
     i64::try_from(
         std::time::SystemTime::now()
@@ -407,10 +425,22 @@ async fn main() -> Result<()> {
         metadata.validate_partial_length(fs::metadata(&temporary).await?.len())?;
 
         let request = apply_resume_headers(client.get(parsed), &metadata)?;
-        let response = send_with_retry(request)
-            .await
-            .context("Resume request failed")?;
-        let total = validate_resume_response(response.status(), response.headers(), &metadata)?;
+        let response = match send_with_retry(request).await {
+            Ok(response) => response,
+            Err(error) => {
+                mark_history_failed(args.history_db.as_deref(), history_entry_id, metadata.offset)
+                    .await?;
+                return Err(error).context("Resume request failed");
+            }
+        };
+        let total = match validate_resume_response(response.status(), response.headers(), &metadata) {
+            Ok(total) => total,
+            Err(error) => {
+                mark_history_failed(args.history_db.as_deref(), history_entry_id, metadata.offset)
+                    .await?;
+                return Err(error);
+            }
+        };
         let validator = (metadata.etag.clone(), metadata.last_modified.clone());
         let file = OpenOptions::new()
             .write(true)
@@ -424,14 +454,18 @@ async fn main() -> Result<()> {
         if sidecar.exists() {
             bail!("Resume metadata exists without its partial file; refusing an unsafe restart");
         }
-        let response = send_with_retry(client.get(parsed))
-            .await
-            .context("Download request failed")?;
+        let response = match send_with_retry(client.get(parsed)).await {
+            Ok(response) => response,
+            Err(error) => {
+                mark_history_failed(args.history_db.as_deref(), history_entry_id, 0).await?;
+                return Err(error).context("Download request failed");
+            }
+        };
         if response.status() != StatusCode::OK {
-            bail!(
-                "A new download must start with HTTP 200; received {}",
-                response.status()
-            );
+            let status = response.status();
+            drop(response);
+            mark_history_failed(args.history_db.as_deref(), history_entry_id, 0).await?;
+            bail!("A new download must start with HTTP 200; received {status}");
         }
         let total = response.content_length();
         let validator = response_validator(response.headers());
