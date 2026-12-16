@@ -806,6 +806,7 @@ async fn download_segmented(
     retry_policy: RetryPolicy,
     bandwidth_limiter: Option<SharedBandwidthLimiter>,
     mut cancellation: watch::Receiver<bool>,
+    paused: watch::Receiver<bool>,
     history_db: Option<&Path>,
     history_entry_id: Option<i64>,
 ) -> Result<bool> {
@@ -867,8 +868,10 @@ async fn download_segmented(
         let file = file.clone();
         let limiter = bandwidth_limiter.clone();
         let mut worker_cancellation = cancellation.clone();
+        let mut worker_paused = paused.clone();
 
         tasks.push(async move {
+            wait_for_resume(&mut worker_paused, &mut worker_cancellation).await?;
             let request = client
                 .get(&url)
                 .header(RANGE, format!("bytes={start}-{end}"))
@@ -901,13 +904,22 @@ async fn download_segmented(
 
             let mut stream = response.bytes_stream();
             let mut received = 0_u64;
-            while let Some(chunk_result) = tokio::select! {
-                result = stream.next() => result,
-                signal = worker_cancellation.changed() => {
-                    signal.context("Cancellation channel closed")?;
-                    bail!("Download cancelled by user");
-                }
-            } {
+            loop {
+                let chunk_result = tokio::select! {
+                    result = stream.next() => result,
+                    signal = worker_paused.changed() => {
+                        signal.context("Pause control channel closed")?;
+                        wait_for_resume(&mut worker_paused, &mut worker_cancellation).await?;
+                        continue;
+                    }
+                    signal = worker_cancellation.changed() => {
+                        signal.context("Cancellation channel closed")?;
+                        bail!("Download cancelled by user");
+                    }
+                };
+                let Some(chunk_result) = chunk_result else {
+                    break;
+                };
                 let chunk = chunk_result.context("Segment body stream failed")?;
                 if let Some(limiter) = &limiter {
                     let delay = limiter.lock().await.reserve_delay(chunk.len());
@@ -1048,6 +1060,7 @@ async fn download_one(
             retry_policy,
             bandwidth_limiter.clone(),
             cancellation.clone(),
+            paused.clone(),
             args.history_db.as_deref(),
             history_entry_id,
         )
