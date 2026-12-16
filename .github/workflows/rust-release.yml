@@ -49,15 +49,22 @@ jobs:
       - name: Build installer
         shell: pwsh
         run: |
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $version = $env:GITHUB_REF_NAME.TrimStart("v")
+          } else {
+            $version = "2.0.0-alpha.1"
+          }
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" rust\installer\windows.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" rust\installer\windows.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+          "KRB_DOWNLOADER_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Stage portable binary and checksums
         shell: pwsh
         run: |
-          Copy-Item rust\target\x86_64-pc-windows-msvc\release\krb-downloader.exe dist\KRB-DOWNLOADER-2.0.0-alpha.1-x64.exe
-          Copy-Item rust\dist\KRB-DOWNLOADER-Setup-2.0.0-alpha.1-x64.exe dist\KRB-DOWNLOADER-Setup-2.0.0-alpha.1-x64.exe
+          $version = $env:KRB_DOWNLOADER_VERSION
+          Copy-Item rust\target\x86_64-pc-windows-msvc\release\krb-downloader.exe "dist\KRB-DOWNLOADER-$version-x64.exe"
+          Copy-Item "rust\dist\KRB-DOWNLOADER-Setup-$version-x64.exe" "dist\KRB-DOWNLOADER-Setup-$version-x64.exe"
           Get-ChildItem dist -File | Get-FileHash -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash.ToLower())  $([IO.Path]::GetFileName($_.Path))" } |
             Set-Content dist\SHA256SUMS.txt -Encoding ascii
@@ -75,9 +82,8 @@ jobs:
         with:
           name: KRB DOWNLOADER ${{ github.ref_name }}
           tag_name: ${{ github.ref_name }}
-          prerelease: true
+          prerelease: ${{ contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') }}
           generate_release_notes: true
           files: |
-            dist/KRB-DOWNLOADER-Setup-2.0.0-alpha.1-x64.exe
-            dist/KRB-DOWNLOADER-2.0.0-alpha.1-x64.exe
+            dist/*.exe
             dist/SHA256SUMS.txt
