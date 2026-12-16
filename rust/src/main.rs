@@ -909,7 +909,8 @@ async fn download_one(
                                 args.history_db.as_deref(),
                                 history_entry_id,
                                 progress.received_bytes,
-                            ).await?;
+                            )
+                            .await?;
                         }
                         return Err(error).context("Automatic stream resume request failed");
                     }
