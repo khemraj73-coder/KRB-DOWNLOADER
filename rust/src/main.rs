@@ -16,12 +16,14 @@ use reqwest::{
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 use tokio::{
     fs::{self, OpenOptions},
     io::AsyncWriteExt,
-    time::sleep,
+    sync::Mutex,
+    time::{Instant, sleep},
 };
 
 #[derive(Debug, Parser)]
@@ -210,8 +212,10 @@ async fn persist_metadata(path: &Path, metadata: &ResumeMetadata) -> Result<()> 
     Ok(())
 }
 
-async fn send_with_retry(request: reqwest::RequestBuilder) -> Result<reqwest::Response> {
-    let policy = RetryPolicy::default();
+async fn send_with_retry(
+    request: reqwest::RequestBuilder,
+    policy: RetryPolicy,
+) -> Result<reqwest::Response> {
     let attempts = policy.attempts();
 
     for attempt in 1..=attempts {
@@ -266,6 +270,64 @@ async fn send_with_retry(request: reqwest::RequestBuilder) -> Result<reqwest::Re
     }
 
     bail!("Download request exhausted its retry attempts")
+}
+
+
+/// A process-wide bandwidth scheduler shared by every download worker.
+/// Each chunk reserves its transmission time before it is written, so parallel
+/// queue workers share one aggregate cap rather than each receiving a full cap.
+#[derive(Debug)]
+struct BandwidthLimiter {
+    bytes_per_second: u64,
+    next_available: Instant,
+}
+
+impl BandwidthLimiter {
+    fn new(bytes_per_second: u64) -> Result<Self> {
+        if bytes_per_second == 0 {
+            bail!("Bandwidth limit must be greater than zero");
+        }
+        Ok(Self {
+            bytes_per_second,
+            next_available: Instant::now(),
+        })
+    }
+
+    async fn throttle(&mut self, byte_count: usize) {
+        if byte_count == 0 {
+            return;
+        }
+        let now = Instant::now();
+        let start = self.next_available.max(now);
+        let seconds = byte_count as f64 / self.bytes_per_second as f64;
+        let finish = start + Duration::from_secs_f64(seconds);
+        self.next_available = finish;
+        let delay = finish.saturating_duration_since(now);
+        if !delay.is_zero() {
+            sleep(delay).await;
+        }
+    }
+}
+
+type SharedBandwidthLimiter = Arc<Mutex<BandwidthLimiter>>;
+
+async fn load_settings(database_path: Option<PathBuf>) -> Result<AppSettings> {
+    let Some(database_path) = database_path else {
+        return Ok(AppSettings::default());
+    };
+    tokio::task::spawn_blocking(move || -> Result<AppSettings> {
+        let storage = Storage::open(database_path)?;
+        AppSettings::load(&storage)
+    })
+    .await
+    .context("Could not load saved download preferences")?
+}
+
+fn retry_policy_from_settings(settings: &AppSettings) -> RetryPolicy {
+    RetryPolicy {
+        max_attempts: u32::from(settings.retry_attempts),
+        ..RetryPolicy::default()
+    }
 }
 
 async fn update_history(
@@ -363,6 +425,14 @@ fn parse_queue_text(contents: &str) -> Result<Vec<String>> {
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
+    let settings = load_settings(args.history_db.clone()).await?;
+    settings.validate()?;
+    let retry_policy = retry_policy_from_settings(&settings);
+    let bandwidth_limiter = settings
+        .max_bandwidth_bytes_per_second
+        .map(BandwidthLimiter::new)
+        .transpose()?
+        .map(|limiter| Arc::new(Mutex::new(limiter)));
     if let Some(queue_path) = args.queue_file.clone() {
         if args.output.is_some() {
             bail!(
@@ -374,22 +444,13 @@ async fn main() -> Result<()> {
             .with_context(|| format!("Could not read queue file: {}", queue_path.display()))?;
         let urls = parse_queue_text(&queue_text)?;
 
-        let mut settings = if let Some(database_path) = args.history_db.clone() {
-            tokio::task::spawn_blocking(move || -> Result<AppSettings> {
-                let storage = Storage::open(database_path)?;
-                AppSettings::load(&storage)
-            })
-            .await
-            .context("Could not load saved download preferences")??
-        } else {
-            AppSettings::default()
-        };
+        let mut queue_settings = settings.clone();
         if let Some(limit) = args.max_concurrent {
-            settings.max_concurrent_downloads = limit;
+            queue_settings.max_concurrent_downloads = limit;
         }
-        settings.validate()?;
+        queue_settings.validate()?;
 
-        let mut queue = DownloadQueue::from_settings(&settings)?;
+        let mut queue = DownloadQueue::from_settings(&queue_settings)?;
         let mut url_by_id = HashMap::new();
         for (index, url) in urls.into_iter().enumerate() {
             let id = format!("job-{:04}", index + 1);
@@ -399,20 +460,26 @@ async fn main() -> Result<()> {
 
         let timeout = args.timeout;
         let history_db = args.history_db.clone();
+        let worker_retry_policy = retry_policy;
+        let worker_bandwidth_limiter = bandwidth_limiter.clone();
         let outcomes = queue
             .run_workers(move |id| {
                 let url = url_by_id.get(&id).cloned();
                 let history_db = history_db.clone();
                 async move {
                     let url = url.context("Queue item has no associated URL")?;
-                    download_one(Args {
-                        url: Some(url),
-                        output: None,
-                        timeout,
-                        history_db,
-                        queue_file: None,
-                        max_concurrent: None,
-                    })
+                    download_one(
+                        Args {
+                            url: Some(url),
+                            output: None,
+                            timeout,
+                            history_db,
+                            queue_file: None,
+                            max_concurrent: None,
+                        },
+                        worker_retry_policy,
+                        worker_bandwidth_limiter,
+                    )
                     .await
                 }
             })
@@ -437,10 +504,14 @@ async fn main() -> Result<()> {
         return Ok(());
     }
 
-    download_one(args).await
+    download_one(args, retry_policy, bandwidth_limiter).await
 }
 
-async fn download_one(args: Args) -> Result<()> {
+async fn download_one(
+    args: Args,
+    retry_policy: RetryPolicy,
+    bandwidth_limiter: Option<SharedBandwidthLimiter>,
+) -> Result<()> {
     let url = args
         .url
         .as_deref()
@@ -536,7 +607,7 @@ async fn download_one(args: Args) -> Result<()> {
         metadata.validate_partial_length(fs::metadata(&temporary).await?.len())?;
 
         let request = apply_resume_headers(client.get(parsed), &metadata)?;
-        let response = match send_with_retry(request).await {
+        let response = match send_with_retry(request, retry_policy).await {
             Ok(response) => response,
             Err(error) => {
                 mark_history_failed(
@@ -574,7 +645,7 @@ async fn download_one(args: Args) -> Result<()> {
         if sidecar.exists() {
             bail!("Resume metadata exists without its partial file; refusing an unsafe restart");
         }
-        let response = match send_with_retry(client.get(parsed)).await {
+        let response = match send_with_retry(client.get(parsed), retry_policy).await {
             Ok(response) => response,
             Err(error) => {
                 mark_history_failed(args.history_db.as_deref(), history_entry_id, 0).await?;
@@ -616,7 +687,6 @@ async fn download_one(args: Args) -> Result<()> {
     let mut stream = response.bytes_stream();
     let mut last_checkpoint = progress.received_bytes;
     let mut stream_retries = 0_u32;
-    let retry_policy = RetryPolicy::default();
     let interrupt = tokio::signal::ctrl_c();
     tokio::pin!(interrupt);
     loop {
@@ -750,7 +820,7 @@ async fn download_one(args: Args) -> Result<()> {
                         return Err(error).context("Could not prepare automatic resume request");
                     }
                 };
-                let resumed = match send_with_retry(request).await {
+                let resumed = match send_with_retry(request, retry_policy).await {
                     Ok(response) => response,
                     Err(error) => {
                         mark_history_failed(
@@ -800,6 +870,9 @@ async fn download_one(args: Args) -> Result<()> {
                 continue;
             }
         };
+        if let Some(limiter) = &bandwidth_limiter {
+            limiter.lock().await.throttle(chunk.len()).await;
+        }
         file.write_all(&chunk).await?;
         progress.record(chunk.len() as u64)?;
 
