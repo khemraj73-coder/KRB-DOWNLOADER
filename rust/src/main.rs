@@ -4,6 +4,10 @@ use futures_util::StreamExt;
 use krb_downloader::{
     download::{DownloadProgress, DownloadState},
     queue::DownloadQueue,
+    queue_persistence::{
+        PersistedDownloadJob, clear_restorable_queue, restore_restorable_queue,
+        save_restorable_queue,
+    },
     resume::{ResumeMetadata, apply_resume_headers, validate_resume_response},
     retry::RetryPolicy,
     settings::AppSettings,
@@ -34,10 +38,10 @@ use tokio::{
 )]
 struct Args {
     /// Launch the native desktop interface
-    #[arg(long, conflicts_with_all = ["url", "queue_file"])]
+    #[arg(long, conflicts_with_all = ["url", "queue_file", "resume_queue", "clear_queue"])]
     gui: bool,
-    /// HTTP or HTTPS URL to download (omit when using --queue-file)
-    #[arg(required_unless_present_any = ["queue_file", "gui"], conflicts_with = "queue_file")]
+    /// HTTP or HTTPS URL to download
+    #[arg(required_unless_present_any = ["queue_file", "gui", "resume_queue", "clear_queue"], conflicts_with_all = ["queue_file", "resume_queue", "clear_queue"])]
     url: Option<String>,
     /// Output file path (defaults to the URL filename)
     #[arg(short, long)]
@@ -45,13 +49,19 @@ struct Args {
     /// Request timeout in seconds
     #[arg(long, default_value_t = 30)]
     timeout: u64,
-    /// Optional SQLite database for download history and progress
+    /// Optional SQLite database for download history and persistent queue recovery
     #[arg(long)]
     history_db: Option<PathBuf>,
     /// Text file containing one HTTP(S) URL per line (# comments are ignored)
-    #[arg(long, conflicts_with = "url")]
+    #[arg(long, conflicts_with_all = ["url", "resume_queue", "clear_queue"])]
     queue_file: Option<PathBuf>,
-    /// Override the saved concurrency preference for this queue run (1..=16)
+    /// Restore and continue the last persisted queue (requires --history-db)
+    #[arg(long, requires = "history_db", conflicts_with_all = ["url", "queue_file", "clear_queue", "gui"])]
+    resume_queue: bool,
+    /// Delete the saved restart-recovery queue (requires --history-db)
+    #[arg(long, requires = "history_db", conflicts_with_all = ["url", "queue_file", "resume_queue", "gui"])]
+    clear_queue: bool,
+    /// Override the saved concurrency preference for a new queue-file run (1..=16)
     #[arg(long, requires = "queue_file", value_parser = clap::value_parser!(u8).range(1..=16))]
     max_concurrent: Option<u8>,
 }
@@ -434,6 +444,8 @@ fn validate_queue_destinations(urls: &[String]) -> Result<()> {
             queue_file: None,
             max_concurrent: None,
             gui: false,
+            resume_queue: false,
+            clear_queue: false,
         };
         let destination = output_path(&args, url)?;
         // Windows filesystems are normally case-insensitive. Normalize keys so
@@ -499,30 +511,102 @@ async fn main() -> Result<()> {
         .map(BandwidthLimiter::new)
         .transpose()?
         .map(|limiter| Arc::new(Mutex::new(limiter)));
-    if let Some(queue_path) = args.queue_file.clone() {
+    if args.clear_queue {
+        let database = args.history_db.clone().context("--history-db is required")?;
+        tokio::task::spawn_blocking(move || -> Result<()> {
+            let storage = Storage::open(database)?;
+            clear_restorable_queue(&storage)
+        })
+        .await
+        .context("Queue-clear task failed")??;
+        println!("Saved download queue cleared.");
+        return Ok(());
+    }
+
+    if args.resume_queue || args.queue_file.is_some() {
         if args.output.is_some() {
-            bail!(
-                "--output cannot be used with --queue-file; each URL determines its own filename"
-            );
+            bail!("--output cannot be used with a queue; each job has its own destination");
         }
-        let queue_text = fs::read_to_string(&queue_path)
+
+        let (mut queue, jobs) = if args.resume_queue {
+            let database = args.history_db.clone().context("--history-db is required")?;
+            tokio::task::spawn_blocking(move || -> Result<_> {
+                let storage = Storage::open(database)?;
+                restore_restorable_queue(&storage)?
+                    .context("No saved download queue was found")
+            })
             .await
-            .with_context(|| format!("Could not read queue file: {}", queue_path.display()))?;
-        let urls = parse_queue_text(&queue_text)?;
+            .context("Queue restore task failed")??
+        } else {
+            let queue_path = args.queue_file.clone().context("--queue-file is required")?;
+            let queue_text = fs::read_to_string(&queue_path)
+                .await
+                .with_context(|| format!("Could not read queue file: {}", queue_path.display()))?;
+            let urls = parse_queue_text(&queue_text)?;
+            validate_queue_destinations(&urls)?;
+
+            let mut queue_settings = settings.clone();
+            if let Some(limit) = args.max_concurrent {
+                queue_settings.max_concurrent_downloads = limit;
+            }
+            queue_settings.validate()?;
+
+            let mut queue = DownloadQueue::from_settings(&queue_settings)?;
+            let mut jobs = Vec::with_capacity(urls.len());
+            for (index, url) in urls.into_iter().enumerate() {
+                let id = format!("job-{:04}", index + 1);
+                let destination = output_path(
+                    &Args {
+                        url: Some(url.clone()),
+                        output: None,
+                        timeout: args.timeout,
+                        history_db: None,
+                        queue_file: None,
+                        max_concurrent: None,
+                        gui: false,
+                        resume_queue: false,
+                        clear_queue: false,
+                    },
+                    &url,
+                )?;
+                queue.enqueue(id.clone())?;
+                jobs.push(PersistedDownloadJob {
+                    id,
+                    source_url: url,
+                    destination: destination.to_string_lossy().into_owned(),
+                });
+            }
+            (queue, jobs)
+        };
+
+        if jobs.is_empty() {
+            bail!("The saved download queue is empty");
+        }
+        let urls: Vec<String> = jobs.iter().map(|job| job.source_url.clone()).collect();
         validate_queue_destinations(&urls)?;
 
-        let mut queue_settings = settings.clone();
-        if let Some(limit) = args.max_concurrent {
-            queue_settings.max_concurrent_downloads = limit;
-        }
-        queue_settings.validate()?;
+        let url_by_id: HashMap<String, String> = jobs
+            .iter()
+            .map(|job| (job.id.clone(), job.source_url.clone()))
+            .collect();
+        let job_by_id: HashMap<String, PersistedDownloadJob> = jobs
+            .iter()
+            .cloned()
+            .map(|job| (job.id.clone(), job))
+            .collect();
 
-        let mut queue = DownloadQueue::from_settings(&queue_settings)?;
-        let mut url_by_id = HashMap::new();
-        for (index, url) in urls.into_iter().enumerate() {
-            let id = format!("job-{:04}", index + 1);
-            queue.enqueue(id.clone())?;
-            url_by_id.insert(id, url);
+        if let Some(database) = args.history_db.clone() {
+            let queue_jobs = jobs.clone();
+            let mut queue_for_save = queue.clone();
+            tokio::task::spawn_blocking(move || -> Result<()> {
+                let storage = Storage::open(database)?;
+                save_restorable_queue(&queue_for_save, &queue_jobs, &storage)
+            })
+            .await
+            .context("Initial queue persistence task failed")??;
+            // The queue clone is only used to atomically validate the initial
+            // descriptor set before any network worker is started.
+            queue_for_save.set_max_concurrent(queue.max_concurrent())?;
         }
 
         let timeout = args.timeout;
@@ -532,7 +616,7 @@ async fn main() -> Result<()> {
         let scheduler_cancellation = cancellation.clone();
         let worker_cancellation_seed = cancellation.clone();
         let outcomes = queue
-            .run_workers_with_cancellation(
+            .run_workers_with_cancellation_and_checkpoint(
                 move |id| {
                     let url = url_by_id.get(&id).cloned();
                     let history_db = history_db.clone();
@@ -549,6 +633,8 @@ async fn main() -> Result<()> {
                                 queue_file: None,
                                 max_concurrent: None,
                                 gui: false,
+                                resume_queue: false,
+                                clear_queue: false,
                             },
                             worker_retry_policy,
                             worker_bandwidth_limiter,
@@ -558,8 +644,29 @@ async fn main() -> Result<()> {
                     }
                 },
                 scheduler_cancellation,
+                move |queue_state| {
+                    let Some(database) = args.history_db.as_ref() else {
+                        return Ok(());
+                    };
+                    let pending_jobs: Vec<PersistedDownloadJob> = queue_state
+                        .items()
+                        .iter()
+                        .filter(|item| {
+                            matches!(
+                                item.state,
+                                DownloadState::Queued
+                                    | DownloadState::Connecting
+                                    | DownloadState::Downloading
+                                    | DownloadState::Finalizing
+                            )
+                        })
+                        .filter_map(|item| job_by_id.get(&item.id).cloned())
+                        .collect();
+                    let storage = Storage::open(database)?;
+                    save_restorable_queue(queue_state, &pending_jobs, &storage)
+                },
             )
-            .await;
+            .await?;
 
         let mut failures = 0;
         for outcome in outcomes {
@@ -574,6 +681,22 @@ async fn main() -> Result<()> {
                     outcome.id,
                     outcome.error.as_deref().unwrap_or("unknown worker error")
                 );
+            }
+        }
+        if let Some(database) = args.history_db.clone() {
+            let queue_finished = queue.items().iter().all(|item| {
+                matches!(
+                    item.state,
+                    DownloadState::Completed | DownloadState::Failed | DownloadState::Cancelled
+                )
+            });
+            if queue_finished {
+                tokio::task::spawn_blocking(move || -> Result<()> {
+                    let storage = Storage::open(database)?;
+                    clear_restorable_queue(&storage)
+                })
+                .await
+                .context("Could not clear completed queue snapshot")??;
             }
         }
         if *cancellation.borrow() {
