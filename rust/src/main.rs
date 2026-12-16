@@ -5,6 +5,7 @@ use krb_downloader::{
     download::{DownloadProgress, DownloadState},
     resume::{ResumeMetadata, apply_resume_headers, validate_resume_response},
     retry::RetryPolicy,
+    storage::{NewDownloadRecord, Storage},
 };
 use reqwest::{
     StatusCode,
@@ -35,6 +36,9 @@ struct Args {
     /// Request timeout in seconds
     #[arg(long, default_value_t = 30)]
     timeout: u64,
+    /// Optional SQLite database for completed-download history
+    #[arg(long)]
+    history_db: Option<PathBuf>,
 }
 
 fn safe_filename(value: &str) -> String {
