@@ -38,6 +38,6 @@ cargo build --release
 
 ## Not yet at feature parity
 
-The state and progress types are an initial core, not a full queue or GUI integration. Segmented transfers, active cancellation verification, queue scheduling, bandwidth shaping, SQLite history/settings, desktop GUI, Nepali/English/Hindi UI, FTP/FTPS, finite HLS, browser handoff, browser extensions, Windows installer, and full security/manual QA remain to be implemented and tested. Do not publish this alpha as a stable release.
+The state and progress types are an initial core, not a full queue or GUI integration. Segmented transfers, active cancellation verification, queue scheduling, bandwidth shaping, persistent settings UI, desktop GUI, Nepali/English/Hindi UI, FTP/FTPS, finite HLS, browser handoff, browser extensions, Windows installer, and full security/manual QA remain to be implemented and tested. Do not publish this alpha as a stable release.
 
 See [the migration plan](../docs/RUST_MIGRATION_PLAN.md).
