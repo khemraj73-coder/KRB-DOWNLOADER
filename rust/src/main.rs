@@ -821,18 +821,30 @@ const SEGMENTED_DOWNLOAD_WORKERS: u64 = 4;
 
 /// Attempt a validator-protected multi-range transfer for a fresh large file.
 /// Returns false when the server does not advertise safe byte-range support.
+struct SegmentedDownloadOptions {
+    retry_policy: RetryPolicy,
+    bandwidth_limiter: Option<SharedBandwidthLimiter>,
+    cancellation: watch::Receiver<bool>,
+    paused: watch::Receiver<bool>,
+    history_db: Option<PathBuf>,
+    history_entry_id: Option<i64>,
+}
+
 async fn download_segmented(
     client: &reqwest::Client,
     url: &str,
     destination: &Path,
     temporary: &Path,
-    retry_policy: RetryPolicy,
-    bandwidth_limiter: Option<SharedBandwidthLimiter>,
-    mut cancellation: watch::Receiver<bool>,
-    paused: watch::Receiver<bool>,
-    history_db: Option<&Path>,
-    history_entry_id: Option<i64>,
+    options: SegmentedDownloadOptions,
 ) -> Result<bool> {
+    let SegmentedDownloadOptions {
+        retry_policy,
+        bandwidth_limiter,
+        mut cancellation,
+        paused,
+        history_db,
+        history_entry_id,
+    } = options;
     use reqwest::header::{ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, IF_RANGE, RANGE};
 
     let head = send_with_retry(client.head(url), retry_policy, &mut cancellation).await?;
@@ -864,12 +876,12 @@ async fn download_segmented(
         return Ok(false);
     };
 
-    if let (Some(database), Some(entry_id)) = (history_db, history_entry_id) {
+    if let (Some(database), Some(entry_id)) = (history_db.as_deref(), history_entry_id) {
         set_history_total(database, entry_id, total).await?;
         update_history(database, entry_id, 0, "downloading", None).await?;
     }
 
-    let mut output = OpenOptions::new()
+    let output = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(temporary)
@@ -1109,12 +1121,14 @@ async fn download_one(
             url,
             &path,
             &temporary,
-            retry_policy,
-            bandwidth_limiter.clone(),
-            cancellation.clone(),
-            paused.clone(),
-            args.history_db.as_deref(),
-            history_entry_id,
+            SegmentedDownloadOptions {
+                retry_policy,
+                bandwidth_limiter: bandwidth_limiter.clone(),
+                cancellation: cancellation.clone(),
+                paused: paused.clone(),
+                history_db: args.history_db.clone(),
+                history_entry_id,
+            },
         )
         .await
         {
