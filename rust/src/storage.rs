@@ -157,6 +157,42 @@ impl Storage {
         Ok(self.connection.last_insert_rowid())
     }
 
+    /// Update byte progress and lifecycle status for an existing history entry.
+    ///
+    /// A missing ID returns `false`. Invalid statuses and byte counts that exceed
+    /// the recorded total are rejected without modifying the row.
+    pub fn update_download_progress(
+        &self,
+        id: i64,
+        downloaded_bytes: u64,
+        status: &str,
+        finished_at: Option<i64>,
+    ) -> Result<bool> {
+        if !ALLOWED_STATUSES.contains(&status) {
+            bail!("Unsupported download history status: {status}");
+        }
+        let downloaded_bytes = to_sqlite_integer(downloaded_bytes)?;
+        let changed = self.connection.execute(
+            "UPDATE download_history
+             SET downloaded_bytes = ?2, status = ?3, finished_at = ?4
+             WHERE id = ?1 AND (total_bytes IS NULL OR total_bytes >= ?2)",
+            params![id, downloaded_bytes, status, finished_at],
+        )?;
+        if changed > 0 {
+            return Ok(true);
+        }
+
+        let exists: bool = self.connection.query_row(
+            "SELECT EXISTS(SELECT 1 FROM download_history WHERE id = ?1)",
+            [id],
+            |row| row.get(0),
+        )?;
+        if exists {
+            bail!("Downloaded byte count cannot exceed the known total");
+        }
+        Ok(false)
+    }
+
     /// Return newest history entries first. The limit is clamped to avoid unbounded reads.
     pub fn list_history(&self, limit: usize) -> Result<Vec<DownloadHistoryEntry>> {
         let limit = limit.clamp(1, 10_000) as i64;
@@ -356,6 +392,34 @@ mod tests {
             finished_at: None,
         });
         assert!(too_many_bytes.is_err());
+        drop(storage);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn updates_download_progress_and_rejects_inconsistent_updates() {
+        let path = test_database("progress");
+        let storage = Storage::open(&path).unwrap();
+        let id = storage.record_download(NewDownloadRecord {
+            source_url: "https://example.test/file",
+            destination: Path::new("file"),
+            total_bytes: Some(100),
+            downloaded_bytes: 0,
+            status: "queued",
+            finished_at: None,
+        }).unwrap();
+
+        assert!(storage.update_download_progress(id, 45, "downloading", None).unwrap());
+        assert!(storage.update_download_progress(id, 100, "completed", Some(1_800_000_000)).unwrap());
+        let entry = storage.list_history(10).unwrap().remove(0);
+        assert_eq!(entry.downloaded_bytes, 100);
+        assert_eq!(entry.status, "completed");
+        assert_eq!(entry.finished_at, Some(1_800_000_000));
+
+        assert!(storage.update_download_progress(id, 101, "completed", Some(1_800_000_001)).is_err());
+        assert!(storage.update_download_progress(id, 10, "unknown", None).is_err());
+        assert!(!storage.update_download_progress(id + 999, 0, "failed", Some(1_800_000_000)).unwrap());
+
         drop(storage);
         let _ = std::fs::remove_file(&path);
     }
