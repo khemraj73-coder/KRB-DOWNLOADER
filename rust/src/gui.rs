@@ -124,7 +124,7 @@ impl DownloaderApp {
 
         self.running = true;
         self.status = "Starting download…".to_owned();
-        self.push_log(format!("Starting: {url}"));
+        self.push_log(format!("Starting {} download item(s).", urls.len()));
 
         thread::spawn(move || {
             let mut command = Command::new(executable);
