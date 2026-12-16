@@ -272,7 +272,6 @@ async fn send_with_retry(
     bail!("Download request exhausted its retry attempts")
 }
 
-
 /// A process-wide bandwidth scheduler shared by every download worker.
 /// Each chunk reserves its transmission time before it is written, so parallel
 /// queue workers share one aggregate cap rather than each receiving a full cap.
