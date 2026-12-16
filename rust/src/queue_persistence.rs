@@ -141,7 +141,7 @@ pub fn restore_pending_queue(storage: &Storage) -> Result<Option<DownloadQueue>>
 
 /// Delete the saved pending-queue snapshot after the user clears the queue.
 pub fn clear_pending_queue(storage: &Storage) -> Result<()> {
-    storage.delete_setting(QUEUE_SETTING_KEY)
+    storage.delete_setting(QUEUE_SETTING_KEY).map(|_| ())
 }
 
 #[cfg(test)]
