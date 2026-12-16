@@ -4,3 +4,4 @@ pub mod download;
 pub mod resume;
 pub mod retry;
 pub mod storage;
+pub mod settings;
