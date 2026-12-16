@@ -787,7 +787,7 @@ mod tests {
         let storage = Storage::open(&database).unwrap();
         let entry = storage.list_history(10).unwrap().remove(0);
         assert_eq!(entry.status, "failed");
-        assert_eq!(entry.finished_at.is_some(), true);
+        assert!(entry.finished_at.is_some());
         drop(storage);
         let _ = std::fs::remove_file(&database);
         let _ = std::fs::remove_file(database.with_extension("sqlite3-wal"));
