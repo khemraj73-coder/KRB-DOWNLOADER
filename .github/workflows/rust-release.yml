@@ -50,13 +50,14 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\rust\KRB-DOWNLOADER.iss
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" rust\installer\windows.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
 
       - name: Stage portable binary and checksums
         shell: pwsh
         run: |
           Copy-Item rust\target\x86_64-pc-windows-msvc\release\krb-downloader.exe dist\KRB-DOWNLOADER-2.0.0-alpha.1-x64.exe
+          Copy-Item rust\dist\KRB-DOWNLOADER-Setup-2.0.0-alpha.1-x64.exe dist\KRB-DOWNLOADER-Setup-2.0.0-alpha.1-x64.exe
           Get-ChildItem dist -File | Get-FileHash -Algorithm SHA256 |
             ForEach-Object { "$($_.Hash.ToLower())  $([IO.Path]::GetFileName($_.Path))" } |
             Set-Content dist\SHA256SUMS.txt -Encoding ascii
