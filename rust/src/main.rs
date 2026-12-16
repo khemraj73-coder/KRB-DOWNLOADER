@@ -14,7 +14,7 @@ use reqwest::{
     header::{ETAG, LAST_MODIFIED},
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -401,6 +401,31 @@ fn response_validator(headers: &reqwest::header::HeaderMap) -> (Option<String>, 
     (etag, last_modified)
 }
 
+fn validate_queue_destinations(urls: &[String]) -> Result<()> {
+    let mut destinations = HashSet::new();
+    for url in urls {
+        let args = Args {
+            url: Some(url.clone()),
+            output: None,
+            timeout: 30,
+            history_db: None,
+            queue_file: None,
+            max_concurrent: None,
+        };
+        let destination = output_path(&args, url)?;
+        // Windows filesystems are normally case-insensitive. Normalize keys so
+        // a queue cannot race two workers against the same output/partial file.
+        let key = destination.to_string_lossy().to_lowercase();
+        if !destinations.insert(key) {
+            bail!(
+                "Queue contains multiple URLs with the same destination filename: {}",
+                destination.display()
+            );
+        }
+    }
+    Ok(())
+}
+
 fn parse_queue_text(contents: &str) -> Result<Vec<String>> {
     let mut urls = Vec::new();
     for (index, line) in contents.lines().enumerate() {
@@ -439,6 +464,7 @@ async fn main() -> Result<()> {
             .await
             .with_context(|| format!("Could not read queue file: {}", queue_path.display()))?;
         let urls = parse_queue_text(&queue_text)?;
+        validate_queue_destinations(&urls)?;
 
         let mut queue_settings = settings.clone();
         if let Some(limit) = args.max_concurrent {
@@ -1004,6 +1030,27 @@ mod tests {
                 "https://example.test/b.zip".to_owned()
             ]
         );
+    }
+
+    #[test]
+    fn rejects_queue_urls_that_resolve_to_the_same_destination() {
+        let urls = vec![
+            "https://one.example.test/files/archive.zip".to_owned(),
+            "https://two.example.test/other/archive.zip".to_owned(),
+        ];
+        assert!(validate_queue_destinations(&urls).is_err());
+
+        let case_collision = vec![
+            "https://one.example.test/files/Archive.zip".to_owned(),
+            "https://two.example.test/files/archive.zip".to_owned(),
+        ];
+        assert!(validate_queue_destinations(&case_collision).is_err());
+
+        let unique = vec![
+            "https://one.example.test/files/one.zip".to_owned(),
+            "https://two.example.test/files/two.zip".to_owned(),
+        ];
+        assert!(validate_queue_destinations(&unique).is_ok());
     }
 
     #[test]
