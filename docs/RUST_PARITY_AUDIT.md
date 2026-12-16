@@ -1,0 +1,56 @@
+# Rust 2.x feature-parity audit
+
+Last reviewed: 2026-12-16  
+Reference implementation: `main` (Python)  
+Candidate: `rust-v2-rewrite` (Rust 2024, alpha)
+
+This document is a migration gate, not a claim that the Rust edition is complete. The Python application remains the stable implementation until every required row is either implemented and tested in Rust or explicitly retired with a documented migration decision.
+
+## Current Rust candidate
+
+The candidate currently contains a direct HTTP(S) streaming engine, validator-checked **single-stream** resume, retry/backoff, safe temporary-file finalization, a bounded FIFO batch queue, SQLite history/settings foundations, and an early eframe/egui desktop preview. The desktop preview launches the CLI as a child process and displays byte progress, recent history, concurrency preference and a light/dark/system theme choice.
+
+## User-visible feature comparison
+
+| Python product capability (main README and desktop app) | Rust candidate status | Cutover requirement |
+|---|---|---|
+| Direct HTTP/HTTPS downloads | Implemented in CLI and GUI | Cross-platform integration tests on final candidate |
+| Multi-URL queue | Implemented; bounded worker concurrency | GUI per-item queue view, retry/remove/reorder and queue recovery |
+| Resume after interruption | Single-stream validator-checked resume | Crash/restart tests and Windows/macOS/Linux validation |
+| Multi-connection / segmented downloads | Not implemented | Implement with safe range validation and tests, or explicitly retire |
+| Live byte progress and speed display | GUI shows byte progress; no complete speed/graph UX | Per-item progress, speed, ETA and aggregate progress |
+| Retry and retry-after behavior | Engine foundation implemented | Exhaustive network fault tests and UI retry state |
+| Custom request headers | Not exposed by current Rust CLI/UI | Port securely or document retirement |
+| SHA-256 verification | Not exposed by current Rust CLI/UI | Port and test, or document retirement |
+| Proxy configuration | Not exposed by current Rust CLI/UI | Port and test, or document retirement |
+| FTP / verified FTPS | Not implemented | Port with certificate validation and explicit plaintext FTP opt-in, or retire |
+| Finite unencrypted HLS | Not implemented | Port with strict playlist restrictions, or retire |
+| Nepali / English / Hindi interface | Settings model has a language field; complete UI translations are not implemented | Translate and review every user-facing screen in all three languages |
+| Dark / light themes | Theme selector and persistence foundation implemented | Verify actual system-theme behavior and all UI states |
+| Download history | SQLite history foundation and recent-history panel implemented | Import Python history, backup, restore, retention and migration tests |
+| Persistent settings | Typed SQLite settings foundation implemented | Import existing Python settings and expose all supported settings in UI |
+| Pause / resume / cancel controls | Not implemented in desktop window | Safe lifecycle controls with durable checkpoint semantics |
+| Schedule windows | Not implemented | Port schedule engine and test timezone, DST and restart behavior |
+| Global speed limit | Settings/engine foundation exists; no complete UI control | End-to-end enforcement and UI setting, or retire explicitly |
+| First-run setup / disclaimer / folder selection | Not implemented in Rust preview | Port and test onboarding and destination selection |
+| Clipboard confirmation | Not implemented | Port with explicit user confirmation, or retire |
+| Browser extension / user-initiated handoff | Not implemented in Rust candidate | Secure native messaging/loopback design and Chromium/Firefox E2E, or retire |
+| Windows executable and installer | Not implemented for Rust | Signed or clearly unsigned installer, checksum, clean install/upgrade/uninstall QA |
+| Portable mode | Not implemented | Port with safe writable-path rules, or retire |
+
+## Release gates
+
+- [ ] Review every current Python README, changelog, command-line option, desktop screen and extension workflow against this matrix.
+- [ ] Implement and test every retained capability; document every intentionally retired capability and its user impact.
+- [ ] Import Python settings and SQLite history without storing secrets; verify backup and rollback on copies of real-format test fixtures.
+- [ ] Commit `rust/Cargo.lock` and validate reproducible release builds.
+- [ ] Pass Rust format, test, Clippy and release-build jobs on Windows, macOS and Linux for the exact candidate SHA.
+- [ ] Complete real Windows 10/11 GUI smoke tests, installer lifecycle, keyboard/accessibility/HiDPI and security/license review.
+- [ ] Complete browser extension E2E and protocol interoperability tests if those capabilities are retained.
+- [ ] Benchmark startup, idle RAM, active RAM, CPU and throughput against the Python baseline on the same hardware and workload.
+- [ ] Update root documentation, installation, packaging, release workflows and security guidance only after the parity and migration gates pass.
+- [ ] Keep Python available as a rollback archive/tag through a defined rollback window; merge the Rust PR and switch the default only after all gates are signed off.
+
+## Safety rule
+
+A passing Rust unit-test matrix proves only that the tested Rust code passed those tests. It does not prove product parity, installer readiness, data migration, GUI usability or a safe Python replacement. Do not delete or overwrite the Python implementation based only on CI success.
