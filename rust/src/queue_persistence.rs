@@ -34,7 +34,7 @@ fn validate_persisted_job(job: &PersistedDownloadJob) -> Result<()> {
     if job.destination.trim().is_empty()
         || job.destination.len() > 240
         || job.destination.chars().any(char::is_control)
-        || job.destination.contains(['/', '\\\\', ':'])
+        || job.destination.contains(['/', '\\', ':'])
         || matches!(job.destination.as_str(), "." | "..")
     {
         bail!("Persisted download destination must be a safe filename of at most 240 characters");
