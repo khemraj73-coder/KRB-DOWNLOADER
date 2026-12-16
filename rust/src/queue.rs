@@ -691,5 +691,4 @@ mod tests {
                 .all(|item| item.state == DownloadState::Completed)
         );
     }
-
 }
