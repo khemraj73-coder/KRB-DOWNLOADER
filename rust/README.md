@@ -33,6 +33,19 @@ This directory contains the isolated Rust 2.x migration. The existing Python app
 - If a crash leaves extra bytes beyond the last persisted offset, the CLI truncates only that uncommitted tail before requesting the remaining range. A partial file without valid metadata, a mismatched URL, or an invalid server response is rejected rather than appended unsafely.
 - Resume is available only when the server provides a usable strong ETag or Last-Modified validator and a known total length. Servers without these validators can still complete a fresh download, but interrupted downloads are not resumable.
 
+
+## Batch queue
+
+Run several HTTP(S) downloads from a UTF-8 text file, one URL per line. Blank lines and lines beginning with `#` are ignored. The scheduler runs downloads concurrently using the saved `max_concurrent_downloads` preference (default 3, maximum 16). Use `--max-concurrent` to override the limit for one queue run. Each item uses the normal safe temporary-file, resume, retry, and optional SQLite history flow.
+
+```sh
+krb-downloader --queue-file downloads.txt
+krb-downloader --queue-file downloads.txt --max-concurrent 5
+krb-downloader --queue-file downloads.txt --history-db "$HOME/.local/share/krb-downloader/history.sqlite3"
+```
+
+Queue files do not accept a shared `--output` path; each URL determines its own sanitized filename. If two URLs resolve to the same destination filename, the existing destination-conflict protection prevents overwriting. Queue state is currently in-memory for the duration of the batch; individual transfer history is persisted when `--history-db` is enabled.
+
 ## SQLite history
 
 History is opt-in. Example:
@@ -55,6 +68,6 @@ cargo build --release
 
 ## Not yet at feature parity
 
-The state and progress types are an initial core, not a full queue or GUI integration. Segmented transfers, active cancellation verification, queue scheduling, bandwidth shaping, persistent settings UI, desktop GUI, Nepali/English/Hindi UI, FTP/FTPS, finite HLS, browser handoff, browser extensions, Windows installer, and full security/manual QA remain to be implemented and tested. Do not publish this alpha as a stable release.
+The bounded in-memory FIFO queue and batch CLI are now implemented, including concurrency preference loading and per-item history through the existing download path. Segmented transfers, bandwidth shaping, active batch cancellation, persistent queue recovery, persistent settings UI, desktop GUI, Nepali/English/Hindi UI, FTP/FTPS, finite HLS, browser handoff, browser extensions, Windows installer, and full security/manual QA remain to be implemented and tested. Do not publish this alpha as a stable release.
 
 See [the migration plan](../docs/RUST_MIGRATION_PLAN.md).
