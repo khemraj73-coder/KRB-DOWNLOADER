@@ -270,12 +270,13 @@ impl DownloaderApp {
             });
 
             let result = child.wait();
+            let was_cancelled = cancel_file.exists();
             let _ = std::fs::remove_file(&cancel_file);
             let _ = stdout_reader.join();
             let _ = stderr_reader.join();
             let message = match result {
                 Ok(status) if status.success() => "Download completed.".to_owned(),
-                Ok(_) if std::fs::metadata(&cancel_file).is_err() => "Download process stopped. Any resumable partial data was preserved.".to_owned(),
+                Ok(_) if was_cancelled => "Download cancelled safely; resumable partial data was preserved.".to_owned(),
                 Ok(status) => format!("Download process exited with {status}."),
                 Err(error) => format!("Could not wait for download process: {error}"),
             };
