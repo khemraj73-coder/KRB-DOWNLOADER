@@ -447,7 +447,7 @@ impl eframe::App for DownloaderApp {
                     if self.confirm_clear_history {
                         if ui.button("Confirm clear").clicked() {
                             match Storage::open(&self.history_db).and_then(|storage| storage.clear_history()) {
-                                Ok(()) => {
+                                Ok(_) => {
                                     self.history.clear();
                                     self.status = "Download history cleared.".to_owned();
                                 }
