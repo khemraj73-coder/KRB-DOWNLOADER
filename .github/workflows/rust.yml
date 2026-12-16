@@ -41,12 +41,12 @@ jobs:
         if: github.event_name == 'push'
         shell: bash
         run: |
-          if ! git diff --quiet -- rust; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add rust
-            git commit -m "style: apply rustfmt formatting"
-            git push
+          if ! git -C .. diff --quiet -- rust; then
+            git -C .. config user.name "github-actions[bot]"
+            git -C .. config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git -C .. add rust
+            git -C .. commit -m "style: apply rustfmt formatting"
+            git -C .. push
           fi
       - name: Verify formatting
         working-directory: rust
