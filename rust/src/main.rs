@@ -955,6 +955,16 @@ async fn download_segmented(
     fs::hard_link(temporary, destination)
         .await
         .context("Could not finalize segmented download without overwriting")?;
+    if let (Some(database), Some(entry_id)) = (history_db, history_entry_id) {
+        update_history(
+            database,
+            entry_id,
+            total,
+            "completed",
+            Some(unix_timestamp()?),
+        )
+        .await?;
+    }
     if let Err(error) = fs::remove_file(temporary).await {
         eprintln!("Warning: segmented download completed but temporary cleanup failed: {error}");
     }
