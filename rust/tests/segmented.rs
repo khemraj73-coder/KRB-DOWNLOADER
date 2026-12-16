@@ -54,10 +54,11 @@ fn cli_downloads_large_validator_protected_files_with_parallel_ranges() {
         for _ in 0..4 {
             let (mut stream, _) = listener.accept().unwrap();
             let request = read_request(&mut stream);
-            let range = request
+            let range_line = request
                 .lines()
                 .find(|line| line.to_ascii_lowercase().starts_with("range:"))
-                .unwrap()
+                .unwrap_or_else(|| panic!("Expected a Range header in request: {request}"));
+            let range = range_line
                 .split_once('=')
                 .unwrap()
                 .1
