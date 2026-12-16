@@ -533,4 +533,3 @@ mod tests {
         assert_eq!(parse_progress_line("Connecting to example.com"), None);
     }
 }
-
