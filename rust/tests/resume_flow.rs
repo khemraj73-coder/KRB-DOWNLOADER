@@ -203,10 +203,8 @@ fn cli_retries_a_transient_http_503_before_downloading() {
         let (mut head, _) = listener.accept().unwrap();
         let head_request = read_request(&mut head);
         assert!(head_request.starts_with("HEAD /retry.bin HTTP/"));
-        head.write_all(
-            b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\n",
-        )
-        .unwrap();
+        head.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\n")
+            .unwrap();
         drop(head);
 
         let (mut first, _) = listener.accept().unwrap();
@@ -256,10 +254,8 @@ fn cli_retries_interrupted_stream_and_resumes_in_the_same_run() {
         let (mut head, _) = listener.accept().unwrap();
         let head_request = read_request(&mut head);
         assert!(head_request.starts_with("HEAD /asset.bin HTTP/"));
-        head.write_all(
-            b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n",
-        )
-        .unwrap();
+        head.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 10\r\nConnection: close\r\n\r\n")
+            .unwrap();
         drop(head);
 
         let (mut first, _) = listener.accept().unwrap();
