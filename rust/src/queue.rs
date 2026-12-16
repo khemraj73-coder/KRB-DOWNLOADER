@@ -657,6 +657,52 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn pausing_during_active_work_waits_before_starting_next_item() {
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+        use std::time::Duration;
+
+        let mut queue = DownloadQueue::new(1).unwrap();
+        queue.enqueue("first").unwrap();
+        queue.enqueue("second").unwrap();
+        let (_cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
+        let (pause_tx, pause_rx) = tokio::sync::watch::channel(false);
+        let started = Arc::new(AtomicUsize::new(0));
+        let worker_started = started.clone();
+
+        let runner = tokio::spawn(async move {
+            queue
+                .run_workers_with_pause_and_checkpoint(
+                    move |_id| {
+                        let started = worker_started.clone();
+                        async move {
+                            started.fetch_add(1, Ordering::SeqCst);
+                            tokio::time::sleep(Duration::from_millis(60)).await;
+                            Ok(())
+                        }
+                    },
+                    cancel_rx,
+                    pause_rx,
+                    |_snapshot| Ok(()),
+                )
+                .await
+        });
+
+        tokio::time::sleep(Duration::from_millis(15)).await;
+        pause_tx.send(true).unwrap();
+        tokio::time::sleep(Duration::from_millis(80)).await;
+        assert_eq!(started.load(Ordering::SeqCst), 1);
+
+        pause_tx.send(false).unwrap();
+        let outcomes = runner.await.unwrap().unwrap();
+        assert_eq!(outcomes.len(), 2);
+        assert!(outcomes.iter().all(|outcome| outcome.succeeded));
+        assert_eq!(started.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
     async fn pause_signal_stops_new_queue_admissions_until_resumed() {
         use std::sync::{
             Arc,
