@@ -261,9 +261,9 @@ async fn send_with_retry(
                 tokio::select! {
                     _ = sleep(delay) => {},
                     signal = cancellation.changed() => {
-                signal.context("Cancellation channel closed")?;
-                bail!("Download cancelled by user");
-            }
+                        signal.context("Cancellation channel closed")?;
+                        bail!("Download cancelled by user");
+                    }
                 }
             }
             Err(error) => return Err(error).context("HTTP download request failed"),
