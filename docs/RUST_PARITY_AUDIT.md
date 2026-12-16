@@ -8,7 +8,7 @@ This document is a migration gate, not a claim that the Rust edition is complete
 
 ## Current Rust candidate
 
-The candidate currently contains a direct HTTP(S) streaming engine, validator-checked **single-stream** resume, retry/backoff, safe temporary-file finalization, a bounded FIFO batch queue, SQLite history/settings foundations, and an early eframe/egui desktop preview. The desktop preview launches the CLI as a child process and displays byte progress, recent history, concurrency preference, a light/dark/system theme choice, and a persisted English/Nepali/Hindi selector with initial translations for core controls and history. Translation coverage is partial. A cooperative Cancel button signals the CLI through a per-run file so the engine can stop and preserve resumable partial data. Queue-level Pause/Resume is wired through a per-run signal file: active transfers finish safely, then the scheduler waits before admitting more queued jobs. Individual in-flight transfer pausing and full per-item queue controls remain outstanding.
+The candidate currently contains a direct HTTP(S) streaming engine, validator-checked single-stream resume, opt-in four-worker segmented downloads for fresh files of at least 16 MiB when the server advertises byte ranges and a stable validator, retry/backoff, safe temporary-file finalization, a bounded FIFO batch queue, SQLite history/settings foundations, and an eframe/egui desktop preview. Segmented transfers validate every Content-Range, response length and resource validator; they are not yet crash-resumable. The desktop preview launches the CLI as a child process and displays byte progress, recent history, concurrency preference, a light/dark/system theme choice, and a persisted English/Nepali/Hindi selector with partial translations. Cooperative Cancel preserves resumable single-stream partial data. Pause/Resume is wired to active single-stream and segmented HTTP streams and also stops new queue admissions; cross-platform race testing remains required.
 
 ## Queue persistence implementation note
 
@@ -21,7 +21,7 @@ The CLI now exposes `--resume-queue` and `--clear-queue` when `--history-db` is 
 | Direct HTTP/HTTPS downloads | Implemented in CLI and GUI | Cross-platform integration tests on final candidate |
 | Multi-URL queue | CLI bounded worker concurrency with SQLite checkpoint/restore via `--resume-queue`; queue model supports waiting-item reorder/remove | GUI per-item queue view and end-to-end crash/restart tests |
 | Resume after interruption | Single-stream validator-checked resume | Crash/restart tests and Windows/macOS/Linux validation |
-| Multi-connection / segmented downloads | Not implemented | Implement with safe range validation and tests, or explicitly retire |
+| Multi-connection / segmented downloads | Four parallel range workers for fresh files ≥16 MiB when range support and a stable validator are available; end-to-end mock-server test added; segmented crash recovery is not implemented | Validate tests on all OSes, benchmark throughput, handle interrupted segmented temp files safely, and verify pause/cancel races |
 | Live byte progress and speed display | GUI shows byte progress; no complete speed/graph UX | Per-item progress, speed, ETA and aggregate progress |
 | Retry and retry-after behavior | Engine foundation implemented | Exhaustive network fault tests and UI retry state |
 | Custom request headers | Not exposed by current Rust CLI/UI | Port securely or document retirement |
@@ -33,13 +33,13 @@ The CLI now exposes `--resume-queue` and `--clear-queue` when `--history-db` is 
 | Dark / light themes | Theme selector and persistence foundation implemented | Verify actual system-theme behavior and all UI states |
 | Download history | SQLite history foundation and recent-history panel implemented | Import Python history, backup, restore, retention and migration tests |
 | Persistent settings | Typed SQLite settings foundation implemented | Import existing Python settings and expose all supported settings in UI |
-| Pause / resume / cancel controls | Cooperative Cancel plus queue-level Pause/Resume are wired; pause stops new admissions while active transfers finish safely | Verify signal, cancellation and checkpoint races on Windows, macOS and Linux; implement per-transfer pause if required for parity |
+| Pause / resume / cancel controls | Cooperative Cancel plus Pause/Resume for active single-stream and segmented HTTP transfers; queue admission also pauses | Verify signal, cancellation and checkpoint races on Windows, macOS and Linux; verify that segmented cancellation never leaves an unrecoverable temp file |
 | Schedule windows | Not implemented | Port schedule engine and test timezone, DST and restart behavior |
 | Global speed limit | Settings/engine foundation exists; no complete UI control | End-to-end enforcement and UI setting, or retire explicitly |
 | First-run setup / disclaimer / folder selection | Not implemented in Rust preview | Port and test onboarding and destination selection |
 | Clipboard confirmation | Not implemented | Port with explicit user confirmation, or retire |
 | Browser extension / user-initiated handoff | Not implemented in Rust candidate | Secure native messaging/loopback design and Chromium/Firefox E2E, or retire |
-| Windows executable and installer | Not implemented for Rust | Signed or clearly unsigned installer, checksum, clean install/upgrade/uninstall QA |
+| Windows executable and installer | Windows x64 binary and Inno Setup per-user installer build/release workflow added; SHA-256 manifest generated; signing and real install/upgrade/uninstall QA not yet verified | Run installer workflow on exact release candidate, test clean install/upgrade/uninstall and data preservation; document unsigned status or sign binaries |
 | Portable mode | Not implemented | Port with safe writable-path rules, or retire |
 
 ## Release gates
