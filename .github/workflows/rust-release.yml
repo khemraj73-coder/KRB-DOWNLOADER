@@ -59,6 +59,24 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
           "KRB_DOWNLOADER_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+      - name: Smoke-test Windows installation and uninstallation
+        shell: pwsh
+        run: |
+          $version = $env:KRB_DOWNLOADER_VERSION
+          $installer = "rust\\dist\\KRB-DOWNLOADER-Setup-$version-x64.exe"
+          $installDir = Join-Path $env:LOCALAPPDATA "KRB-DOWNLOADER-Smoke-Test"
+          $installArgs = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$installDir`""
+          $install = Start-Process -FilePath $installer -ArgumentList $installArgs -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installer exited with $($install.ExitCode)" }
+          $app = Join-Path $installDir "krb-downloader.exe"
+          if (-not (Test-Path $app)) { throw "Installed executable was not found" }
+          & $app --version
+          if ($LASTEXITCODE -ne 0) { throw "Installed executable failed its version smoke test" }
+          $uninstaller = Join-Path $installDir "unins000.exe"
+          $uninstall = Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw "Uninstaller exited with $($uninstall.ExitCode)" }
+          if (Test-Path $installDir) { throw "Install directory remains after uninstall" }
+
       - name: Stage portable binary and checksums
         shell: pwsh
         run: |
