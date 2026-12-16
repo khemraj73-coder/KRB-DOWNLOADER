@@ -149,8 +149,9 @@ pub fn import_python_data(
         bail!("No Python settings or history database found in the source directory");
     }
 
-    let digest = fingerprint(&settings_path, &history_path)?;
     let backup_directory = create_backup(source_directory, &settings_path, &history_path)?;
+    // Fingerprint after checkpointing so a second identical run sees the same source snapshot.
+    let digest = fingerprint(&settings_path, &history_path)?;
     let settings = load_python_settings(&settings_path)?;
 
     let history = if history_path.exists() {
