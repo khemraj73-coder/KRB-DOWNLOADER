@@ -288,19 +288,24 @@ impl DownloaderApp {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::parse_progress_line;
 
     #[test]
     fn parses_progress_with_known_total() {
-        assert_eq!(parse_progress_line("Downloaded 512/1024 bytes (50.0%)"), Some((512, Some(1024))));
+        assert_eq!(
+            parse_progress_line("Downloaded 512/1024 bytes (50.0%)"),
+            Some((512, Some(1024)))
+        );
     }
 
     #[test]
     fn parses_progress_without_known_total() {
-        assert_eq!(parse_progress_line("Downloaded 2048 bytes"), Some((2048, None)));
+        assert_eq!(
+            parse_progress_line("Downloaded 2048 bytes"),
+            Some((2048, None))
+        );
     }
 
     #[test]
