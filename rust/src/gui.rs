@@ -426,38 +426,84 @@ impl DownloaderApp {
 
     fn show_settings_page(&mut self, ui: &mut egui::Ui) {
         ui.heading(localized(self.language, "Settings", "सेटिङहरू", "सेटिंग्स"));
-        ui.label(localized(self.language, "Changes are saved automatically on this device.", "परिवर्तनहरू यस उपकरणमा स्वतः सुरक्षित हुन्छन्।", "बदलाव इस डिवाइस पर अपने-आप सहेजे जाते हैं।"));
+        ui.label(localized(
+            self.language,
+            "Changes are saved automatically on this device.",
+            "परिवर्तनहरू यस उपकरणमा स्वतः सुरक्षित हुन्छन्।",
+            "बदलाव इस डिवाइस पर अपने-आप सहेजे जाते हैं।",
+        ));
         ui.add_space(10.0);
         ui.group(|ui| {
-            ui.heading(localized(self.language, "General & downloads", "सामान्य तथा डाउनलोड", "सामान्य और डाउनलोड"));
+            ui.heading(localized(
+                self.language,
+                "General & downloads",
+                "सामान्य तथा डाउनलोड",
+                "सामान्य और डाउनलोड",
+            ));
             ui.horizontal(|ui| {
-                ui.label(localized(self.language, "Maximum concurrent downloads", "एकैपटक हुने डाउनलोड", "एक साथ डाउनलोड"));
-                if ui.add(egui::Slider::new(&mut self.max_concurrent, 1..=16).text("workers")).changed() { self.persist_preferences(); }
+                ui.label(localized(
+                    self.language,
+                    "Maximum concurrent downloads",
+                    "एकैपटक हुने डाउनलोड",
+                    "एक साथ डाउनलोड",
+                ));
+                if ui
+                    .add(egui::Slider::new(&mut self.max_concurrent, 1..=16).text("workers"))
+                    .changed()
+                {
+                    self.persist_preferences();
+                }
             });
-            ui.label(localized(self.language, "Higher worker counts may use more network bandwidth and system resources.", "धेरै Workers प्रयोग गर्दा नेटवर्क र प्रणालीका स्रोत बढी प्रयोग हुन सक्छन्।", "अधिक Workers से नेटवर्क और सिस्टम संसाधन अधिक उपयोग हो सकते हैं।"));
+            ui.label(localized(
+                self.language,
+                "Higher worker counts may use more network bandwidth and system resources.",
+                "धेरै Workers प्रयोग गर्दा नेटवर्क र प्रणालीका स्रोत बढी प्रयोग हुन सक्छन्।",
+                "अधिक Workers से नेटवर्क और सिस्टम संसाधन अधिक उपयोग हो सकते हैं।",
+            ));
         });
         ui.add_space(8.0);
         ui.group(|ui| {
             ui.heading(localized(self.language, "Appearance", "रूपरङ", "दिखावट"));
             let previous = self.theme;
-            egui::ComboBox::from_id_salt("settings-theme-selector").selected_text(match self.theme { UiTheme::Light => "Light", UiTheme::Dark => "Dark", UiTheme::System => "System" }).show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.theme, UiTheme::System, "System");
-                ui.selectable_value(&mut self.theme, UiTheme::Light, "Light");
-                ui.selectable_value(&mut self.theme, UiTheme::Dark, "Dark");
-            });
-            if self.theme != previous { self.persist_preferences(); }
+            egui::ComboBox::from_id_salt("settings-theme-selector")
+                .selected_text(match self.theme {
+                    UiTheme::Light => "Light",
+                    UiTheme::Dark => "Dark",
+                    UiTheme::System => "System",
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.theme, UiTheme::System, "System");
+                    ui.selectable_value(&mut self.theme, UiTheme::Light, "Light");
+                    ui.selectable_value(&mut self.theme, UiTheme::Dark, "Dark");
+                });
+            if self.theme != previous {
+                self.persist_preferences();
+            }
         });
         ui.add_space(8.0);
         ui.group(|ui| {
             ui.heading(localized(self.language, "Language", "भाषा", "भाषा"));
             let previous = self.language;
-            egui::ComboBox::from_id_salt("settings-language-selector").selected_text(match self.language { UiLanguage::English => "English", UiLanguage::Nepali => "नेपाली", UiLanguage::Hindi => "हिन्दी" }).show_ui(ui, |ui| {
-                ui.selectable_value(&mut self.language, UiLanguage::English, "English");
-                ui.selectable_value(&mut self.language, UiLanguage::Nepali, "नेपाली");
-                ui.selectable_value(&mut self.language, UiLanguage::Hindi, "हिन्दी");
-            });
-            if self.language != previous { self.persist_preferences(); }
-            ui.label(localized(self.language, "Some screens and messages are still being translated.", "केही स्क्रिन र सन्देशहरूको अनुवाद अझै पूरा हुँदैछ।", "कुछ स्क्रीन और संदेशों का अनुवाद अभी पूरा होना बाकी है।"));
+            egui::ComboBox::from_id_salt("settings-language-selector")
+                .selected_text(match self.language {
+                    UiLanguage::English => "English",
+                    UiLanguage::Nepali => "नेपाली",
+                    UiLanguage::Hindi => "हिन्दी",
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(&mut self.language, UiLanguage::English, "English");
+                    ui.selectable_value(&mut self.language, UiLanguage::Nepali, "नेपाली");
+                    ui.selectable_value(&mut self.language, UiLanguage::Hindi, "हिन्दी");
+                });
+            if self.language != previous {
+                self.persist_preferences();
+            }
+            ui.label(localized(
+                self.language,
+                "Some screens and messages are still being translated.",
+                "केही स्क्रिन र सन्देशहरूको अनुवाद अझै पूरा हुँदैछ।",
+                "कुछ स्क्रीन और संदेशों का अनुवाद अभी पूरा होना बाकी है।",
+            ));
         });
         ui.add_space(8.0);
         ui.group(|ui| {
@@ -470,10 +516,23 @@ impl DownloaderApp {
         ui.group(|ui| {
             ui.heading(localized(self.language, "About", "एपबारे", "ऐप के बारे में"));
             ui.label("KRB DOWNLOADER · Rust 2.0.0-alpha.1");
-            ui.label(localized(self.language, "A preview release. Some advanced features are not available yet.", "यो पूर्वावलोकन संस्करण हो। केही उन्नत सुविधाहरू अझै उपलब्ध छैनन्।", "यह पूर्वावलोकन संस्करण है। कुछ उन्नत सुविधाएँ अभी उपलब्ध नहीं हैं।"));
+            ui.label(localized(
+                self.language,
+                "A preview release. Some advanced features are not available yet.",
+                "यो पूर्वावलोकन संस्करण हो। केही उन्नत सुविधाहरू अझै उपलब्ध छैनन्।",
+                "यह पूर्वावलोकन संस्करण है। कुछ उन्नत सुविधाएँ अभी उपलब्ध नहीं हैं।",
+            ));
         });
         ui.add_space(10.0);
-        if ui.button(localized(self.language, "Reset supported settings to defaults", "समर्थित सेटिङहरू पूर्वनिर्धारितमा फर्काउनुहोस्", "समर्थित सेटिंग्स डिफ़ॉल्ट पर रीसेट करें")).clicked() {
+        if ui
+            .button(localized(
+                self.language,
+                "Reset supported settings to defaults",
+                "समर्थित सेटिङहरू पूर्वनिर्धारितमा फर्काउनुहोस्",
+                "समर्थित सेटिंग्स डिफ़ॉल्ट पर रीसेट करें",
+            ))
+            .clicked()
+        {
             let defaults = AppSettings::default();
             self.max_concurrent = defaults.max_concurrent_downloads;
             self.theme = defaults.theme;
@@ -484,72 +543,218 @@ impl DownloaderApp {
     }
 
     fn show_queue_page(&mut self, ui: &mut egui::Ui) {
-        ui.heading(localized(self.language, "Download queue", "डाउनलोड सूची", "डाउनलोड कतार"));
-        ui.label(format!("{} item(s) saved for restart-safe recovery", self.saved_queue.len()));
+        ui.heading(localized(
+            self.language,
+            "Download queue",
+            "डाउनलोड सूची",
+            "डाउनलोड कतार",
+        ));
+        ui.label(format!(
+            "{} item(s) saved for restart-safe recovery",
+            self.saved_queue.len()
+        ));
         if self.saved_queue.is_empty() {
-            ui.weak(localized(self.language, "No saved queue items. Add multiple URLs on Home to create a queue.", "सुरक्षित सूची खाली छ। गृहपृष्ठमा धेरै URL राखेर सूची बनाउनुहोस्।", "कोई सहेजी गई कतार नहीं है। होम पर कई URL जोड़ें।"));
+            ui.weak(localized(
+                self.language,
+                "No saved queue items. Add multiple URLs on Home to create a queue.",
+                "सुरक्षित सूची खाली छ। गृहपृष्ठमा धेरै URL राखेर सूची बनाउनुहोस्।",
+                "कोई सहेजी गई कतार नहीं है। होम पर कई URL जोड़ें।",
+            ));
         }
         let jobs = self.saved_queue.clone();
         for (index, job) in jobs.iter().enumerate() {
             ui.horizontal(|ui| {
                 ui.label(format!("{}. {}", index + 1, job.destination));
                 ui.small(&job.source_url);
-                if ui.add_enabled(!self.running && index > 0, egui::Button::new("↑")).clicked() { self.move_saved_job(&job.id, -1); }
-                if ui.add_enabled(!self.running && index + 1 < jobs.len(), egui::Button::new("↓")).clicked() { self.move_saved_job(&job.id, 1); }
-                if ui.add_enabled(!self.running, egui::Button::new(localized(self.language, "Remove", "हटाउनुहोस्", "हटाएँ"))).clicked() { self.remove_saved_job(&job.id); }
+                if ui
+                    .add_enabled(!self.running && index > 0, egui::Button::new("↑"))
+                    .clicked()
+                {
+                    self.move_saved_job(&job.id, -1);
+                }
+                if ui
+                    .add_enabled(
+                        !self.running && index + 1 < jobs.len(),
+                        egui::Button::new("↓"),
+                    )
+                    .clicked()
+                {
+                    self.move_saved_job(&job.id, 1);
+                }
+                if ui
+                    .add_enabled(
+                        !self.running,
+                        egui::Button::new(localized(self.language, "Remove", "हटाउनुहोस्", "हटाएँ")),
+                    )
+                    .clicked()
+                {
+                    self.remove_saved_job(&job.id);
+                }
             });
         }
         ui.add_space(8.0);
-        if ui.add_enabled(!self.running && !self.saved_queue.is_empty(), egui::Button::new(localized(self.language, "Resume saved queue", "सुरक्षित सूची पुनः सुरु गर्नुहोस्", "सहेजी कतार फिर शुरू करें"))).clicked() {
-            self.url.clear(); self.output.clear(); self.start_download();
+        if ui
+            .add_enabled(
+                !self.running && !self.saved_queue.is_empty(),
+                egui::Button::new(localized(
+                    self.language,
+                    "Resume saved queue",
+                    "सुरक्षित सूची पुनः सुरु गर्नुहोस्",
+                    "सहेजी कतार फिर शुरू करें",
+                )),
+            )
+            .clicked()
+        {
+            self.url.clear();
+            self.output.clear();
+            self.start_download();
         }
     }
 
     fn show_downloads_page(&mut self, ui: &mut egui::Ui) {
-        ui.heading(localized(self.language, "Downloads", "डाउनलोडहरू", "डाउनलोड"));
+        ui.heading(localized(
+            self.language,
+            "Downloads",
+            "डाउनलोडहरू",
+            "डाउनलोड",
+        ));
         ui.horizontal(|ui| {
-            ui.label(localized(self.language, "Current task", "हालको कार्य", "वर्तमान कार्य"));
-            ui.colored_label(if self.running { egui::Color32::from_rgb(225, 170, 60) } else { egui::Color32::from_rgb(80, 180, 120) }, if self.running { "RUNNING" } else { "IDLE" });
+            ui.label(localized(
+                self.language,
+                "Current task",
+                "हालको कार्य",
+                "वर्तमान कार्य",
+            ));
+            ui.colored_label(
+                if self.running {
+                    egui::Color32::from_rgb(225, 170, 60)
+                } else {
+                    egui::Color32::from_rgb(80, 180, 120)
+                },
+                if self.running { "RUNNING" } else { "IDLE" },
+            );
         });
         ui.label(&self.status);
         if let Some(total) = self.progress_total.filter(|total| *total > 0) {
             let fraction = (self.progress_received as f64 / total as f64).clamp(0.0, 1.0) as f32;
-            ui.add(egui::ProgressBar::new(fraction).show_percentage().text(format!("{} / {} bytes", self.progress_received, total)));
+            ui.add(
+                egui::ProgressBar::new(fraction)
+                    .show_percentage()
+                    .text(format!("{} / {} bytes", self.progress_received, total)),
+            );
         } else if self.running || self.progress_received > 0 {
             ui.label(format!("Downloaded {} bytes", self.progress_received));
         }
         ui.separator();
-        ui.heading(localized(self.language, "Transfer activity", "डाउनलोड गतिविधि", "डाउनलोड गतिविधि"));
+        ui.heading(localized(
+            self.language,
+            "Transfer activity",
+            "डाउनलोड गतिविधि",
+            "डाउनलोड गतिविधि",
+        ));
         egui::ScrollArea::vertical().show(ui, |ui| {
-            if self.logs.is_empty() { ui.weak(localized(self.language, "No transfer activity yet.", "अहिलेसम्म डाउनलोड गतिविधि छैन।", "अभी तक कोई डाउनलोड गतिविधि नहीं है।")); }
-            for line in &self.logs { ui.monospace(line); }
+            if self.logs.is_empty() {
+                ui.weak(localized(
+                    self.language,
+                    "No transfer activity yet.",
+                    "अहिलेसम्म डाउनलोड गतिविधि छैन।",
+                    "अभी तक कोई डाउनलोड गतिविधि नहीं है।",
+                ));
+            }
+            for line in &self.logs {
+                ui.monospace(line);
+            }
         });
     }
 
     fn show_history_page(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.heading(localized(self.language, "Download history", "डाउनलोड इतिहास", "डाउनलोड इतिहास"));
-            if ui.button(localized(self.language, "Refresh", "ताजा गर्नुहोस्", "रीफ़्रेश")).clicked() { self.refresh_history(); }
-            if !self.confirm_clear_history && ui.button(localized(self.language, "Clear history…", "इतिहास मेटाउनुहोस्…", "इतिहास मिटाएँ…")).clicked() { self.confirm_clear_history = true; }
+            ui.heading(localized(
+                self.language,
+                "Download history",
+                "डाउनलोड इतिहास",
+                "डाउनलोड इतिहास",
+            ));
+            if ui
+                .button(localized(self.language, "Refresh", "ताजा गर्नुहोस्", "रीफ़्रेश"))
+                .clicked()
+            {
+                self.refresh_history();
+            }
+            if !self.confirm_clear_history
+                && ui
+                    .button(localized(
+                        self.language,
+                        "Clear history…",
+                        "इतिहास मेटाउनुहोस्…",
+                        "इतिहास मिटाएँ…",
+                    ))
+                    .clicked()
+            {
+                self.confirm_clear_history = true;
+            }
         });
         if self.confirm_clear_history {
             ui.horizontal(|ui| {
-                if ui.button(localized(self.language, "Confirm clear", "मेटाउने पुष्टि गर्नुहोस्", "मिटाने की पुष्टि करें")).clicked() {
-                    match Storage::open(&self.history_db).and_then(|storage| storage.clear_history()) {
-                        Ok(_) => { self.history.clear(); self.status = "Download history cleared.".to_owned(); }
+                if ui
+                    .button(localized(
+                        self.language,
+                        "Confirm clear",
+                        "मेटाउने पुष्टि गर्नुहोस्",
+                        "मिटाने की पुष्टि करें",
+                    ))
+                    .clicked()
+                {
+                    match Storage::open(&self.history_db)
+                        .and_then(|storage| storage.clear_history())
+                    {
+                        Ok(_) => {
+                            self.history.clear();
+                            self.status = "Download history cleared.".to_owned();
+                        }
                         Err(error) => self.status = format!("Could not clear history: {error:#}"),
                     }
                     self.confirm_clear_history = false;
                 }
-                if ui.button(localized(self.language, "Keep history", "इतिहास राख्नुहोस्", "इतिहास रखें")).clicked() { self.confirm_clear_history = false; }
+                if ui
+                    .button(localized(
+                        self.language,
+                        "Keep history",
+                        "इतिहास राख्नुहोस्",
+                        "इतिहास रखें",
+                    ))
+                    .clicked()
+                {
+                    self.confirm_clear_history = false;
+                }
             });
         }
         egui::ScrollArea::vertical().show(ui, |ui| {
-            if self.history.is_empty() { ui.weak(localized(self.language, "No saved download history yet.", "अहिलेसम्म डाउनलोड इतिहास छैन।", "अभी तक डाउनलोड इतिहास नहीं है।")); }
+            if self.history.is_empty() {
+                ui.weak(localized(
+                    self.language,
+                    "No saved download history yet.",
+                    "अहिलेसम्म डाउनलोड इतिहास छैन।",
+                    "अभी तक डाउनलोड इतिहास नहीं है।",
+                ));
+            }
             for entry in &self.history {
                 ui.group(|ui| {
-                    ui.horizontal(|ui| { ui.strong(&entry.destination); ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| { ui.label(&entry.status); }); });
-                    ui.small(format!("{}{} · {} / {} bytes", entry.source_origin, entry.source_path, entry.downloaded_bytes, entry.total_bytes.map_or_else(|| "?".to_owned(), |v| v.to_string())));
+                    ui.horizontal(|ui| {
+                        ui.strong(&entry.destination);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            ui.label(&entry.status);
+                        });
+                    });
+                    ui.small(format!(
+                        "{}{} · {} / {} bytes",
+                        entry.source_origin,
+                        entry.source_path,
+                        entry.downloaded_bytes,
+                        entry
+                            .total_bytes
+                            .map_or_else(|| "?".to_owned(), |v| v.to_string())
+                    ));
                 });
             }
         });
@@ -558,19 +763,60 @@ impl DownloaderApp {
     fn show_statistics_page(&self, ui: &mut egui::Ui) {
         ui.heading(localized(self.language, "Statistics", "तथ्याङ्क", "आंकड़े"));
         let total = self.history.len();
-        let completed = self.history.iter().filter(|entry| entry.status == "completed").count();
-        let failed = self.history.iter().filter(|entry| entry.status == "failed").count();
-        let cancelled = self.history.iter().filter(|entry| entry.status == "cancelled").count();
-        let bytes: u64 = self.history.iter().map(|entry| entry.downloaded_bytes).sum();
+        let completed = self
+            .history
+            .iter()
+            .filter(|entry| entry.status == "completed")
+            .count();
+        let failed = self
+            .history
+            .iter()
+            .filter(|entry| entry.status == "failed")
+            .count();
+        let cancelled = self
+            .history
+            .iter()
+            .filter(|entry| entry.status == "cancelled")
+            .count();
+        let bytes: u64 = self
+            .history
+            .iter()
+            .map(|entry| entry.downloaded_bytes)
+            .sum();
         ui.columns(2, |columns| {
-            columns[0].group(|ui| { ui.label(localized(self.language, "Recorded downloads", "रेकर्ड भएका डाउनलोड", "दर्ज डाउनलोड")); ui.heading(total.to_string()); });
-            columns[1].group(|ui| { ui.label(localized(self.language, "Completed", "पूरा भएका", "पूर्ण")); ui.heading(completed.to_string()); });
+            columns[0].group(|ui| {
+                ui.label(localized(
+                    self.language,
+                    "Recorded downloads",
+                    "रेकर्ड भएका डाउनलोड",
+                    "दर्ज डाउनलोड",
+                ));
+                ui.heading(total.to_string());
+            });
+            columns[1].group(|ui| {
+                ui.label(localized(self.language, "Completed", "पूरा भएका", "पूर्ण"));
+                ui.heading(completed.to_string());
+            });
         });
         ui.columns(2, |columns| {
-            columns[0].group(|ui| { ui.label(localized(self.language, "Failed", "असफल", "विफल")); ui.heading(failed.to_string()); });
-            columns[1].group(|ui| { ui.label(localized(self.language, "Cancelled", "रद्द भएका", "रद्द")); ui.heading(cancelled.to_string()); });
+            columns[0].group(|ui| {
+                ui.label(localized(self.language, "Failed", "असफल", "विफल"));
+                ui.heading(failed.to_string());
+            });
+            columns[1].group(|ui| {
+                ui.label(localized(self.language, "Cancelled", "रद्द भएका", "रद्द"));
+                ui.heading(cancelled.to_string());
+            });
         });
-        ui.group(|ui| { ui.label(localized(self.language, "Bytes recorded in loaded history", "लोड गरिएको इतिहासमा रेकर्ड भएका बाइट", "लोड इतिहास में दर्ज बाइट")); ui.heading(format!("{bytes} bytes")); });
+        ui.group(|ui| {
+            ui.label(localized(
+                self.language,
+                "Bytes recorded in loaded history",
+                "लोड गरिएको इतिहासमा रेकर्ड भएका बाइट",
+                "लोड इतिहास में दर्ज बाइट",
+            ));
+            ui.heading(format!("{bytes} bytes"));
+        });
         ui.weak(localized(self.language, "Statistics are calculated from the latest 30 history records currently loaded; they are not lifetime totals.", "तथ्याङ्क हाल लोड गरिएका पछिल्ला ३० इतिहास रेकर्डमा आधारित छन्; यी जीवनभरका कुल तथ्याङ्क होइनन्।", "आंकड़े वर्तमान में लोड किए गए नवीनतम 30 इतिहास रिकॉर्ड पर आधारित हैं; ये कुल आजीवन आंकड़े नहीं हैं।"));
     }
 
@@ -609,24 +855,39 @@ impl eframe::App for DownloaderApp {
         }
         context.request_repaint_after(std::time::Duration::from_millis(250));
 
-        egui::SidePanel::left("primary-navigation").resizable(false).default_width(148.0).show(context, |ui| {
-            ui.add_space(8.0);
-            ui.heading("KRB DOWNLOADER");
-            ui.separator();
-            for (index, label) in [
-                localized(self.language, "⌂  Home", "⌂  गृहपृष्ठ", "⌂  होम"),
-                localized(self.language, "☷  Queue", "☷  सूची", "☷  कतार"),
-                localized(self.language, "↓  Downloads", "↓  डाउनलोडहरू", "↓  डाउनलोड"),
-                localized(self.language, "◷  History", "◷  इतिहास", "◷  इतिहास"),
-                localized(self.language, "▤  Statistics", "▤  तथ्याङ्क", "▤  आंकड़े"),
-                localized(self.language, "⚙  Settings", "⚙  सेटिङहरू", "⚙  सेटिंग्स"),
-            ].iter().enumerate() {
-                if ui.selectable_label(self.page == index, *label).clicked() { self.page = index; }
-            }
-            ui.separator();
-            ui.weak(localized(self.language, "Use the navigation above to manage your downloads and preferences.", "डाउनलोड र प्राथमिकताहरू व्यवस्थापन गर्न माथिको नेभिगेसन प्रयोग गर्नुहोस्।", "डाउनलोड और प्राथमिकताएँ प्रबंधित करने के लिए ऊपर दिए गए नेविगेशन का उपयोग करें।"));
-            ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| { ui.small("Rust 2.0 · alpha"); });
-        });
+        egui::SidePanel::left("primary-navigation")
+            .resizable(false)
+            .default_width(148.0)
+            .show(context, |ui| {
+                ui.add_space(8.0);
+                ui.heading("KRB DOWNLOADER");
+                ui.separator();
+                for (index, label) in [
+                    localized(self.language, "⌂  Home", "⌂  गृहपृष्ठ", "⌂  होम"),
+                    localized(self.language, "☷  Queue", "☷  सूची", "☷  कतार"),
+                    localized(self.language, "↓  Downloads", "↓  डाउनलोडहरू", "↓  डाउनलोड"),
+                    localized(self.language, "◷  History", "◷  इतिहास", "◷  इतिहास"),
+                    localized(self.language, "▤  Statistics", "▤  तथ्याङ्क", "▤  आंकड़े"),
+                    localized(self.language, "⚙  Settings", "⚙  सेटिङहरू", "⚙  सेटिंग्स"),
+                ]
+                .iter()
+                .enumerate()
+                {
+                    if ui.selectable_label(self.page == index, *label).clicked() {
+                        self.page = index;
+                    }
+                }
+                ui.separator();
+                ui.weak(localized(
+                    self.language,
+                    "Use the navigation above to manage your downloads and preferences.",
+                    "डाउनलोड र प्राथमिकताहरू व्यवस्थापन गर्न माथिको नेभिगेसन प्रयोग गर्नुहोस्।",
+                    "डाउनलोड और प्राथमिकताएँ प्रबंधित करने के लिए ऊपर दिए गए नेविगेशन का उपयोग करें।",
+                ));
+                ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
+                    ui.small("Rust 2.0 · alpha");
+                });
+            });
 
         egui::TopBottomPanel::top("header").show(context, |ui| {
             ui.horizontal(|ui| {
