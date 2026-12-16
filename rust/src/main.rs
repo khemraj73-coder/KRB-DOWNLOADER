@@ -620,7 +620,7 @@ async fn main() -> Result<()> {
                             .await?;
                         }
                         state = state.transition(DownloadState::Cancelled)?;
-                        eprintln!("\\n{}: partial download retained for a future resume", state.label());
+                        eprintln!("\n{}: partial download retained for a future resume", state.label());
                         bail!("Download cancelled by user");
                     }
                 }
