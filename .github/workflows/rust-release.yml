@@ -13,6 +13,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: rust-release-${{ github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   windows-package:
     runs-on: windows-latest
@@ -37,8 +41,17 @@ jobs:
             git add -- rust/Cargo.lock
             git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "build: commit Rust dependency lockfile"
             if ($LASTEXITCODE -ne 0) { throw "Cargo.lock commit failed" }
-            git push origin "HEAD:$env:GITHUB_REF_NAME"
-            if ($LASTEXITCODE -ne 0) { throw "Cargo.lock push failed" }
+            $pushed = $false
+            for ($attempt = 1; $attempt -le 5; $attempt++) {
+              git fetch origin $env:GITHUB_REF_NAME
+              if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the latest release branch" }
+              git rebase "origin/$env:GITHUB_REF_NAME"
+              if ($LASTEXITCODE -ne 0) { throw "Cargo.lock rebase failed; manual conflict resolution is required" }
+              git push origin "HEAD:$env:GITHUB_REF_NAME"
+              if ($LASTEXITCODE -eq 0) { $pushed = $true; break }
+              Start-Sleep -Seconds (2 * $attempt)
+            }
+            if (-not $pushed) { throw "Cargo.lock push failed after five retry attempts" }
           }
 
       - name: Verify formatting
