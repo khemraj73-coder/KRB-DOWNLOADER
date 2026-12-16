@@ -23,10 +23,14 @@ Replace the Python desktop application and its Python runtime dependencies with 
 
 ## Mandatory parity checklist
 
-- [ ] HTTP/HTTPS direct downloads, safe filenames and destination conflict handling.
+- [x] HTTP/HTTPS direct downloads, safe filenames and destination conflict handling.
+- [x] Validator-checked single-stream resume, bounded retries, durable checkpoints and safe finalization.
+- [x] Bounded FIFO batch queue, concurrency limit, aggregate bandwidth preference and optional SQLite transfer history.
+- [ ] Segmented/multi-connection transfers, pause/resume/cancel controls in desktop UI, and persistent queue recovery.
 - [ ] Resume with server validator checks and exact byte accounting.
 - [ ] Bounded multi-connection downloads, retry/backoff and cancellation.
-- [ ] Queue, concurrency limits, schedule windows and global bandwidth cap.
+- [x] Queue, concurrency limits and global bandwidth cap in the Rust engine/CLI.
+- [ ] Schedule windows and full in-window queue lifecycle controls.
 - [ ] SQLite history and persistent settings with migration/import from Python data.
 - [ ] Nepali, English and Hindi UI; dark/light themes; progress graph and accessibility.
 - [ ] FTP/FTPS certificate validation and explicit plaintext FTP opt-in.
@@ -39,7 +43,7 @@ Replace the Python desktop application and its Python runtime dependencies with 
 
 ## Initial alpha implementation
 
-The first Rust alpha currently provides a small HTTP(S) streaming CLI only. It is intentionally not feature complete and must not be presented as a stable replacement. The desktop UI direction is Slint; no GUI dependency is added until the first UI slice is implemented and validated on all target operating systems. Performance budgets, visual rules, renderer scope, and measurement gates are defined in [the Performance and UI Standard](PERFORMANCE_UI_STANDARD.md). Each feature must be ported with tests before the stable release is considered.
+The current Rust alpha provides an HTTP(S) streaming CLI, SQLite-backed transfer history/settings foundation, bounded queue execution, validator-checked resume and an early eframe/egui desktop preview. It is intentionally not feature complete and must not be presented as a stable replacement. The first desktop UI slice now uses eframe/egui in rust/src/gui.rs; it is an early preview and must pass the cross-platform build/test matrix before it is considered supported. The current implementation is a single Rust crate under rust/; the multi-crate layout above remains a possible future refactor, not an existing structure. Performance budgets, visual rules, renderer scope, and measurement gates are defined in [the Performance and UI Standard](PERFORMANCE_UI_STANDARD.md). Each feature must be ported with tests before the stable release is considered.
 
 
 ## Implemented Rust foundation (December 2026)
@@ -51,6 +55,21 @@ The first Rust alpha currently provides a small HTTP(S) streaming CLI only. It i
 - [ ] Add import/migration from existing Python settings and history formats.
 - [x] Connect opt-in SQLite history to CLI download creation, progress checkpoints, cancellation, stream failure and completion.
 - [ ] Run the full Rust matrix (tests, Clippy and release build) after lifecycle integration; record results against the exact commit.
+- [ ] Commit and validate Cargo.lock for reproducible binary builds.
+- [ ] Import/migrate Python settings and history without losing user data; document backup and rollback.
 - [ ] Expose persistent settings through the CLI/desktop app and recover stale in-progress history entries after an unclean exit.
 
 The SQLite module is an initial persistence layer, not completion of the full storage parity requirement. Database backup/recovery, retention policy, schema migration tests across released versions, and lifecycle integration remain release work.
+
+
+## Python-to-Rust cutover gates
+
+The Python implementation remains the stable application until **all** gates below are checked against the exact candidate commit. A green Rust unit-test matrix alone is not enough to replace it.
+
+1. Rust feature parity: every user-facing capability in the current Python README/CHANGELOG is either implemented in Rust or explicitly retired with a documented reason and migration note. This includes the full desktop lifecycle (pause/resume/cancel, scheduling, speed controls, history/settings, first-run setup), protocols, browser handoff, and safe redirect/header behavior.
+2. Data migration: tested import of Python settings and SQLite history, preserving records while excluding credentials, cookies, signed query strings and other secrets; backup and rollback instructions verified.
+3. Build/release: locked dependencies; Linux, Windows and macOS tests, Clippy and release builds green; Windows installer signed or clearly unsigned, checksum verified; clean install/upgrade/uninstall tested on Windows 10/11.
+4. Product QA: real Windows GUI smoke tests, accessibility/keyboard/HiDPI and Nepali/English/Hindi review, browser extension E2E, protocol interoperability, security and licence review.
+5. Cutover: update root README, install scripts, packaging, CI, security/release workflows and docs to Rust; retain Python under a clearly labelled legacy/python archive or a dedicated tag until the rollback window closes. Do not remove user data or publish a stable tag until the migration and rollback have been independently checked.
+
+Only after all five gates pass should PR #2 be merged as the new default implementation and the Python entry points/build workflow be retired. The repository must not claim Python has been replaced while this checklist is incomplete.
