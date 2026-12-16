@@ -63,7 +63,7 @@ jobs:
         shell: pwsh
         run: |
           $version = $env:KRB_DOWNLOADER_VERSION
-          $installer = "rust\\dist\\KRB-DOWNLOADER-Setup-$version-x64.exe"
+          $installer = "rust\dist\KRB-DOWNLOADER-Setup-$version-x64.exe"
           $installDir = Join-Path $env:LOCALAPPDATA "KRB-DOWNLOADER-Smoke-Test"
           $installArgs = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$installDir`""
           $install = Start-Process -FilePath $installer -ArgumentList $installArgs -Wait -PassThru
