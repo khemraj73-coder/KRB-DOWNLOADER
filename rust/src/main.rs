@@ -831,8 +831,7 @@ async fn download_one(args: Args) -> Result<()> {
     if total.is_some_and(|total_bytes| progress.received_bytes < total_bytes)
         && progress.received_bytes > last_checkpoint
     {
-        sync_resume_checkpoint(&mut file, &sidecar, url, &progress, total, &validator)
-            .await?;
+        sync_resume_checkpoint(&mut file, &sidecar, url, &progress, total, &validator).await?;
     }
 
     validate_received_length(progress.received_bytes, total)?;
