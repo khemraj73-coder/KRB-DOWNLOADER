@@ -14,7 +14,10 @@ use std::{
     thread,
 };
 
-use crate::{settings::AppSettings, storage::{DownloadHistoryEntry, Storage}};
+use crate::{
+    settings::AppSettings,
+    storage::{DownloadHistoryEntry, Storage},
+};
 
 enum UiEvent {
     Log(String),
