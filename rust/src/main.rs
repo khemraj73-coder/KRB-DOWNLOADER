@@ -33,7 +33,10 @@ use tokio::{
     about = "KRB DOWNLOADER — Rust edition"
 )]
 struct Args {
-    /// Launch the native desktop interface\n    #[arg(long)]\n    gui: bool,\n    /// HTTP or HTTPS URL to download (omit when using --queue-file)
+    /// Launch the native desktop interface
+    #[arg(long, conflicts_with_all = ["url", "queue_file"])]
+    gui: bool,
+    /// HTTP or HTTPS URL to download (omit when using --queue-file)
     #[arg(required_unless_present_any = ["queue_file", "gui"], conflicts_with = "queue_file")]
     url: Option<String>,
     /// Output file path (defaults to the URL filename)
@@ -430,6 +433,7 @@ fn validate_queue_destinations(urls: &[String]) -> Result<()> {
             history_db: None,
             queue_file: None,
             max_concurrent: None,
+            gui: false,
         };
         let destination = output_path(&args, url)?;
         // Windows filesystems are normally case-insensitive. Normalize keys so
@@ -465,6 +469,10 @@ fn parse_queue_text(contents: &str) -> Result<Vec<String>> {
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
+    if args.gui {
+        krb_downloader::gui::run()?;
+        return Ok(());
+    }
     let (cancel_tx, cancellation) = watch::channel(false);
     tokio::spawn(async move {
         if tokio::signal::ctrl_c().await.is_ok() {
@@ -528,6 +536,7 @@ async fn main() -> Result<()> {
                                 history_db,
                                 queue_file: None,
                                 max_concurrent: None,
+                                gui: false,
                             },
                             worker_retry_policy,
                             worker_bandwidth_limiter,
