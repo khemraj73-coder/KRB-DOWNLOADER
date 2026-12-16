@@ -470,7 +470,7 @@ fn parse_queue_text(contents: &str) -> Result<Vec<String>> {
 async fn main() -> Result<()> {
     let args = Args::parse();
     if args.gui {
-        krb_downloader::gui::run()?;
+        krb_downloader::gui::run().map_err(|error| anyhow::anyhow!("GUI failed: {error}"))?;
         return Ok(());
     }
     let (cancel_tx, cancellation) = watch::channel(false);
