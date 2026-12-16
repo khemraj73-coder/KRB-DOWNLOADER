@@ -512,7 +512,10 @@ async fn main() -> Result<()> {
         .transpose()?
         .map(|limiter| Arc::new(Mutex::new(limiter)));
     if args.clear_queue {
-        let database = args.history_db.clone().context("--history-db is required")?;
+        let database = args
+            .history_db
+            .clone()
+            .context("--history-db is required")?;
         tokio::task::spawn_blocking(move || -> Result<()> {
             let storage = Storage::open(database)?;
             clear_restorable_queue(&storage)
@@ -529,16 +532,21 @@ async fn main() -> Result<()> {
         }
 
         let (mut queue, jobs) = if args.resume_queue {
-            let database = args.history_db.clone().context("--history-db is required")?;
+            let database = args
+                .history_db
+                .clone()
+                .context("--history-db is required")?;
             tokio::task::spawn_blocking(move || -> Result<_> {
                 let storage = Storage::open(database)?;
-                restore_restorable_queue(&storage)?
-                    .context("No saved download queue was found")
+                restore_restorable_queue(&storage)?.context("No saved download queue was found")
             })
             .await
             .context("Queue restore task failed")??
         } else {
-            let queue_path = args.queue_file.clone().context("--queue-file is required")?;
+            let queue_path = args
+                .queue_file
+                .clone()
+                .context("--queue-file is required")?;
             let queue_text = fs::read_to_string(&queue_path)
                 .await
                 .with_context(|| format!("Could not read queue file: {}", queue_path.display()))?;
