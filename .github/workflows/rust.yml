@@ -2,12 +2,12 @@ name: Rust rewrite CI
 on:
   push:
     branches: [rust-v2-rewrite]
-    paths: ["rust/**", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "installer/**", ".github/workflows/rust.yml", ".github/workflows/windows-installer.yml", ".github/workflows/rust-release.yml"]
   pull_request:
     branches: [main]
     paths: ["rust/**", ".github/workflows/rust.yml"]
 concurrency:
-  group: rust-rewrite-${{ github.ref }}
+  group: rust-rewrite-${{ github.event.pull_request.head.ref || github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
