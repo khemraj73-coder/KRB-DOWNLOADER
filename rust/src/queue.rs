@@ -299,6 +299,125 @@ impl DownloadQueue {
         outcomes
     }
 
+
+    /// Execute workers while durably checkpointing queue lifecycle changes.
+    ///
+    /// Checkpoint failures are remembered but do not abort active transfers;
+    /// all running workers are allowed to finish their own safe cancellation
+    /// or resume handling before the error is returned.
+    pub async fn run_workers_with_cancellation_and_checkpoint<F, Fut, C>(
+        &mut self,
+        worker: F,
+        cancellation: tokio::sync::watch::Receiver<bool>,
+        mut checkpoint: C,
+    ) -> Result<Vec<QueueOutcome>>
+    where
+        F: Fn(String) -> Fut,
+        Fut: std::future::Future<Output = Result<()>>,
+        C: FnMut(&Self) -> Result<()>,
+    {
+        use futures_util::stream::{FuturesUnordered, StreamExt};
+
+        let mut checkpoint_error = checkpoint(self).err();
+        let mut running = FuturesUnordered::new();
+        let mut outcomes = Vec::new();
+
+        loop {
+            while running.len() < self.max_concurrent && !*cancellation.borrow() {
+                let Ok(Some(id)) = self.start_next() else {
+                    break;
+                };
+                if self.mark_downloading(&id).is_err() {
+                    let _ = self.fail(&id);
+                    outcomes.push(QueueOutcome {
+                        id,
+                        succeeded: false,
+                        error: Some("Invalid queue worker transition".to_owned()),
+                    });
+                    if let Err(error) = checkpoint(self) {
+                        checkpoint_error.get_or_insert(error);
+                    }
+                    continue;
+                }
+                if let Err(error) = checkpoint(self) {
+                    checkpoint_error.get_or_insert(error);
+                }
+                let task_id = id.clone();
+                let task = worker(id);
+                running.push(async move { (task_id, task.await) });
+            }
+
+            if *cancellation.borrow() {
+                let mut changed = false;
+                for item in &mut self.items {
+                    if item.state == DownloadState::Queued {
+                        item.state = DownloadState::Cancelled;
+                        changed = true;
+                        outcomes.push(QueueOutcome {
+                            id: item.id.clone(),
+                            succeeded: false,
+                            error: Some("cancelled by user".to_owned()),
+                        });
+                    }
+                }
+                if changed {
+                    if let Err(error) = checkpoint(self) {
+                        checkpoint_error.get_or_insert(error);
+                    }
+                }
+            }
+
+            let Some((id, result)) = running.next().await else {
+                break;
+            };
+            match result {
+                Ok(()) => {
+                    let completion = self.complete(&id);
+                    outcomes.push(QueueOutcome {
+                        id,
+                        succeeded: completion.is_ok(),
+                        error: completion.err().map(|error| error.to_string()),
+                    });
+                }
+                Err(error) if *cancellation.borrow() => {
+                    let transition = self.cancel(&id);
+                    outcomes.push(QueueOutcome {
+                        id,
+                        succeeded: false,
+                        error: Some(match transition {
+                            Ok(()) => "cancelled by user".to_owned(),
+                            Err(state_error) => {
+                                format!("{error}; state update failed: {state_error}")
+                            }
+                        }),
+                    });
+                }
+                Err(error) => {
+                    let message = error.to_string();
+                    let transition = self.fail(&id);
+                    outcomes.push(QueueOutcome {
+                        id,
+                        succeeded: false,
+                        error: Some(match transition {
+                            Ok(()) => message,
+                            Err(state_error) => {
+                                format!("{message}; state update failed: {state_error}")
+                            }
+                        }),
+                    });
+                }
+            }
+            if let Err(error) = checkpoint(self) {
+                checkpoint_error.get_or_insert(error);
+            }
+        }
+
+        if let Some(error) = checkpoint_error {
+            return Err(error).context("Could not persist download queue state");
+        }
+        Ok(outcomes)
+    }
+
     fn item_mut(&mut self, id: &str) -> Result<&mut QueueItem> {
         self.items
             .iter_mut()
