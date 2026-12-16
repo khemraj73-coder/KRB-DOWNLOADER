@@ -299,7 +299,6 @@ impl DownloadQueue {
         outcomes
     }
 
-
     /// Execute workers while durably checkpointing queue lifecycle changes.
     ///
     /// Checkpoint failures are remembered but do not abort active transfers;
