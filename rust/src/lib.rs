@@ -3,6 +3,7 @@
 pub mod download;
 pub mod gui;
 pub mod queue;
+pub mod queue_persistence;
 pub mod resume;
 pub mod retry;
 pub mod settings;
