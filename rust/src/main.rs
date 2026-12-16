@@ -834,28 +834,50 @@ async fn download_one(args: Args) -> Result<()> {
         sync_resume_checkpoint(&mut file, &sidecar, url, &progress, total, &validator).await?;
     }
 
-    validate_received_length(progress.received_bytes, total)?;
+    if let Err(error) = validate_received_length(progress.received_bytes, total) {
+        mark_history_failed(
+            args.history_db.as_deref(),
+            history_entry_id,
+            progress.received_bytes,
+        )
+        .await?;
+        return Err(error);
+    }
     state = state.transition(DownloadState::Finalizing)?;
-    file.flush().await?;
-    file.sync_all().await?;
+    if let Err(error) = file.flush().await {
+        mark_history_failed(
+            args.history_db.as_deref(),
+            history_entry_id,
+            progress.received_bytes,
+        )
+        .await?;
+        return Err(error).context("Could not flush completed download");
+    }
+    if let Err(error) = file.sync_all().await {
+        mark_history_failed(
+            args.history_db.as_deref(),
+            history_entry_id,
+            progress.received_bytes,
+        )
+        .await?;
+        return Err(error).context("Could not sync completed download");
+    }
     drop(file);
 
     // Hard-link creation is atomic and fails if the destination already exists.
-    fs::hard_link(&temporary, &path)
-        .await
-        .context("Could not finalize download without overwriting an existing file")?;
-    fs::remove_file(&temporary)
-        .await
-        .context("Downloaded file is complete, but the temporary link could not be removed")?;
-    if sidecar.exists() {
-        fs::remove_file(&sidecar)
-            .await
-            .context("Download completed, but resume metadata could not be removed")?;
+    if let Err(error) = fs::hard_link(&temporary, &path).await {
+        mark_history_failed(
+            args.history_db.as_deref(),
+            history_entry_id,
+            progress.received_bytes,
+        )
+        .await?;
+        return Err(error).context("Could not finalize download without overwriting an existing file");
     }
 
+    // Once the destination hard link exists, the downloaded file is complete.
+    // Record success before best-effort cleanup so history never stays "downloading".
     state = state.transition(DownloadState::Completed)?;
-    eprintln!("\n{}: {}", state.label(), path.display());
-
     if let (Some(database_path), Some(entry_id)) = (&args.history_db, history_entry_id) {
         update_history(
             database_path,
@@ -866,6 +888,16 @@ async fn download_one(args: Args) -> Result<()> {
         )
         .await?;
     }
+    if let Err(error) = fs::remove_file(&temporary).await {
+        eprintln!("Warning: completed file is safe, but temporary link cleanup failed: {error}");
+    }
+    if sidecar.exists() {
+        if let Err(error) = fs::remove_file(&sidecar).await {
+            eprintln!("Warning: completed file is safe, but resume metadata cleanup failed: {error}");
+        }
+    }
+
+    eprintln!("\n{}: {}", state.label(), path.display());
     Ok(())
 }
 
