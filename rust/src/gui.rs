@@ -445,6 +445,34 @@ impl eframe::App for DownloaderApp {
                     .desired_width(f32::INFINITY)
                     .desired_rows(3),
             );
+            if !self.saved_queue.is_empty() {
+                ui.separator();
+                ui.horizontal(|ui| {
+                    ui.heading(localized(self.language, "Saved queue", "सुरक्षित डाउनलोड सूची", "सहेजी गई कतार"));
+                    ui.label(format!("{} item(s)", self.saved_queue.len()));
+                    if ui.button(localized(self.language, "Resume saved queue", "सुरक्षित सूची पुनः सुरु गर्नुहोस्", "सहेजी कतार फिर शुरू करें")).clicked() {
+                        self.url.clear();
+                        self.output.clear();
+                        self.start_download();
+                    }
+                });
+                let saved_jobs = self.saved_queue.clone();
+                for (index, job) in saved_jobs.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("{}. {}", index + 1, job.destination));
+                        ui.small(&job.source_url);
+                        if ui.add_enabled(!self.running && index > 0, egui::Button::new("↑")).clicked() {
+                            self.move_saved_job(&job.id, -1);
+                        }
+                        if ui.add_enabled(!self.running && index + 1 < saved_jobs.len(), egui::Button::new("↓")).clicked() {
+                            self.move_saved_job(&job.id, 1);
+                        }
+                        if ui.add_enabled(!self.running, egui::Button::new(localized(self.language, "Remove", "हटाउनुहोस्", "हटाएँ"))).clicked() {
+                            self.remove_saved_job(&job.id);
+                        }
+                    });
+                }
+            }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 ui.label(localized(self.language, "Save as (single download only)", "यस नाममा सुरक्षित गर्नुहोस्", "इस नाम से सहेजें"));
@@ -583,7 +611,7 @@ impl eframe::App for DownloaderApp {
 
             ui.separator();
             ui.weak(format!("{}: {}", localized(self.language, "History database", "इतिहास डाटाबेस", "इतिहास डेटाबेस"), self.history_db.display()));
-            ui.weak(localized(self.language, "This preview supports one transfer or a batch queue with live byte progress and cooperative cancellation. Pause, resume and per-item queue controls are not yet available.", "यस संस्करणले एउटा डाउनलोड वा धेरै डाउनलोडको क्रम, प्रत्यक्ष प्रगति र सुरक्षित रद्द सुविधा दिन्छ। रोक्ने, पुनः सुरु गर्ने र प्रत्येक डाउनलोड छुट्टै व्यवस्थापन गर्ने सुविधा अझै बाँकी छ।", "यह पूर्वावलोकन एक डाउनलोड या कई डाउनलोड की कतार, लाइव प्रगति और सुरक्षित रद्द करने की सुविधा देता है। रोकना, फिर से शुरू करना और हर डाउनलोड को अलग प्रबंधित करना अभी बाकी है।"));
+            ui.weak(localized(self.language, "Saved queues can be restored, reordered and edited before resuming. Pause/resume during an active transfer and live per-item controls are still under development.", "सुरक्षित सूची पुनः सुरु गर्न, क्रम मिलाउन र सम्पादन गर्न सकिन्छ। डाउनलोड चलिरहेको बेला रोक्ने/पुनः सुरु गर्ने र प्रत्यक्ष व्यक्तिगत नियन्त्रण अझै विकासमा छन्।", "सहेजी कतार को फिर शुरू, क्रमबद्ध और संपादित किया जा सकता है। डाउनलोड के दौरान रोकना/फिर शुरू करना और लाइव प्रति-आइटम नियंत्रण अभी विकास में हैं।"));
         });
     }
 }
