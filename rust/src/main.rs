@@ -19,13 +19,14 @@ use reqwest::{
 };
 use std::{
     collections::{HashMap, HashSet},
+    io::SeekFrom,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
 };
 use tokio::{
     fs::{self, OpenOptions},
-    io::AsyncWriteExt,
+    io::{AsyncSeekExt, AsyncWriteExt},
     sync::{Mutex, watch},
     time::{Instant, sleep},
 };
@@ -789,6 +790,200 @@ async fn main() -> Result<()> {
     }
 
     download_one(args, retry_policy, bandwidth_limiter, cancellation, pause_receiver).await
+}
+
+
+const SEGMENTED_DOWNLOAD_MIN_SIZE: u64 = 16 * 1024 * 1024;
+const SEGMENTED_DOWNLOAD_WORKERS: u64 = 4;
+
+/// Attempt a validator-protected multi-range transfer for a fresh large file.
+/// Returns false when the server does not advertise safe byte-range support.
+async fn download_segmented(
+    client: &reqwest::Client,
+    url: &str,
+    destination: &Path,
+    temporary: &Path,
+    timeout: u64,
+    retry_policy: RetryPolicy,
+    bandwidth_limiter: Option<SharedBandwidthLimiter>,
+    mut cancellation: watch::Receiver<bool>,
+    history_db: Option<&Path>,
+    history_entry_id: Option<i64>,
+) -> Result<bool> {
+    use reqwest::header::{ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, IF_RANGE, RANGE};
+
+    let head = send_with_retry(client.head(url), retry_policy, &mut cancellation).await?;
+    if head.status() != StatusCode::OK
+        || head
+            .headers()
+            .get(ACCEPT_RANGES)
+            .and_then(|value| value.to_str().ok())
+            .is_none_or(|value| !value.eq_ignore_ascii_case("bytes"))
+    {
+        return Ok(false);
+    }
+    let Some(total) = head.content_length() else {
+        return Ok(false);
+    };
+    if total < SEGMENTED_DOWNLOAD_MIN_SIZE {
+        return Ok(false);
+    }
+    let validator = response_validator(head.headers());
+    let if_range = validator
+        .0
+        .clone()
+        .or_else(|| validator.1.clone());
+    let Some(if_range) = if_range else {
+        return Ok(false);
+    };
+
+    if let (Some(database), Some(entry_id)) = (history_db, history_entry_id) {
+        set_history_total(database, entry_id, total).await?;
+        update_history(database, entry_id, 0, "downloading", None).await?;
+    }
+
+    let mut output = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(temporary)
+        .await
+        .with_context(|| format!("Could not create segmented temporary file: {}", temporary.display()))?;
+    output.set_len(total).await?;
+    output.sync_data().await?;
+    drop(output);
+
+    let file = Arc::new(Mutex::new(
+        OpenOptions::new().write(true).read(true).open(temporary).await?,
+    ));
+    let segment_size = total.div_ceil(SEGMENTED_DOWNLOAD_WORKERS);
+    let mut tasks = futures_util::stream::FuturesUnordered::new();
+    let mut start = 0_u64;
+    while start < total {
+        let end = (start + segment_size - 1).min(total - 1);
+        let expected_bytes = end - start + 1;
+        let client = client.clone();
+        let url = url.to_owned();
+        let if_range = if_range.clone();
+        let validator = validator.clone();
+        let file = file.clone();
+        let limiter = bandwidth_limiter.clone();
+        let mut worker_cancellation = cancellation.clone();
+
+        tasks.push(async move -> Result<()> {
+            let request = client
+                .get(&url)
+                .header(RANGE, format!("bytes={start}-{end}"))
+                .header(IF_RANGE, if_range);
+            let response = send_with_retry(request, retry_policy, &mut worker_cancellation)
+                .await
+                .context("Segment request failed")?;
+            if response.status() != StatusCode::PARTIAL_CONTENT {
+                bail!("Server did not honor byte range {start}-{end}");
+            }
+            let expected_range = format!("bytes {start}-{end}/{total}");
+            let actual_range = response
+                .headers()
+                .get(CONTENT_RANGE)
+                .and_then(|value| value.to_str().ok())
+                .context("Segment response omitted a valid Content-Range")?;
+            if actual_range != expected_range {
+                bail!("Segment Content-Range mismatch: expected {expected_range}, got {actual_range}");
+            }
+            if response.content_length() != Some(expected_bytes) {
+                bail!("Segment Content-Length does not match the requested byte range");
+            }
+            let received_validator = response_validator(response.headers());
+            if validator.0.is_some() && received_validator.0 != validator.0 {
+                bail!("Resource ETag changed during segmented download");
+            }
+            if validator.1.is_some() && received_validator.1 != validator.1 {
+                bail!("Resource Last-Modified changed during segmented download");
+            }
+
+            let mut stream = response.bytes_stream();
+            let mut received = 0_u64;
+            while let Some(chunk_result) = tokio::select! {
+                result = stream.next() => result,
+                signal = worker_cancellation.changed() => {
+                    signal.context("Cancellation channel closed")?;
+                    bail!("Download cancelled by user");
+                }
+            } {
+                let chunk = chunk_result.context("Segment body stream failed")?;
+                if let Some(limiter) = &limiter {
+                    let delay = limiter.lock().await.reserve_delay(chunk.len());
+                    if !delay.is_zero() {
+                        sleep(delay).await;
+                    }
+                }
+                let next = received
+                    .checked_add(chunk.len() as u64)
+                    .context("Segment byte counter overflow")?;
+                if next > expected_bytes {
+                    bail!("Server sent more bytes than the requested segment length");
+                }
+                let mut output = file.lock().await;
+                output.seek(SeekFrom::Start(start + received)).await?;
+                output.write_all(&chunk).await?;
+                received = next;
+            }
+            if received != expected_bytes {
+                bail!("Incomplete segment: received {received} of {expected_bytes} bytes");
+            }
+            Ok(())
+        });
+        start = end + 1;
+    }
+
+    while let Some(result) = tasks.next().await {
+        if let Err(error) = result {
+            drop(tasks);
+            drop(file);
+            let _ = fs::remove_file(temporary).await;
+            if *cancellation.borrow() {
+                if let (Some(database), Some(entry_id)) = (history_db, history_entry_id) {
+                    mark_history_cancelled(database.into(), Some(entry_id), 0).await?;
+                }
+                return Err(error).context("Segmented download cancelled");
+            }
+            if let (Some(database), Some(entry_id)) = (history_db, history_entry_id) {
+                mark_history_failed(Some(database), Some(entry_id), 0).await?;
+            }
+            return Err(error).context("Multi-connection download failed");
+        }
+    }
+
+    let mut output = file.lock().await;
+    if output.metadata().await?.len() != total {
+        bail!("Segmented output file size does not match the server's advertised total");
+    }
+    output.flush().await?;
+    output.sync_all().await?;
+    drop(output);
+    drop(file);
+
+    if let Err(error) = fs::hard_link(temporary, destination).await {
+        if let (Some(database), Some(entry_id)) = (history_db, history_entry_id) {
+            mark_history_failed(Some(database), Some(entry_id), total).await?;
+        }
+        return Err(error).context("Could not finalize segmented download without overwriting");
+    }
+    if let (Some(database), Some(entry_id)) = (history_db, history_entry_id) {
+        update_history(
+            database,
+            entry_id,
+            total,
+            "completed",
+            Some(unix_timestamp()?),
+        )
+        .await?;
+    }
+    if let Err(error) = fs::remove_file(temporary).await {
+        eprintln!("Warning: segmented download completed but temporary cleanup failed: {error}");
+    }
+    eprintln!("\nCompleted with {SEGMENTED_DOWNLOAD_WORKERS} parallel range workers: {}", destination.display());
+    let _ = timeout;
+    Ok(true)
 }
 
 async fn download_one(
