@@ -1,0 +1,64 @@
+name: Windows installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Installer version (for example 2.0.0-alpha.1)"
+        required: true
+        default: "2.0.0-alpha.1"
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Generate dependency lockfile
+        working-directory: rust
+        run: cargo generate-lockfile
+
+      - name: Build optimized Windows x64 application
+        working-directory: rust
+        run: cargo build --release
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: Compile Windows installer
+        shell: pwsh
+        working-directory: rust
+        run: |
+          if ("\${{ github.event_name }}" -eq "workflow_dispatch") {
+            $version = "\${{ inputs.version }}"
+          } else {
+            $version = "\${{ github.ref_name }}".TrimStart("v")
+          }
+          & "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" "installer\windows.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: KRB-DOWNLOADER-Windows-x64-Installer
+          path: rust/dist/*.exe
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          prerelease: \${{ contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') }}
+          files: rust/dist/*.exe
