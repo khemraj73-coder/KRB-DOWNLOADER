@@ -16,7 +16,7 @@ use std::{
 };
 
 use crate::{
-    settings::{AppSettings, UiTheme},
+    settings::{AppSettings, UiLanguage, UiTheme},
     storage::{DownloadHistoryEntry, Storage},
 };
 
@@ -24,6 +24,14 @@ enum UiEvent {
     Log(String),
     Progress { received: u64, total: Option<u64> },
     Finished(String),
+}
+
+fn localized(language: UiLanguage, english: &'static str, nepali: &'static str, hindi: &'static str) -> &'static str {
+    match language {
+        UiLanguage::English => english,
+        UiLanguage::Nepali => nepali,
+        UiLanguage::Hindi => hindi,
+    }
 }
 
 fn parse_progress_line(line: &str) -> Option<(u64, Option<u64>)> {
@@ -57,6 +65,7 @@ struct DownloaderApp {
     running: bool,
     max_concurrent: u8,
     theme: UiTheme,
+    language: UiLanguage,
     confirm_clear_history: bool,
     cancel_file: Option<PathBuf>,
     cancel_requested: bool,
@@ -86,6 +95,7 @@ impl Default for DownloaderApp {
             running: false,
             max_concurrent: settings.max_concurrent_downloads,
             theme: settings.theme,
+            language: settings.language,
             confirm_clear_history: false,
             cancel_file: None,
             cancel_requested: false,
@@ -108,6 +118,7 @@ impl DownloaderApp {
             let mut settings = AppSettings::load(&storage)?;
             settings.max_concurrent_downloads = self.max_concurrent;
             settings.theme = self.theme;
+            settings.language = self.language;
             settings.save(&storage)
         }) {
             Ok(()) => {}
@@ -348,7 +359,7 @@ impl eframe::App for DownloaderApp {
             ui.horizontal(|ui| {
                 ui.heading("KRB DOWNLOADER");
                 ui.separator();
-                ui.label("Rust desktop preview");
+                ui.label(localized(self.language, "Rust desktop preview", "Rust डेस्कटप पूर्वावलोकन", "Rust डेस्कटॉप पूर्वावलोकन"));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let color = if self.running {
                         egui::Color32::from_rgb(225, 170, 60)
@@ -362,8 +373,8 @@ impl eframe::App for DownloaderApp {
 
         egui::CentralPanel::default().show(context, |ui| {
             ui.add_space(8.0);
-            ui.heading("New download");
-            ui.label("Paste one direct HTTP or HTTPS URL per line. Multiple URLs run as a queue.");
+            ui.heading(localized(self.language, "New download", "नयाँ डाउनलोड", "नया डाउनलोड"));
+            ui.label(localized(self.language, "Paste one direct HTTP or HTTPS URL per line. Multiple URLs run as a queue.", "प्रति पङ्क्ति एउटा HTTP वा HTTPS लिङ्क राख्नुहोस्। धेरै लिङ्कहरू क्रमशः डाउनलोड हुन्छन्।", "हर पंक्ति में एक HTTP या HTTPS लिंक डालें। कई लिंक कतार में डाउनलोड होंगे।"));
             ui.add(
                 egui::TextEdit::multiline(&mut self.url)
                     .hint_text("https://example.com/file.zip")
@@ -372,17 +383,17 @@ impl eframe::App for DownloaderApp {
             );
             ui.add_space(6.0);
             ui.horizontal(|ui| {
-                ui.label("Save as (single download only)");
+                ui.label(localized(self.language, "Save as (single download only)", "यस नाममा सुरक्षित गर्नुहोस्", "इस नाम से सहेजें"));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.output)
                         .hint_text("file.zip")
                         .desired_width(260.0),
                 );
-                ui.label("Workers");
+                ui.label(localized(self.language, "Workers", "एकैपटक डाउनलोड", "एक साथ डाउनलोड"));
                 if ui.add(egui::Slider::new(&mut self.max_concurrent, 1..=16)).changed() {
                     self.persist_preferences();
                 }
-                ui.label("Theme");
+                ui.label(localized(self.language, "Theme", "थिम", "थीम"));
                 let previous_theme = self.theme;
                 egui::ComboBox::from_id_salt("theme-selector")
                     .selected_text(match self.theme {
@@ -398,13 +409,32 @@ impl eframe::App for DownloaderApp {
                 if self.theme != previous_theme {
                     self.persist_preferences();
                 }
-                let button = ui.add_enabled(!self.running, egui::Button::new("Start download / queue"));
+                ui.label(localized(self.language, "Language", "भाषा", "भाषा"));
+                let previous_language = self.language;
+                egui::ComboBox::from_id_salt("language-selector")
+                    .selected_text(match self.language {
+                        UiLanguage::English => "English",
+                        UiLanguage::Nepali => "नेपाली",
+                        UiLanguage::Hindi => "हिन्दी",
+                    })
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.language, UiLanguage::English, "English");
+                        ui.selectable_value(&mut self.language, UiLanguage::Nepali, "नेपाली");
+                        ui.selectable_value(&mut self.language, UiLanguage::Hindi, "हिन्दी");
+                    });
+                if self.language != previous_language {
+                    self.persist_preferences();
+                }
+                let button = ui.add_enabled(
+                    !self.running,
+                    egui::Button::new(localized(self.language, "Start download / queue", "डाउनलोड सुरु गर्नुहोस्", "डाउनलोड शुरू करें")),
+                );
                 if button.clicked() {
                     self.start_download();
                 }
                 let cancel_button = ui.add_enabled(
                     self.running && !self.cancel_requested,
-                    egui::Button::new("Cancel safely"),
+                    egui::Button::new(localized(self.language, "Cancel safely", "डाउनलोड रद्द गर्नुहोस्", "डाउनलोड रद्द करें")),
                 );
                 if cancel_button.clicked() {
                     if let Some(path) = &self.cancel_file {
@@ -430,13 +460,13 @@ impl eframe::App for DownloaderApp {
             ui.separator();
 
             ui.columns(2, |columns| {
-                columns[0].heading("Activity");
+                columns[0].heading(localized(self.language, "Activity", "गतिविधि", "गतिविधि"));
                 egui::ScrollArea::vertical()
                     .max_height(250.0)
                     .stick_to_bottom(true)
                     .show(&mut columns[0], |ui| {
                         if self.logs.is_empty() {
-                            ui.weak("No activity yet.");
+                            ui.weak(localized(self.language, "No activity yet.", "अहिलेसम्म कुनै गतिविधि छैन।", "अभी तक कोई गतिविधि नहीं है।"));
                         }
                         for line in &self.logs {
                             ui.monospace(line);
@@ -444,15 +474,15 @@ impl eframe::App for DownloaderApp {
                     });
 
                 columns[1].horizontal(|ui| {
-                    ui.heading("Recent downloads");
-                    if ui.button("Refresh").clicked() {
+                    ui.heading(localized(self.language, "Recent downloads", "हालैका डाउनलोडहरू", "हाल के डाउनलोड"));
+                    if ui.button(localized(self.language, "Refresh", "ताजा गर्नुहोस्", "रीफ़्रेश")).clicked() {
                         self.refresh_history();
                     }
-                    if !self.confirm_clear_history && ui.button("Clear history…").clicked() {
+                    if !self.confirm_clear_history && ui.button(localized(self.language, "Clear history…", "इतिहास मेटाउनुहोस्…", "इतिहास मिटाएँ…")).clicked() {
                         self.confirm_clear_history = true;
                     }
                     if self.confirm_clear_history {
-                        if ui.button("Confirm clear").clicked() {
+                        if ui.button(localized(self.language, "Confirm clear", "मेटाउने पुष्टि गर्नुहोस्", "मिटाने की पुष्टि करें")).clicked() {
                             match Storage::open(&self.history_db).and_then(|storage| storage.clear_history()) {
                                 Ok(_) => {
                                     self.history.clear();
@@ -462,7 +492,7 @@ impl eframe::App for DownloaderApp {
                             }
                             self.confirm_clear_history = false;
                         }
-                        if ui.button("Keep history").clicked() {
+                        if ui.button(localized(self.language, "Keep history", "इतिहास राख्नुहोस्", "इतिहास रखें")).clicked() {
                             self.confirm_clear_history = false;
                         }
                     }
@@ -471,7 +501,7 @@ impl eframe::App for DownloaderApp {
                     .max_height(250.0)
                     .show(&mut columns[1], |ui| {
                         if self.history.is_empty() {
-                            ui.weak("No saved download history yet.");
+                            ui.weak(localized(self.language, "No saved download history yet.", "अहिलेसम्म डाउनलोड इतिहास छैन।", "अभी तक डाउनलोड इतिहास नहीं है।"));
                         }
                         for entry in &self.history {
                             ui.group(|ui| {
@@ -488,8 +518,8 @@ impl eframe::App for DownloaderApp {
             });
 
             ui.separator();
-            ui.weak(format!("History database: {}", self.history_db.display()));
-            ui.weak("This preview supports one transfer or a batch queue with live byte progress and cooperative cancellation. Pause, resume and per-item queue controls are not yet available.");
+            ui.weak(format!("{}: {}", localized(self.language, "History database", "इतिहास डाटाबेस", "इतिहास डेटाबेस"), self.history_db.display()));
+            ui.weak(localized(self.language, "This preview supports one transfer or a batch queue with live byte progress and cooperative cancellation. Pause, resume and per-item queue controls are not yet available.", "यस संस्करणले एउटा डाउनलोड वा धेरै डाउनलोडको क्रम, प्रत्यक्ष प्रगति र सुरक्षित रद्द सुविधा दिन्छ। रोक्ने, पुनः सुरु गर्ने र प्रत्येक डाउनलोड छुट्टै व्यवस्थापन गर्ने सुविधा अझै बाँकी छ।", "यह पूर्वावलोकन एक डाउनलोड या कई डाउनलोड की कतार, लाइव प्रगति और सुरक्षित रद्द करने की सुविधा देता है। रोकना, फिर से शुरू करना और हर डाउनलोड को अलग प्रबंधित करना अभी बाकी है।"));
         });
     }
 }
