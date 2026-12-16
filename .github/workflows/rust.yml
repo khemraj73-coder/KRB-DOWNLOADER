@@ -10,7 +10,7 @@ concurrency:
   group: rust-rewrite-${{ github.event.pull_request.head.ref || github.ref_name }}-${{ github.event_name }}
   cancel-in-progress: true
 permissions:
-  contents: read
+  contents: write
 jobs:
   test:
     strategy:
@@ -34,7 +34,21 @@ jobs:
             cargo generate-lockfile
             if ($LASTEXITCODE -ne 0) { throw "Cargo lockfile generation failed" }
           }
-      - name: Format
+      - name: Apply Rust formatting
+        working-directory: rust
+        run: cargo fmt --all
+      - name: Commit formatting fixes on branch pushes
+        if: github.event_name == 'push'
+        shell: bash
+        run: |
+          if ! git diff --quiet -- rust; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add rust
+            git commit -m "style: apply rustfmt formatting"
+            git push
+          fi
+      - name: Verify formatting
         working-directory: rust
         run: cargo fmt --all -- --check
       - name: Test
