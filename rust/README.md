@@ -4,6 +4,8 @@ This directory contains the isolated Rust 2.x migration. The existing Python app
 
 ## Current alpha scope
 
+- Initial native desktop preview launched with `krb-downloader --gui` (or `cargo run --release -- --gui`). It uses the same Rust CLI engine in a child process and shows recent SQLite history and process output. This is an early single-transfer front end, not feature parity: pause/resume/cancel controls, multi-item queue management, a live progress bar, file-picker integration and packaged installers are not yet available.
+
 - Rust 2024 / Tokio asynchronous command-line downloader.
 - HTTP(S) streaming with TLS verification through rustls.
 - URL validation rejects unsupported schemes and embedded credentials.
@@ -67,6 +69,6 @@ cargo build --release
 
 ## Not yet at feature parity
 
-The bounded in-memory FIFO queue and batch CLI are implemented, including saved concurrency, retry and aggregate bandwidth preferences, and per-item history through the existing download path. Segmented transfers, active batch cancellation, persistent queue recovery, persistent settings UI, desktop GUI, Nepali/English/Hindi UI, FTP/FTPS, finite HLS, browser handoff, browser extensions, Windows installer, and full security/manual QA remain to be implemented and tested. Do not publish this alpha as a stable release.
+The bounded in-memory FIFO queue and batch CLI are implemented, including saved concurrency, retry and aggregate bandwidth preferences, and per-item history through the existing download path. Segmented transfers, active batch cancellation, persistent queue recovery, persistent settings UI, full-featured desktop GUI, Nepali/English/Hindi UI, FTP/FTPS, finite HLS, browser handoff, browser extensions, Windows installer, and full security/manual QA remain to be implemented and tested. Do not publish this alpha as a stable release.
 
 See [the migration plan](../docs/RUST_MIGRATION_PLAN.md).
