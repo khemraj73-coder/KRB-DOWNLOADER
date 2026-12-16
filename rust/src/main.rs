@@ -357,19 +357,21 @@ async fn main() -> Result<()> {
         let database_path = database_path.clone();
         let source_url = args.url.clone();
         let destination = path.clone();
-        Some(tokio::task::spawn_blocking(move || -> Result<i64> {
-            let storage = Storage::open(database_path)?;
-            storage.record_download(NewDownloadRecord {
-                source_url: &source_url,
-                destination: &destination,
-                total_bytes: None,
-                downloaded_bytes: 0,
-                status: "queued",
-                finished_at: None,
+        Some(
+            tokio::task::spawn_blocking(move || -> Result<i64> {
+                let storage = Storage::open(database_path)?;
+                storage.record_download(NewDownloadRecord {
+                    source_url: &source_url,
+                    destination: &destination,
+                    total_bytes: None,
+                    downloaded_bytes: 0,
+                    status: "queued",
+                    finished_at: None,
+                })
             })
-        })
-        .await
-        .context("SQLite history creation task failed")??)
+            .await
+            .context("SQLite history creation task failed")??,
+        )
     } else {
         None
     };
@@ -428,12 +430,17 @@ async fn main() -> Result<()> {
         let response = match send_with_retry(request).await {
             Ok(response) => response,
             Err(error) => {
-                mark_history_failed(args.history_db.as_deref(), history_entry_id, metadata.offset)
-                    .await?;
+                mark_history_failed(
+                    args.history_db.as_deref(),
+                    history_entry_id,
+                    metadata.offset,
+                )
+                .await?;
                 return Err(error).context("Resume request failed");
             }
         };
-        let total = match validate_resume_response(response.status(), response.headers(), &metadata) {
+        let total = match validate_resume_response(response.status(), response.headers(), &metadata)
+        {
             Ok(total) => total,
             Err(error) => {
                 mark_history_failed(args.history_db.as_deref(), history_entry_id, metadata.offset)
@@ -480,12 +487,20 @@ async fn main() -> Result<()> {
     };
 
     state = state.transition(DownloadState::Downloading)?;
-    if let (Some(database_path), Some(entry_id)) = (&args.history_db, history_entry_id) {
+    if let (Some(database_path), Some(entry_id)) =
+                        (&args.history_db, history_entry_id)
+                    {
         if let Some(total_bytes) = total {
             set_history_total(database_path, entry_id, total_bytes).await?;
         }
-        update_history(database_path, entry_id, progress.received_bytes, "downloading", None)
-            .await?;
+        update_history(
+            database_path,
+            entry_id,
+            progress.received_bytes,
+            "downloading",
+            None,
+        )
+        .await?;
     }
     let mut stream = response.bytes_stream();
     let mut last_checkpoint = progress.received_bytes;
@@ -628,8 +643,14 @@ async fn main() -> Result<()> {
                 .await?;
             last_checkpoint = progress.received_bytes;
             if let (Some(database_path), Some(entry_id)) = (&args.history_db, history_entry_id) {
-                update_history(database_path, entry_id, progress.received_bytes, "downloading", None)
-                    .await?;
+                update_history(
+                    database_path,
+                    entry_id,
+                    progress.received_bytes,
+                    "downloading",
+                    None,
+                )
+                .await?;
             }
         }
 
@@ -682,7 +703,6 @@ async fn main() -> Result<()> {
         )
         .await?;
     }
-
     Ok(())
 }
 
@@ -723,11 +743,8 @@ mod tests {
 
     #[test]
     fn history_database_is_opt_in_and_parsed() {
-        let without_history = Args::try_parse_from([
-            "krb-downloader",
-            "https://example.test/file.zip",
-        ])
-        .unwrap();
+        let without_history =
+            Args::try_parse_from(["krb-downloader", "https://example.test/file.zip"]).unwrap();
         assert!(without_history.history_db.is_none());
 
         let with_history = Args::try_parse_from([
@@ -754,9 +771,11 @@ mod tests {
             std::process::id()
         ));
         Storage::open(&database).unwrap();
-        assert!(update_history(&database, 404, 0, "failed", Some(1_800_000_000))
-            .await
-            .is_err());
+        assert!(
+            update_history(&database, 404, 0, "failed", Some(1_800_000_000))
+                .await
+                .is_err()
+        );
         let _ = std::fs::remove_file(&database);
     }
 
