@@ -251,7 +251,7 @@ impl DownloadQueue {
     pub async fn run_workers_with_pause_and_checkpoint<F, Fut, C>(
         &mut self,
         worker: F,
-        cancellation: tokio::sync::watch::Receiver<bool>,
+        mut cancellation: tokio::sync::watch::Receiver<bool>,
         mut paused: tokio::sync::watch::Receiver<bool>,
         mut checkpoint: C,
     ) -> Result<Vec<QueueOutcome>>
@@ -312,6 +312,22 @@ impl DownloadQueue {
                         checkpoint_error.get_or_insert(error);
                     }
                 }
+            }
+
+            if running.is_empty()
+                && self.items.iter().any(|item| item.state == DownloadState::Queued)
+                && *paused.borrow()
+                && !*cancellation.borrow()
+            {
+                tokio::select! {
+                    result = paused.changed() => {
+                        result.context("Pause control channel closed")?;
+                    }
+                    result = cancellation.changed() => {
+                        result.context("Cancellation control channel closed")?;
+                    }
+                }
+                continue;
             }
 
             let Some((id, result)) = running.next().await else {
