@@ -12,7 +12,6 @@ pub struct QueueItem {
     pub state: DownloadState,
 }
 
-
 /// Outcome reported by one completed worker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueueOutcome {
@@ -44,7 +43,13 @@ impl DownloadQueue {
         })
     }
 
-    /// Construct the scheduler using the persisted application preference.\n    pub fn from_settings(settings: &AppSettings) -> Result<Self> {\n        settings.validate()?;\n        Self::new(usize::from(settings.max_concurrent_downloads))\n    }\n\n    pub fn max_concurrent(&self) -> usize {
+    /// Construct the scheduler using the persisted application preference.
+    pub fn from_settings(settings: &AppSettings) -> Result<Self> {
+        settings.validate()?;
+        Self::new(usize::from(settings.max_concurrent_downloads))
+    }
+
+    pub fn max_concurrent(&self) -> usize {
         self.max_concurrent
     }
 
