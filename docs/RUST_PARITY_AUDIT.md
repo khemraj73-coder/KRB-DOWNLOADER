@@ -10,6 +10,10 @@ This document is a migration gate, not a claim that the Rust edition is complete
 
 The candidate currently contains a direct HTTP(S) streaming engine, validator-checked **single-stream** resume, retry/backoff, safe temporary-file finalization, a bounded FIFO batch queue, SQLite history/settings foundations, and an early eframe/egui desktop preview. The desktop preview launches the CLI as a child process and displays byte progress, recent history, concurrency preference, a light/dark/system theme choice, and a persisted English/Nepali/Hindi selector with initial translations for core controls and history. Translation coverage is partial. A cooperative Cancel button signals the CLI through a per-run file so the engine can stop and preserve resumable partial data; pause/resume and per-item queue controls remain outstanding.
 
+## Queue persistence implementation note
+
+`rust/src/queue_persistence.rs` now contains a tested SQLite snapshot serializer/restorer for queue IDs and the concurrency limit. It deliberately does not store source URLs or credentials. This helper is **not yet connected** to CLI queue execution or GUI startup, and the current snapshot alone cannot reconstruct the original URL-to-job mapping after restart. Therefore persistent queue recovery remains **not implemented for users** and must not be counted as parity until a privacy-safe, end-to-end recovery design is integrated and tested.
+
 ## User-visible feature comparison
 
 | Python product capability (main README and desktop app) | Rust candidate status | Cutover requirement |
