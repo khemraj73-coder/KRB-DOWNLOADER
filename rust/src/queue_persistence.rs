@@ -28,11 +28,17 @@ pub struct PersistedDownloadJob {
 fn validate_persisted_job(job: &PersistedDownloadJob) -> Result<()> {
     use anyhow::bail;
 
-    if job.id.trim().is_empty() || job.id.len() > 128 {
-        bail!("Persisted download job ID must contain 1 to 128 characters");
+    if job.id.trim().is_empty()
+        || job.id.len() > 128
+        || job.id.chars().any(char::is_control)
+    {
+        bail!("Persisted download job ID must contain 1 to 128 printable characters");
     }
-    if job.destination.trim().is_empty() || job.destination.len() > 4_096 {
-        bail!("Persisted download destination must contain 1 to 4096 characters");
+    if job.destination.trim().is_empty()
+        || job.destination.len() > 4_096
+        || job.destination.chars().any(char::is_control)
+    {
+        bail!("Persisted download destination must contain 1 to 4096 printable characters");
     }
     if job.source_url.len() > MAX_PERSISTED_URL_LENGTH {
         bail!("Download URL is too long to persist safely");
@@ -270,6 +276,46 @@ mod tests {
         assert!(save_download_jobs(&[job.clone(), job.clone()], &storage).is_err());
         let too_many = vec![job; MAX_PERSISTED_JOBS + 1];
         assert!(save_download_jobs(&too_many, &storage).is_err());
+        drop(storage);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+
+    #[test]
+    fn rejects_control_characters_in_persisted_ids_and_destinations() {
+        let path = database_path();
+        let storage = Storage::open(&path).unwrap();
+        let valid = PersistedDownloadJob {
+            id: "job".to_owned(),
+            source_url: "https://example.test/file".to_owned(),
+            destination: "downloads/file".to_owned(),
+        };
+        let mut invalid_id = valid.clone();
+        invalid_id.id = "job\\nmalicious".to_owned();
+        assert!(save_download_jobs(&[invalid_id], &storage).is_err());
+
+        let mut invalid_destination = valid;
+        invalid_destination.destination = "downloads/file\\0hidden".to_owned();
+        assert!(save_download_jobs(&[invalid_destination], &storage).is_err());
+        assert!(restore_download_jobs(&storage).unwrap().is_none());
+        drop(storage);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+
+    #[test]
+    fn restore_revalidates_corrupted_or_manually_modified_saved_jobs() {
+        let path = database_path();
+        let storage = Storage::open(&path).unwrap();
+        let corrupted = vec![PersistedDownloadJob {
+            id: "job".to_owned(),
+            source_url: "https://example.test/file?token=secret".to_owned(),
+            destination: "downloads/file".to_owned(),
+        }];
+        storage.set_setting(DOWNLOAD_JOBS_SETTING_KEY, &corrupted).unwrap();
+        assert!(restore_download_jobs(&storage).is_err());
         drop(storage);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
