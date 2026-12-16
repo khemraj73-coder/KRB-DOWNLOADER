@@ -657,4 +657,39 @@ mod tests {
         assert!(queue.cancel("job").is_ok());
         assert!(queue.mark_downloading("job").is_err());
     }
+
+    #[tokio::test]
+    async fn checkpoint_runner_persists_active_and_terminal_transitions() {
+        let mut queue = DownloadQueue::new(2).unwrap();
+        for id in ["a", "b", "c"] {
+            queue.enqueue(id).unwrap();
+        }
+        let (_cancel_tx, cancel_rx) = tokio::sync::watch::channel(false);
+        let mut active_counts = Vec::new();
+
+        let outcomes = queue
+            .run_workers_with_cancellation_and_checkpoint(
+                |_id| async { Ok(()) },
+                cancel_rx,
+                |snapshot| {
+                    active_counts.push(snapshot.active_count());
+                    Ok(())
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(outcomes.len(), 3);
+        assert!(outcomes.iter().all(|outcome| outcome.succeeded));
+        assert!(active_counts.len() >= 4);
+        assert!(active_counts.iter().any(|count| *count > 0));
+        assert_eq!(active_counts.last(), Some(&0));
+        assert!(
+            queue
+                .items()
+                .iter()
+                .all(|item| item.state == DownloadState::Completed)
+        );
+    }
+
 }
