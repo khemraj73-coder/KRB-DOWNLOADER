@@ -1,8 +1,9 @@
 //! Lightweight native desktop front end for the Rust downloader CLI.
 //!
-//! The GUI deliberately delegates transfers to the same tested CLI engine.
-//! It currently supports one foreground transfer at a time; advanced queue
-//! controls and in-process cancellation are tracked as follow-up work.
+//! The GUI delegates transfers to the same CLI engine and supports one
+//! foreground transfer or batch queue at a time. Cancellation is cooperative
+//! through a per-run signal file so the engine can preserve resume checkpoints.
+//! Pause/resume and per-item queue controls remain follow-up work.
 
 use eframe::egui;
 use std::{
@@ -399,7 +400,11 @@ impl eframe::App for DownloaderApp {
                 if button.clicked() {
                     self.start_download();
                 }
-                if self.running && ui.button("Cancel safely").clicked() {
+                let cancel_button = ui.add_enabled(
+                    self.running && !self.cancel_requested,
+                    egui::Button::new("Cancel safely"),
+                );
+                if cancel_button.clicked() {
                     if let Some(path) = &self.cancel_file {
                         match std::fs::write(path, b"cancel") {
                             Ok(()) => {
@@ -482,7 +487,7 @@ impl eframe::App for DownloaderApp {
 
             ui.separator();
             ui.weak(format!("History database: {}", self.history_db.display()));
-            ui.weak("This preview supports a single transfer or a batch queue with live byte progress. Pause, resume, cancel and per-item queue controls are not yet available in this window.");
+            ui.weak("This preview supports one transfer or a batch queue with live byte progress and cooperative cancellation. Pause, resume and per-item queue controls are not yet available.");
         });
     }
 }
