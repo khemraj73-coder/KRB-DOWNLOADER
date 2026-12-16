@@ -276,6 +276,20 @@ async fn update_history(
     Ok(())
 }
 
+async fn set_history_total(database_path: &Path, entry_id: i64, total_bytes: u64) -> Result<()> {
+    let database_path = database_path.to_path_buf();
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        let storage = Storage::open(database_path)?;
+        if !storage.set_download_total(entry_id, total_bytes)? {
+            bail!("SQLite history entry disappeared before total-size update");
+        }
+        Ok(())
+    })
+    .await
+    .context("SQLite history total-size update task failed")??;
+    Ok(())
+}
+
 fn unix_timestamp() -> Result<i64> {
     i64::try_from(
         std::time::SystemTime::now()
@@ -431,6 +445,9 @@ async fn main() -> Result<()> {
 
     state = state.transition(DownloadState::Downloading)?;
     if let (Some(database_path), Some(entry_id)) = (&args.history_db, history_entry_id) {
+        if let Some(total_bytes) = total {
+            set_history_total(database_path, entry_id, total_bytes).await?;
+        }
         update_history(database_path, entry_id, progress.received_bytes, "downloading", None)
             .await?;
     }
