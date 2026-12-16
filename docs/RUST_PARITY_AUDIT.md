@@ -8,7 +8,7 @@ This document is a migration gate, not a claim that the Rust edition is complete
 
 ## Current Rust candidate
 
-The candidate currently contains a direct HTTP(S) streaming engine, validator-checked **single-stream** resume, retry/backoff, safe temporary-file finalization, a bounded FIFO batch queue, SQLite history/settings foundations, and an early eframe/egui desktop preview. The desktop preview launches the CLI as a child process and displays byte progress, recent history, concurrency preference and a light/dark/system theme choice.
+The candidate currently contains a direct HTTP(S) streaming engine, validator-checked **single-stream** resume, retry/backoff, safe temporary-file finalization, a bounded FIFO batch queue, SQLite history/settings foundations, and an early eframe/egui desktop preview. The desktop preview launches the CLI as a child process and displays byte progress, recent history, concurrency preference and a light/dark/system theme choice. A cooperative Cancel button signals the CLI through a per-run file so the engine can stop and preserve resumable partial data; pause/resume and per-item queue controls remain outstanding.
 
 ## User-visible feature comparison
 
@@ -29,7 +29,7 @@ The candidate currently contains a direct HTTP(S) streaming engine, validator-ch
 | Dark / light themes | Theme selector and persistence foundation implemented | Verify actual system-theme behavior and all UI states |
 | Download history | SQLite history foundation and recent-history panel implemented | Import Python history, backup, restore, retention and migration tests |
 | Persistent settings | Typed SQLite settings foundation implemented | Import existing Python settings and expose all supported settings in UI |
-| Pause / resume / cancel controls | Not implemented in desktop window | Safe lifecycle controls with durable checkpoint semantics |
+| Pause / resume / cancel controls | Cooperative Cancel button is wired to the CLI cancellation watcher and resumable engine; pause/resume are not implemented | Verify cancellation/checkpoint races on Windows, macOS and Linux; implement pause/resume or document retirement |
 | Schedule windows | Not implemented | Port schedule engine and test timezone, DST and restart behavior |
 | Global speed limit | Settings/engine foundation exists; no complete UI control | End-to-end enforcement and UI setting, or retire explicitly |
 | First-run setup / disclaimer / folder selection | Not implemented in Rust preview | Port and test onboarding and destination selection |
