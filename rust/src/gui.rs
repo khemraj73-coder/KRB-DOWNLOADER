@@ -151,7 +151,7 @@ impl DownloaderApp {
                         return;
                     }
                 }
-                if let Err(error) = std::fs::write(&queue_file, urls.join("\\n")) {
+                if let Err(error) = std::fs::write(&queue_file, urls.join("\n")) {
                     let _ = sender.send(UiEvent::Finished(format!(
                         "Could not save queue file: {error}"
                     )));
