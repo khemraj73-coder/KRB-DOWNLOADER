@@ -624,7 +624,7 @@ impl eframe::App for DownloaderApp {
                 if ui.selectable_label(self.page == index, *label).clicked() { self.page = index; }
             }
             ui.separator();
-            ui.weak(localized(self.language, "More sections will be enabled as their workflows are completed.", "थप खण्डहरूका काम पूरा हुँदै जाँदा उपलब्ध गराइनेछन्।", "अन्य अनुभागों के वर्कफ़्लो पूरे होने पर वे उपलब्ध होंगे।"));
+            ui.weak(localized(self.language, "Use the navigation above to manage your downloads and preferences.", "डाउनलोड र प्राथमिकताहरू व्यवस्थापन गर्न माथिको नेभिगेसन प्रयोग गर्नुहोस्।", "डाउनलोड और प्राथमिकताएँ प्रबंधित करने के लिए ऊपर दिए गए नेविगेशन का उपयोग करें।"));
             ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| { ui.small("Rust 2.0 · alpha"); });
         });
 
