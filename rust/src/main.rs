@@ -698,10 +698,8 @@ async fn download_one(args: Args) -> Result<()> {
                     );
                 }
 
-                sync_resume_checkpoint(
-                    &mut file, &sidecar, url, &progress, total, &validator,
-                )
-                .await?;
+                sync_resume_checkpoint(&mut file, &sidecar, url, &progress, total, &validator)
+                    .await?;
                 let metadata = ResumeMetadata::new(
                     url,
                     progress.received_bytes,
@@ -806,8 +804,7 @@ async fn download_one(args: Args) -> Result<()> {
         progress.record(chunk.len() as u64)?;
 
         if progress.received_bytes.saturating_sub(last_checkpoint) >= RESUME_CHECKPOINT_INTERVAL {
-            sync_resume_checkpoint(&mut file, &sidecar, url, &progress, total, &validator)
-                .await?;
+            sync_resume_checkpoint(&mut file, &sidecar, url, &progress, total, &validator).await?;
             last_checkpoint = progress.received_bytes;
             if let (Some(database_path), Some(entry_id)) = (&args.history_db, history_entry_id) {
                 update_history(
