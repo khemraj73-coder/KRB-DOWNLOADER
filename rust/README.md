@@ -35,7 +35,7 @@ History is opt-in. Example:
 krb-downloader "https://example.test/archive.zip" --output archive.zip --history-db "$HOME/.local/share/krb-downloader/history.sqlite3"
 ```
 
-The CLI creates the parent directory and database on first use. It records the queued download, periodically updates byte progress at durable resume checkpoints, and records a terminal status. History reads/writes use Tokio's blocking thread pool so SQLite work does not block the async runtime. The database stores only URL origin and path; credentials, query parameters and fragments are omitted. The current alpha exposes history persistence through the CLI flag and Rust storage API; a user-facing history browser, retention controls, import/export and settings UI are not yet implemented.
+The CLI creates the parent directory and database on first use. It records the queued download, periodically updates byte progress at durable resume checkpoints, and records a terminal status. History reads/writes use Tokio's blocking thread pool so SQLite work does not block the async runtime. The database stores only URL origin and path; credentials, query parameters and fragments are omitted. The storage API also exposes safe retention pruning: callers may remove old completed, failed, and cancelled entries by cutoff timestamp, while queued and downloading records are preserved. The current alpha exposes history persistence through the CLI flag and Rust storage API; a user-facing history browser, retention controls, import/export and settings UI are not yet implemented.
 
 ## Build and test
 
