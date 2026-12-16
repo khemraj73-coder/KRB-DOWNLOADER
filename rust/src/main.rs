@@ -783,7 +783,9 @@ mod tests {
             .unwrap();
         drop(storage);
 
-        mark_history_failed(Some(&database), Some(id), 0).await.unwrap();
+        mark_history_failed(Some(&database), Some(id), 0)
+            .await
+            .unwrap();
 
         let storage = Storage::open(&database).unwrap();
         let entry = storage.list_history(10).unwrap().remove(0);
