@@ -629,7 +629,18 @@ async fn main() -> Result<()> {
         };
 
         if jobs.is_empty() {
-            bail!("The saved download queue is empty");
+            if args.resume_queue {
+                let database = args.history_db.clone().context("--history-db is required")?;
+                tokio::task::spawn_blocking(move || -> Result<()> {
+                    let storage = Storage::open(database)?;
+                    clear_restorable_queue(&storage)
+                })
+                .await
+                .context("Could not clear an empty saved queue")??;
+                println!("There are no unfinished downloads to resume.");
+                return Ok(());
+            }
+            bail!("The download queue is empty");
         }
         let urls: Vec<String> = jobs.iter().map(|job| job.source_url.clone()).collect();
         validate_queue_destinations(&urls)?;
