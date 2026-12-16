@@ -32,10 +32,12 @@ fn validate_persisted_job(job: &PersistedDownloadJob) -> Result<()> {
         bail!("Persisted download job ID must contain 1 to 128 printable characters");
     }
     if job.destination.trim().is_empty()
-        || job.destination.len() > 4_096
+        || job.destination.len() > 240
         || job.destination.chars().any(char::is_control)
+        || job.destination.contains(['/', '\\\\', ':'])
+        || matches!(job.destination.as_str(), "." | "..")
     {
-        bail!("Persisted download destination must contain 1 to 4096 printable characters");
+        bail!("Persisted download destination must be a safe filename of at most 240 characters");
     }
     if job.source_url.len() > MAX_PERSISTED_URL_LENGTH {
         bail!("Download URL is too long to persist safely");
@@ -304,6 +306,35 @@ mod tests {
         invalid_destination.destination = "downloads/file\0hidden".to_owned();
         assert!(save_download_jobs(&[invalid_destination], &storage).is_err());
         assert!(restore_download_jobs(&storage).unwrap().is_none());
+        drop(storage);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
+    }
+
+    #[test]
+    fn rejects_path_traversal_and_absolute_persisted_destinations() {
+        let path = database_path();
+        let storage = Storage::open(&path).unwrap();
+        for destination in [
+            "../outside.bin",
+            "nested/file.bin",
+            r"..\\outside.bin",
+            r"C:\\Windows\\system.ini",
+            "/etc/passwd",
+            ".",
+            "..",
+        ] {
+            let job = PersistedDownloadJob {
+                id: "job".to_owned(),
+                source_url: "https://example.test/file".to_owned(),
+                destination: destination.to_owned(),
+            };
+            assert!(
+                save_download_jobs(&[job], &storage).is_err(),
+                "{destination}"
+            );
+        }
         drop(storage);
         let _ = std::fs::remove_file(&path);
         let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
