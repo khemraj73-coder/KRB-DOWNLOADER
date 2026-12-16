@@ -28,10 +28,7 @@ pub struct PersistedDownloadJob {
 fn validate_persisted_job(job: &PersistedDownloadJob) -> Result<()> {
     use anyhow::bail;
 
-    if job.id.trim().is_empty()
-        || job.id.len() > 128
-        || job.id.chars().any(char::is_control)
-    {
+    if job.id.trim().is_empty() || job.id.len() > 128 || job.id.chars().any(char::is_control) {
         bail!("Persisted download job ID must contain 1 to 128 printable characters");
     }
     if job.destination.trim().is_empty()
@@ -298,11 +295,11 @@ mod tests {
             destination: "downloads/file".to_owned(),
         };
         let mut invalid_id = valid.clone();
-        invalid_id.id = "job\\nmalicious".to_owned();
+        invalid_id.id = "job\nmalicious".to_owned();
         assert!(save_download_jobs(&[invalid_id], &storage).is_err());
 
         let mut invalid_destination = valid;
-        invalid_destination.destination = "downloads/file\\0hidden".to_owned();
+        invalid_destination.destination = "downloads/file\0hidden".to_owned();
         assert!(save_download_jobs(&[invalid_destination], &storage).is_err());
         assert!(restore_download_jobs(&storage).unwrap().is_none());
         drop(storage);
@@ -320,7 +317,9 @@ mod tests {
             source_url: "https://example.test/file?token=secret".to_owned(),
             destination: "downloads/file".to_owned(),
         }];
-        storage.set_setting(DOWNLOAD_JOBS_SETTING_KEY, &corrupted).unwrap();
+        storage
+            .set_setting(DOWNLOAD_JOBS_SETTING_KEY, &corrupted)
+            .unwrap();
         assert!(restore_download_jobs(&storage).is_err());
         drop(storage);
         let _ = std::fs::remove_file(&path);
