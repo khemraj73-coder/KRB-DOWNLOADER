@@ -293,19 +293,16 @@ impl BandwidthLimiter {
         })
     }
 
-    async fn throttle(&mut self, byte_count: usize) {
+    fn reserve_delay(&mut self, byte_count: usize) -> Duration {
         if byte_count == 0 {
-            return;
+            return Duration::ZERO;
         }
         let now = Instant::now();
         let start = self.next_available.max(now);
         let seconds = byte_count as f64 / self.bytes_per_second as f64;
         let finish = start + Duration::from_secs_f64(seconds);
         self.next_available = finish;
-        let delay = finish.saturating_duration_since(now);
-        if !delay.is_zero() {
-            sleep(delay).await;
-        }
+        finish.saturating_duration_since(now)
     }
 }
 
@@ -871,7 +868,10 @@ async fn download_one(
             }
         };
         if let Some(limiter) = &bandwidth_limiter {
-            limiter.lock().await.throttle(chunk.len()).await;
+            let delay = limiter.lock().await.reserve_delay(chunk.len());
+            if !delay.is_zero() {
+                sleep(delay).await;
+            }
         }
         file.write_all(&chunk).await?;
         progress.record(chunk.len() as u64)?;
@@ -980,6 +980,16 @@ async fn download_one(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bandwidth_reservations_share_one_aggregate_schedule() {
+        let mut limiter = BandwidthLimiter::new(1_000).unwrap();
+        let first = limiter.reserve_delay(500);
+        let second = limiter.reserve_delay(500);
+        assert!(first <= Duration::from_millis(500));
+        assert!(second >= Duration::from_millis(500));
+        assert!(BandwidthLimiter::new(0).is_err());
+    }
 
     #[test]
     fn parses_queue_files_and_ignores_blank_lines_and_comments() {
