@@ -315,7 +315,10 @@ impl DownloadQueue {
             }
 
             if running.is_empty()
-                && self.items.iter().any(|item| item.state == DownloadState::Queued)
+                && self
+                    .items
+                    .iter()
+                    .any(|item| item.state == DownloadState::Queued)
                 && *paused.borrow()
                 && !*cancellation.borrow()
             {
@@ -740,5 +743,4 @@ mod tests {
         assert!(outcomes.iter().all(|outcome| outcome.succeeded));
         assert_eq!(started.load(Ordering::SeqCst), 2);
     }
-
 }
