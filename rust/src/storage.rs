@@ -542,14 +542,16 @@ mod tests {
         let storage = Storage::open(&path).unwrap();
 
         let add = |status: &str, created_at| {
-            let id = storage.record_download(NewDownloadRecord {
-                source_url: "https://example.test/file",
-                destination: Path::new("file"),
-                total_bytes: None,
-                downloaded_bytes: 0,
-                status,
-                finished_at: None,
-            }).unwrap();
+            let id = storage
+                .record_download(NewDownloadRecord {
+                    source_url: "https://example.test/file",
+                    destination: Path::new("file"),
+                    total_bytes: None,
+                    downloaded_bytes: 0,
+                    status,
+                    finished_at: None,
+                })
+                .unwrap();
             storage.connection.execute(
                 "UPDATE download_history SET created_at = ?1 WHERE id = ?2",
                 params![created_at, id],
