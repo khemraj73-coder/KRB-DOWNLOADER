@@ -24,10 +24,7 @@ fn test_directory() -> std::path::PathBuf {
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let path = std::env::temp_dir().join(format!(
-        "krb-segmented-{}-{nonce}",
-        std::process::id()
-    ));
+    let path = std::env::temp_dir().join(format!("krb-segmented-{}-{nonce}", std::process::id()));
     fs::create_dir_all(&path).unwrap();
     path
 }
