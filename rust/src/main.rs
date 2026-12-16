@@ -21,7 +21,10 @@ use std::{
     collections::{HashMap, HashSet},
     io::SeekFrom,
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+    },
     time::Duration,
 };
 use tokio::{
@@ -883,6 +886,7 @@ async fn download_segmented(
     ));
     let segment_size = total.div_ceil(SEGMENTED_DOWNLOAD_WORKERS);
     let mut tasks = futures_util::stream::FuturesUnordered::new();
+    let total_received = Arc::new(AtomicU64::new(0));
     let mut start = 0_u64;
     while start < total {
         let end = (start + segment_size - 1).min(total - 1);
@@ -892,6 +896,7 @@ async fn download_segmented(
         let if_range = if_range.clone();
         let validator = validator.clone();
         let file = file.clone();
+        let total_received = total_received.clone();
         let limiter = bandwidth_limiter.clone();
         let mut worker_cancellation = cancellation.clone();
         let mut worker_paused = paused.clone();
@@ -932,6 +937,7 @@ async fn download_segmented(
 
             let mut stream = response.bytes_stream();
             let mut received = 0_u64;
+            let mut last_progress_report = 0_u64;
             loop {
                 let chunk_result = tokio::select! {
                     result = stream.next() => result,
@@ -965,6 +971,15 @@ async fn download_segmented(
                 output.seek(SeekFrom::Start(start + received)).await?;
                 output.write_all(&chunk).await?;
                 received = next;
+                let aggregate = total_received
+                    .fetch_add(chunk.len() as u64, Ordering::Relaxed)
+                    + chunk.len() as u64;
+                if aggregate.saturating_sub(last_progress_report) >= 1024 * 1024
+                    || aggregate == total
+                {
+                    eprintln!("Downloaded {aggregate} / {total} bytes");
+                    last_progress_report = aggregate;
+                }
             }
             if received != expected_bytes {
                 bail!("Incomplete segment: received {received} of {expected_bytes} bytes");
