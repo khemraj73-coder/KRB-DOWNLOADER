@@ -26,15 +26,19 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust -> rust
+      - name: Generate lockfile when absent
+        working-directory: rust
+        run: |
+          if [ ! -f Cargo.lock ]; then cargo generate-lockfile; fi
       - name: Format
         working-directory: rust
         run: cargo fmt --all -- --check
       - name: Test
         working-directory: rust
-        run: cargo test --all-targets
+        run: cargo test --locked --all-targets
       - name: Clippy
         working-directory: rust
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: Release build
         working-directory: rust
-        run: cargo build --release
+        run: cargo build --locked --release
