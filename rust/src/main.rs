@@ -630,35 +630,6 @@ async fn main() -> Result<()> {
         .await?;
     }
 
-    /*
-    if let Some(database_path) = args.history_db {
-        let source_url = args.url.clone();
-        let destination = path.clone();
-        let downloaded_bytes = progress.received_bytes;
-        let total_bytes = total;
-        tokio::task::spawn_blocking(move || -> Result<()> {
-            let storage = Storage::open(database_path)?;
-            let finished_at = i64::try_from(
-                std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .context("System clock is earlier than the Unix epoch")?
-                    .as_secs(),
-            )
-            .context("System time exceeds SQLite's supported integer range")?;
-            storage.record_download(NewDownloadRecord {
-                source_url: &source_url,
-                destination: &destination,
-                total_bytes,
-                downloaded_bytes,
-                status: "completed",
-                finished_at: Some(finished_at),
-            })?;
-            Ok(())
-        })
-        .await
-        .context("SQLite history task failed")??;
-    }
-    */
 
     Ok(())
 }
