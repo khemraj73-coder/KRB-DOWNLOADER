@@ -1493,6 +1493,32 @@ async fn download_one(
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn active_download_pause_waits_for_resume_and_honors_cancel() {
+        let (pause_tx, mut pause_rx) = watch::channel(false);
+        let (cancel_tx, mut cancel_rx) = watch::channel(false);
+
+        pause_tx.send(true).unwrap();
+        let wait = tokio::spawn(async move {
+            wait_for_resume(&mut pause_rx, &mut cancel_rx).await
+        });
+        tokio::task::yield_now().await;
+        assert!(!wait.is_finished());
+
+        pause_tx.send(false).unwrap();
+        assert!(wait.await.unwrap().is_ok());
+
+        let (pause_tx, mut pause_rx) = watch::channel(true);
+        let (cancel_tx, mut cancel_rx) = watch::channel(false);
+        let wait = tokio::spawn(async move {
+            wait_for_resume(&mut pause_rx, &mut cancel_rx).await
+        });
+        tokio::task::yield_now().await;
+        cancel_tx.send(true).unwrap();
+        assert!(wait.await.unwrap().is_err());
+        drop(pause_tx);
+    }
+
     #[test]
     fn bandwidth_reservations_share_one_aggregate_schedule() {
         let mut limiter = BandwidthLimiter::new(1_000).unwrap();
