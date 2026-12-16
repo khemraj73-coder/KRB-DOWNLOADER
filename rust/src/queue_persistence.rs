@@ -157,10 +157,7 @@ pub fn clear_pending_queue(storage: &Storage) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{
-        path::PathBuf,
-        time::{SystemTime, UNIX_EPOCH},
-    };
+    use std::{path::PathBuf, sync::atomic::{AtomicU64, Ordering}};
 
     static NEXT_DATABASE_ID: AtomicU64 = AtomicU64::new(0);
 
