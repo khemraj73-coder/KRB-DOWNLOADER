@@ -11,22 +11,22 @@ Replace the Python desktop application and its Python runtime dependencies with 
 - Alpha builds are for engineering validation only. No stable release/tag until all mandatory gates below pass.
 - Keep browser extensions in JavaScript/HTML/CSS because browser extension APIs require those platform languages; all downloader application/backend/desktop UI code must be Rust.
 
-## Proposed architecture
+## Architecture direction
 
-- `rust/crates/krb-core`: validated URL model, download state machine, events, cancellation.
-- `rust/crates/krb-engine`: HTTP(S), byte ranges, validators, segmented transfers, retry/backoff, redirect credential stripping, speed limits.
-- `rust/crates/krb-storage`: SQLite history, atomic settings, migrations.
-- `rust/crates/krb-protocols`: explicit FTP/verified FTPS and finite unencrypted HLS adapters.
-- `rust/crates/krb-app`: queue, scheduler, worker supervision, local authenticated browser handoff.
-- `rust/crates/krb-ui`: native desktop UI using Slint with Rust; Nepali-first plus English/Hindi, dark/light themes, accessibility, bounded event delivery, and GPU-accelerated rendering with a software fallback. Avoid an embedded browser runtime.
-- `browser-extension/`: retain user-initiated browser integrations, update native messaging/loopback protocol only with security review.
+The current implementation is a single Rust crate under `rust/`, not the multi-crate layout described in the original proposal. The desktop preview uses **eframe/egui** (not Slint) and delegates transfers to the CLI process. Keep this architecture until parity and cross-platform behavior are proven; split crates only when there is a measured maintenance or testing benefit.
+
+- Rust application, download engine and desktop UI: Rust 2024.
+- Desktop UI: eframe/egui; early preview, not a finished product UI.
+- Persistence: SQLite via rusqlite; Python data import and rollback are not implemented.
+- Browser extensions, if retained, use browser-supported extension technologies and remain separate from the Rust application.
+- Future protocol adapters and authenticated browser handoff require explicit security design and tests before being claimed as implemented.
 
 ## Mandatory parity checklist
 
 - [x] HTTP/HTTPS direct downloads, safe filenames and destination conflict handling.
 - [x] Validator-checked single-stream resume, bounded retries, durable checkpoints and safe finalization.
 - [x] Bounded FIFO batch queue, concurrency limit, aggregate bandwidth preference and optional SQLite transfer history.
-- [ ] Segmented/multi-connection transfers, pause/resume/cancel controls in desktop UI, and persistent queue recovery.
+- [ ] Segmented/multi-connection transfers, pause/resume controls in desktop UI, and persistent queue recovery; cooperative GUI cancellation is now wired through the CLI engine and still needs cross-platform race testing.
 - [x] Resume with server validator checks and exact byte accounting for the single-stream HTTP(S) implementation.
 - [ ] Bounded multi-connection downloads and complete cancellation/race testing across supported operating systems.
 - [x] Queue, concurrency limits and global bandwidth cap in the Rust engine/CLI.
@@ -43,7 +43,7 @@ Replace the Python desktop application and its Python runtime dependencies with 
 
 ## Initial alpha implementation
 
-The current Rust alpha provides an HTTP(S) streaming CLI, SQLite-backed transfer history/settings foundation, bounded queue execution, validator-checked single-stream resume and an early eframe/egui desktop preview with byte-progress display. It is intentionally not feature complete and must not be presented as a stable replacement. The desktop preview in `rust/src/gui.rs` delegates work to a child CLI process and currently lacks in-window pause/resume/cancel, per-item progress and full queue management. The current implementation is a single Rust crate under `rust/`; any future multi-crate split is optional and must not be described as already implemented. Performance budgets, visual rules, renderer scope, and measurement gates are defined in [the Performance and UI Standard](PERFORMANCE_UI_STANDARD.md). Each feature must be ported with tests before the stable release is considered.
+The current Rust alpha provides an HTTP(S) streaming CLI, SQLite-backed transfer history/settings foundation, bounded queue execution, validator-checked single-stream resume and an early eframe/egui desktop preview with byte-progress display. It is intentionally not feature complete and must not be presented as a stable replacement. The desktop preview in `rust/src/gui.rs` delegates work to a child CLI process and currently lacks in-window pause/resume, per-item progress and full queue management. A cooperative Cancel button signals the CLI engine, which preserves resumable partial data. The current implementation is a single Rust crate under `rust/`; any future multi-crate split is optional and must not be described as already implemented. Performance budgets, visual rules, renderer scope, and measurement gates are defined in [the Performance and UI Standard](PERFORMANCE_UI_STANDARD.md). Each feature must be ported with tests before the stable release is considered.
 
 
 ## Implemented Rust foundation (December 2026)
