@@ -1221,6 +1221,9 @@ async fn download_one(
     let mut last_checkpoint = progress.received_bytes;
     let mut stream_retries = 0_u32;
     loop {
+        if *paused.borrow() {
+            wait_for_resume(&mut paused, &mut cancellation).await?;
+        }
         let chunk_result = tokio::select! {
             result = stream.next() => result,
             signal = paused.changed() => {
