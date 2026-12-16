@@ -1,4 +1,4 @@
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 
 use crate::{download::DownloadState, settings::AppSettings};
 
