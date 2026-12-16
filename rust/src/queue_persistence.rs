@@ -336,3 +336,106 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 }
+
+
+const RESTORABLE_QUEUE_SETTING_KEY: &str = "download.restorable_queue.v1";
+
+/// A single-record snapshot keeps queue order and its safe job descriptors
+/// consistent across a crash. Unlike the legacy split settings above, this
+/// value is replaced atomically by one SQLite setting update.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+struct RestorableQueueSnapshot {
+    max_concurrent: usize,
+    jobs: Vec<PersistedDownloadJob>,
+}
+
+/// Persist the waiting and active jobs as one validated, atomic snapshot.
+///
+/// Every pending/active queue ID must have exactly one matching descriptor.
+/// Terminal queue items are intentionally excluded. Jobs with signed URLs,
+/// credentials, query strings or fragments are rejected rather than altered.
+pub fn save_restorable_queue(
+    queue: &DownloadQueue,
+    jobs: &[PersistedDownloadJob],
+    storage: &Storage,
+) -> Result<()> {
+    use anyhow::bail;
+    use std::collections::HashSet;
+
+    let pending_ids: Vec<&str> = queue
+        .items()
+        .iter()
+        .filter(|item| {
+            matches!(
+                item.state,
+                DownloadState::Queued
+                    | DownloadState::Connecting
+                    | DownloadState::Downloading
+                    | DownloadState::Finalizing
+            )
+        })
+        .map(|item| item.id.as_str())
+        .collect();
+
+    if jobs.len() != pending_ids.len() {
+        bail!("Every pending queue item must have exactly one persisted job descriptor");
+    }
+    if jobs.len() > MAX_PERSISTED_JOBS {
+        bail!("A maximum of {MAX_PERSISTED_JOBS} download jobs can be persisted");
+    }
+
+    let mut seen = HashSet::with_capacity(jobs.len());
+    for (job, expected_id) in jobs.iter().zip(pending_ids.iter()) {
+        validate_persisted_job(job)?;
+        if job.id != *expected_id {
+            bail!("Persisted job descriptors must match the queue's pending order and IDs");
+        }
+        if !seen.insert(job.id.as_str()) {
+            bail!("Duplicate persisted download job ID: {}", job.id);
+        }
+    }
+
+    storage.set_setting(
+        RESTORABLE_QUEUE_SETTING_KEY,
+        &RestorableQueueSnapshot {
+            max_concurrent: queue.max_concurrent(),
+            jobs: jobs.to_vec(),
+        },
+    )
+}
+
+/// Restore the queue and descriptors from the same atomic snapshot.
+///
+/// Interrupted active jobs are recreated as queued; the download engine's
+/// independently validated partial-file metadata decides whether bytes can
+/// safely resume. A missing snapshot returns None.
+pub fn restore_restorable_queue(
+    storage: &Storage,
+) -> Result<Option<(DownloadQueue, Vec<PersistedDownloadJob>)>> {
+    let Some(snapshot) =
+        storage.get_setting::<RestorableQueueSnapshot>(RESTORABLE_QUEUE_SETTING_KEY)?
+    else {
+        return Ok(None);
+    };
+
+    if snapshot.jobs.len() > MAX_PERSISTED_JOBS {
+        anyhow::bail!("Saved queue exceeds the supported job limit");
+    }
+
+    let mut queue = DownloadQueue::new(snapshot.max_concurrent)?;
+    let mut seen = std::collections::HashSet::with_capacity(snapshot.jobs.len());
+    for job in &snapshot.jobs {
+        validate_persisted_job(job)?;
+        if !seen.insert(job.id.as_str()) {
+            anyhow::bail!("Saved queue contains duplicate job IDs");
+        }
+        queue.enqueue(job.id.clone())?;
+    }
+
+    Ok(Some((queue, snapshot.jobs)))
+}
+
+/// Remove the atomic queue-and-descriptor snapshot.
+pub fn clear_restorable_queue(storage: &Storage) -> Result<()> {
+    storage.delete_setting(RESTORABLE_QUEUE_SETTING_KEY).map(|_| ())
+}
