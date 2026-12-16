@@ -1586,9 +1586,8 @@ mod tests {
     async fn cancellation_releases_a_paused_transfer_with_an_error() {
         let (_pause_tx, mut paused) = watch::channel(true);
         let (cancel_tx, mut cancellation) = watch::channel(false);
-        let waiter = tokio::spawn(async move {
-            wait_for_resume(&mut paused, &mut cancellation).await
-        });
+        let waiter =
+            tokio::spawn(async move { wait_for_resume(&mut paused, &mut cancellation).await });
 
         tokio::time::sleep(Duration::from_millis(10)).await;
         cancel_tx.send(true).unwrap();
@@ -1611,9 +1610,8 @@ mod tests {
 
         let (pause_tx, mut pause_rx) = watch::channel(true);
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
-        let wait = tokio::spawn(async move {
-            wait_for_resume(&mut pause_rx, &mut cancel_rx).await
-        });
+        let wait =
+            tokio::spawn(async move { wait_for_resume(&mut pause_rx, &mut cancel_rx).await });
         tokio::task::yield_now().await;
         cancel_tx.send(true).unwrap();
         assert!(wait.await.unwrap().is_err());
