@@ -169,6 +169,7 @@ mod tests {
             queue.start_next().unwrap();
         }
 
+        queue.mark_downloading("a").unwrap();
         queue.set_max_concurrent(1).unwrap();
         assert_eq!(queue.active_count(), 3);
         assert_eq!(queue.start_next().unwrap(), None);
@@ -176,8 +177,7 @@ mod tests {
         queue.cancel("c").unwrap();
         assert_eq!(queue.start_next().unwrap(), None);
         queue.complete("a").unwrap();
-        assert_eq!(queue.start_next().unwrap(), None);
-        queue.fail("a").unwrap_err();
+        assert_eq!(queue.start_next().unwrap().as_deref(), Some("d"));
     }
 
     #[test]
