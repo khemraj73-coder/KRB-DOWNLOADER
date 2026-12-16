@@ -542,7 +542,7 @@ mod tests {
         let path = test_database("retention");
         let storage = Storage::open(&path).unwrap();
 
-        let add = |status: &str, created_at| {
+        let add = |status: &str, created_at, finished_at: Option<i64>| {
             let id = storage
                 .record_download(NewDownloadRecord {
                     source_url: "https://example.test/file",
@@ -550,7 +550,7 @@ mod tests {
                     total_bytes: None,
                     downloaded_bytes: 0,
                     status,
-                    finished_at: None,
+                    finished_at,
                 })
                 .unwrap();
             storage
@@ -563,11 +563,11 @@ mod tests {
             id
         };
 
-        let old_completed = add("completed", 100);
-        let old_failed = add("failed", 100);
-        let old_cancelled = add("cancelled", 100);
-        let old_active = add("downloading", 100);
-        let newer_completed = add("completed", 201);
+        let old_completed = add("completed", 100, Some(100));
+        let old_failed = add("failed", 100, Some(100));
+        let old_cancelled = add("cancelled", 100, Some(100));
+        let old_active = add("downloading", 100, None);
+        let completed_later = add("completed", 100, Some(201));
 
         assert_eq!(storage.prune_terminal_history_before(200).unwrap(), 3);
         let remaining = storage.list_history(20).unwrap();
@@ -576,7 +576,7 @@ mod tests {
         assert!(!remaining_ids.contains(&old_failed));
         assert!(!remaining_ids.contains(&old_cancelled));
         assert!(remaining_ids.contains(&old_active));
-        assert!(remaining_ids.contains(&newer_completed));
+        assert!(remaining_ids.contains(&completed_later));
 
         drop(storage);
         let _ = std::fs::remove_file(&path);
