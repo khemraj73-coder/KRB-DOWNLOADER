@@ -268,7 +268,9 @@ async fn update_history(
     let database_path = database_path.to_path_buf();
     tokio::task::spawn_blocking(move || -> Result<()> {
         let storage = Storage::open(database_path)?;
-        storage.update_download_progress(entry_id, downloaded_bytes, status, finished_at)?;
+        if !storage.update_download_progress(entry_id, downloaded_bytes, status, finished_at)? {
+            bail!("SQLite history entry disappeared before progress update");
+        }
         Ok(())
     })
     .await
@@ -706,6 +708,23 @@ mod tests {
             with_history.history_db,
             Some(PathBuf::from("state/history.sqlite3"))
         );
+    }
+
+    #[tokio::test]
+    async fn history_helper_reports_missing_entries() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let database = std::env::temp_dir().join(format!(
+            "krb-cli-history-missing-{}-{unique}.sqlite3",
+            std::process::id()
+        ));
+        Storage::open(&database).unwrap();
+        assert!(update_history(&database, 404, 0, "failed", Some(1_800_000_000))
+            .await
+            .is_err());
+        let _ = std::fs::remove_file(&database);
     }
 
     #[tokio::test]
