@@ -762,6 +762,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn failed_history_helper_records_terminal_failure() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let database = std::env::temp_dir().join(format!(
+            "krb-cli-history-failure-{}-{unique}.sqlite3",
+            std::process::id()
+        ));
+        let storage = Storage::open(&database).unwrap();
+        let id = storage.record_download(NewDownloadRecord {
+            source_url: "https://example.test/file.bin",
+            destination: Path::new("file.bin"),
+            total_bytes: None,
+            downloaded_bytes: 0,
+            status: "queued",
+            finished_at: None,
+        }).unwrap();
+        drop(storage);
+
+        mark_history_failed(Some(&database), Some(id), 0).await.unwrap();
+
+        let storage = Storage::open(&database).unwrap();
+        let entry = storage.list_history(10).unwrap().remove(0);
+        assert_eq!(entry.status, "failed");
+        assert_eq!(entry.finished_at.is_some(), true);
+        drop(storage);
+        let _ = std::fs::remove_file(&database);
+        let _ = std::fs::remove_file(database.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(database.with_extension("sqlite3-shm"));
+    }
+
+    #[tokio::test]
     async fn history_helper_persists_progress_and_terminal_status() {
         let unique = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
