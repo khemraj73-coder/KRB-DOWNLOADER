@@ -3,3 +3,4 @@
 pub mod download;
 pub mod resume;
 pub mod retry;
+pub mod storage;
