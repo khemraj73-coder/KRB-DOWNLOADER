@@ -1545,6 +1545,33 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn pause_gate_waits_until_resume_signal() {
+        let (pause_tx, mut paused) = watch::channel(true);
+        let (_cancel_tx, mut cancellation) = watch::channel(false);
+        let waiter = tokio::spawn(async move {
+            wait_for_resume(&mut paused, &mut cancellation).await
+        });
+
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!(!waiter.is_finished());
+        pause_tx.send(false).unwrap();
+        assert!(waiter.await.unwrap().is_ok());
+    }
+
+    #[tokio::test]
+    async fn cancellation_releases_a_paused_transfer_with_an_error() {
+        let (_pause_tx, mut paused) = watch::channel(true);
+        let (cancel_tx, mut cancellation) = watch::channel(false);
+        let waiter = tokio::spawn(async move {
+            wait_for_resume(&mut paused, &mut cancellation).await
+        });
+
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        cancel_tx.send(true).unwrap();
+        assert!(waiter.await.unwrap().is_err());
+    }
+
+    #[tokio::test]
     async fn active_download_pause_waits_for_resume_and_honors_cancel() {
         let (pause_tx, mut pause_rx) = watch::channel(false);
         let (_cancel_tx, mut cancel_rx) = watch::channel(false);
