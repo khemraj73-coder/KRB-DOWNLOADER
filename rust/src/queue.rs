@@ -1,6 +1,6 @@
 use anyhow::{Result, bail};
 
-use crate::download::DownloadState;
+use crate::{download::DownloadState, settings::AppSettings};
 
 /// Maximum supported number of simultaneous downloads.
 pub const MAX_CONCURRENT_DOWNLOADS: usize = 16;
@@ -44,7 +44,7 @@ impl DownloadQueue {
         })
     }
 
-    pub fn max_concurrent(&self) -> usize {
+    /// Construct the scheduler using the persisted application preference.\n    pub fn from_settings(settings: &AppSettings) -> Result<Self> {\n        settings.validate()?;\n        Self::new(usize::from(settings.max_concurrent_downloads))\n    }\n\n    pub fn max_concurrent(&self) -> usize {
         self.max_concurrent
     }
 
@@ -311,6 +311,22 @@ mod tests {
         assert_eq!(queue.start_next().unwrap(), None);
         queue.complete("a").unwrap();
         assert_eq!(queue.start_next().unwrap().as_deref(), Some("d"));
+    }
+
+    #[test]
+    fn scheduler_uses_validated_persisted_concurrency_preference() {
+        let settings = AppSettings {
+            max_concurrent_downloads: 5,
+            ..AppSettings::default()
+        };
+        let queue = DownloadQueue::from_settings(&settings).unwrap();
+        assert_eq!(queue.max_concurrent(), 5);
+
+        let invalid = AppSettings {
+            max_concurrent_downloads: 0,
+            ..AppSettings::default()
+        };
+        assert!(DownloadQueue::from_settings(&invalid).is_err());
     }
 
     #[test]
