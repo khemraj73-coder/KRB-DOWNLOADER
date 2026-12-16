@@ -1028,7 +1028,7 @@ async fn download_segmented(
     fs::hard_link(temporary, destination)
         .await
         .context("Could not finalize segmented download without overwriting")?;
-    if let (Some(database), Some(entry_id)) = (history_db, history_entry_id) {
+    if let (Some(database), Some(entry_id)) = (history_db.as_deref(), history_entry_id) {
         update_history(
             database,
             entry_id,
