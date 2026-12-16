@@ -1496,7 +1496,7 @@ mod tests {
     #[tokio::test]
     async fn active_download_pause_waits_for_resume_and_honors_cancel() {
         let (pause_tx, mut pause_rx) = watch::channel(false);
-        let (cancel_tx, mut cancel_rx) = watch::channel(false);
+        let (_cancel_tx, mut cancel_rx) = watch::channel(false);
 
         pause_tx.send(true).unwrap();
         let wait = tokio::spawn(async move {
