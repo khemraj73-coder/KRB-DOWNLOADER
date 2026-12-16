@@ -365,7 +365,9 @@ async fn main() -> Result<()> {
     let args = Args::parse();
     if let Some(queue_path) = args.queue_file.clone() {
         if args.output.is_some() {
-            bail!("--output cannot be used with --queue-file; each URL determines its own filename");
+            bail!(
+                "--output cannot be used with --queue-file; each URL determines its own filename"
+            );
         }
         let queue_text = fs::read_to_string(&queue_path)
             .await
@@ -1058,7 +1060,10 @@ mod tests {
             "https://example.test/files/archive.zip?token=secret",
         ])
         .unwrap();
-        assert_eq!(output_path(&args, args.url.as_deref().unwrap()).unwrap(), PathBuf::from("archive.zip"));
+        assert_eq!(
+            output_path(&args, args.url.as_deref().unwrap()).unwrap(),
+            PathBuf::from("archive.zip")
+        );
     }
 
     #[test]
