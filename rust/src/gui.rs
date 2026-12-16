@@ -26,7 +26,12 @@ enum UiEvent {
     Finished(String),
 }
 
-fn localized(language: UiLanguage, english: &'static str, nepali: &'static str, hindi: &'static str) -> &'static str {
+fn localized(
+    language: UiLanguage,
+    english: &'static str,
+    nepali: &'static str,
+    hindi: &'static str,
+) -> &'static str {
     match language {
         UiLanguage::English => english,
         UiLanguage::Nepali => nepali,
@@ -359,7 +364,12 @@ impl eframe::App for DownloaderApp {
             ui.horizontal(|ui| {
                 ui.heading("KRB DOWNLOADER");
                 ui.separator();
-                ui.label(localized(self.language, "Rust desktop preview", "Rust डेस्कटप पूर्वावलोकन", "Rust डेस्कटॉप पूर्वावलोकन"));
+                ui.label(localized(
+                    self.language,
+                    "Rust desktop preview",
+                    "Rust डेस्कटप पूर्वावलोकन",
+                    "Rust डेस्कटॉप पूर्वावलोकन",
+                ));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let color = if self.running {
                         egui::Color32::from_rgb(225, 170, 60)
