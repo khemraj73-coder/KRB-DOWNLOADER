@@ -36,7 +36,7 @@ struct Args {
     /// Request timeout in seconds
     #[arg(long, default_value_t = 30)]
     timeout: u64,
-    /// Optional SQLite database for completed-download history
+    /// Optional SQLite database for download history and progress
     #[arg(long)]
     history_db: Option<PathBuf>,
 }
