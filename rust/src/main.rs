@@ -647,6 +647,7 @@ async fn main() -> Result<()> {
         let worker_bandwidth_limiter = bandwidth_limiter.clone();
         let scheduler_cancellation = cancellation.clone();
         let worker_cancellation_seed = cancellation.clone();
+        let checkpoint_database_for_worker = checkpoint_database.clone();
         let outcomes = queue
             .run_workers_with_cancellation_and_checkpoint(
                 move |id| {
