@@ -8,20 +8,16 @@ KRB DOWNLOADER should feel responsive, look polished, and use modest system reso
 
 ## Desktop UI decision
 
-Use **Slint with Rust** for the native desktop interface.
+The current Rust 2.x implementation uses **eframe/egui** for its native desktop preview. Keep this renderer for the current migration rather than introducing a second UI framework during feature-parity work. The GUI delegates downloads to the Rust CLI child process; network transfer and persistence logic remain outside the immediate-mode UI.
 
-Reasons:
-- Declarative Slint UI compiled ahead of time and connected directly to the Rust application core.
-- Native desktop windowing without embedding Chromium/WebView.
-- Small runtime and allocation-conscious component model.
-- FemtoVG GPU rendering for polished graphics, with the software renderer retained as a fallback where supported.
-- Keep the renderer feature set narrow: do not add Skia, Qt, or experimental Vello unless measured evidence justifies the extra footprint.
-- Review Slint's current licensing and attribution requirements before shipping; include the required About/attribution experience when using its royalty-free application license.
+Engineering rationale and constraints:
+- Keep the desktop application native; do not embed Chromium or a WebView for the downloader UI.
+- Prefer the existing eframe/egui architecture until measurements demonstrate a concrete limitation that justifies a migration.
+- Keep UI state updates bounded and event-driven; avoid busy polling and unbounded progress/log queues.
+- Revisit renderer licensing, accessibility, keyboard navigation, HiDPI behavior and platform-specific rendering before stable release.
+- Any future renderer change requires a documented comparison of binary size, idle/active RAM, responsiveness, accessibility and maintenance cost, plus a tested migration plan.
 
-References:
-- https://slint.dev/
-- https://docs.slint.dev/latest/docs/slint/guide/backends-and-renderers/backends_and_renderers/
-- https://docs.slint.dev/latest/docs/rust/slint/docs/cargo_features/
+The current eframe/egui implementation is an alpha preview, not a finished product UI. These performance budgets remain targets until measured on documented reference hardware.
 
 ## Visual design standard
 
@@ -64,7 +60,7 @@ These are goals to validate, not guarantees. If a target is missed, profile firs
 
 ## UI acceptance checklist
 
-- [ ] Slint prototype builds on Windows, Linux, and macOS in CI.
+- [x] Current eframe/egui desktop preview builds as part of Rust CI on Windows, Linux, and macOS; complete manual UI QA remains outstanding.
 - [ ] Dark and light themes work without restarting.
 - [ ] Nepali/Devanagari, English, and Hindi text render correctly.
 - [ ] Keyboard navigation, focus indication, screen-reader labels, and contrast are reviewed.
@@ -72,4 +68,4 @@ These are goals to validate, not guarantees. If a target is missed, profile firs
 - [ ] UI remains responsive during multiple transfers and disk activity.
 - [ ] No network or blocking disk operation runs on the UI thread.
 - [ ] Memory and performance budgets are measured on release builds.
-- [ ] Slint license and attribution obligations are documented and satisfied.
+- [ ] eframe/egui license notices and all dependency attribution obligations are documented and satisfied.
