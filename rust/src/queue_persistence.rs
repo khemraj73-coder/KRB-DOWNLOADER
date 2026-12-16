@@ -337,7 +337,6 @@ mod tests {
     }
 }
 
-
 const RESTORABLE_QUEUE_SETTING_KEY: &str = "download.restorable_queue.v1";
 
 /// A single-record snapshot keeps queue order and its safe job descriptors
@@ -437,9 +436,10 @@ pub fn restore_restorable_queue(
 
 /// Remove the atomic queue-and-descriptor snapshot.
 pub fn clear_restorable_queue(storage: &Storage) -> Result<()> {
-    storage.delete_setting(RESTORABLE_QUEUE_SETTING_KEY).map(|_| ())
+    storage
+        .delete_setting(RESTORABLE_QUEUE_SETTING_KEY)
+        .map(|_| ())
 }
-
 
 #[cfg(test)]
 mod atomic_snapshot_tests {
