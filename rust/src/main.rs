@@ -258,6 +258,34 @@ async fn send_with_retry(request: reqwest::RequestBuilder) -> Result<reqwest::Re
     bail!("Download request exhausted its retry attempts")
 }
 
+async fn update_history(
+    database_path: &Path,
+    entry_id: i64,
+    downloaded_bytes: u64,
+    status: &'static str,
+    finished_at: Option<i64>,
+) -> Result<()> {
+    let database_path = database_path.to_path_buf();
+    tokio::task::spawn_blocking(move || -> Result<()> {
+        let storage = Storage::open(database_path)?;
+        storage.update_download_progress(entry_id, downloaded_bytes, status, finished_at)?;
+        Ok(())
+    })
+    .await
+    .context("SQLite history update task failed")??;
+    Ok(())
+}
+
+fn unix_timestamp() -> Result<i64> {
+    i64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .context("System clock is earlier than the Unix epoch")?
+            .as_secs(),
+    )
+    .context("System time exceeds SQLite's supported integer range")
+}
+
 fn response_validator(headers: &reqwest::header::HeaderMap) -> (Option<String>, Option<String>) {
     let etag = headers
         .get(ETAG)
@@ -291,6 +319,27 @@ async fn main() -> Result<()> {
 
     let temporary = temporary_path(&path)?;
     let sidecar = metadata_path(&temporary);
+    let history_entry_id = if let Some(database_path) = &args.history_db {
+        let database_path = database_path.clone();
+        let source_url = args.url.clone();
+        let destination = path.clone();
+        Some(tokio::task::spawn_blocking(move || -> Result<i64> {
+            let storage = Storage::open(database_path)?;
+            storage.record_download(NewDownloadRecord {
+                source_url: &source_url,
+                destination: &destination,
+                total_bytes: None,
+                downloaded_bytes: 0,
+                status: "queued",
+                finished_at: None,
+            })
+        })
+        .await
+        .context("SQLite history creation task failed")??)
+    } else {
+        None
+    };
+
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(args.timeout.clamp(1, 600)))
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
@@ -381,6 +430,10 @@ async fn main() -> Result<()> {
     };
 
     state = state.transition(DownloadState::Downloading)?;
+    if let (Some(database_path), Some(entry_id)) = (&args.history_db, history_entry_id) {
+        update_history(database_path, entry_id, progress.received_bytes, "downloading", None)
+            .await?;
+    }
     let mut stream = response.bytes_stream();
     let mut last_checkpoint = progress.received_bytes;
     let mut stream_retries = 0_u32;
@@ -401,6 +454,16 @@ async fn main() -> Result<()> {
                     &validator,
                 )
                 .await?;
+                if let (Some(database_path), Some(entry_id)) = (&args.history_db, history_entry_id) {
+                    update_history(
+                        database_path,
+                        entry_id,
+                        progress.received_bytes,
+                        "cancelled",
+                        Some(unix_timestamp()?),
+                    )
+                    .await?;
+                }
                 state = state.transition(DownloadState::Cancelled)?;
                 drop(file);
                 if !resumable {
@@ -438,6 +501,16 @@ async fn main() -> Result<()> {
                         drop(file);
                         let _ = fs::remove_file(&temporary).await;
                         let _ = fs::remove_file(&sidecar).await;
+                    }
+                    if let (Some(database_path), Some(entry_id)) = (&args.history_db, history_entry_id) {
+                        update_history(
+                            database_path,
+                            entry_id,
+                            progress.received_bytes,
+                            "failed",
+                            Some(unix_timestamp()?),
+                        )
+                        .await?;
                     }
                     return Err(error).context(
                         "Network stream interrupted; partial data was retained only when resumable",
@@ -501,6 +574,10 @@ async fn main() -> Result<()> {
             sync_resume_checkpoint(&mut file, &sidecar, &args.url, &progress, total, &validator)
                 .await?;
             last_checkpoint = progress.received_bytes;
+            if let (Some(database_path), Some(entry_id)) = (&args.history_db, history_entry_id) {
+                update_history(database_path, entry_id, progress.received_bytes, "downloading", None)
+                    .await?;
+            }
         }
 
         if let Some(percent) = progress.percent() {
@@ -542,6 +619,18 @@ async fn main() -> Result<()> {
     state = state.transition(DownloadState::Completed)?;
     eprintln!("\n{}: {}", state.label(), path.display());
 
+    if let (Some(database_path), Some(entry_id)) = (&args.history_db, history_entry_id) {
+        update_history(
+            database_path,
+            entry_id,
+            progress.received_bytes,
+            "completed",
+            Some(unix_timestamp()?),
+        )
+        .await?;
+    }
+
+    /*
     if let Some(database_path) = args.history_db {
         let source_url = args.url.clone();
         let destination = path.clone();
@@ -569,6 +658,7 @@ async fn main() -> Result<()> {
         .await
         .context("SQLite history task failed")??;
     }
+    */
 
     Ok(())
 }
