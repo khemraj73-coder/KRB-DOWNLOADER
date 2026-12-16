@@ -7,7 +7,7 @@ on:
       - "v2.*"
     paths:
       - "rust/**"
-      - "installer/rust/**"
+      - "rust/installer/**"
       - ".github/workflows/rust-release.yml"
 
 permissions:
