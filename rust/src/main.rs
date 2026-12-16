@@ -609,6 +609,28 @@ mod tests {
     }
 
     #[test]
+    fn history_database_is_opt_in_and_parsed() {
+        let without_history = Args::try_parse_from([
+            "krb-downloader",
+            "https://example.test/file.zip",
+        ])
+        .unwrap();
+        assert!(without_history.history_db.is_none());
+
+        let with_history = Args::try_parse_from([
+            "krb-downloader",
+            "https://example.test/file.zip",
+            "--history-db",
+            "state/history.sqlite3",
+        ])
+        .unwrap();
+        assert_eq!(
+            with_history.history_db,
+            Some(PathBuf::from("state/history.sqlite3"))
+        );
+    }
+
+    #[test]
     fn accepts_http_and_https_urls() {
         assert!(validate_download_url("http://example.test/file.zip").is_ok());
         assert!(validate_download_url("https://example.test/file.zip").is_ok());
