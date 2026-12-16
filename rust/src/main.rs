@@ -597,16 +597,13 @@ async fn main() -> Result<()> {
 
         if let Some(database) = args.history_db.clone() {
             let queue_jobs = jobs.clone();
-            let mut queue_for_save = queue.clone();
+            let queue_for_save = queue.clone();
             tokio::task::spawn_blocking(move || -> Result<()> {
                 let storage = Storage::open(database)?;
                 save_restorable_queue(&queue_for_save, &queue_jobs, &storage)
             })
             .await
             .context("Initial queue persistence task failed")??;
-            // The queue clone is only used to atomically validate the initial
-            // descriptor set before any network worker is started.
-            queue_for_save.set_max_concurrent(queue.max_concurrent())?;
         }
 
         let timeout = args.timeout;
@@ -615,6 +612,7 @@ async fn main() -> Result<()> {
         let worker_bandwidth_limiter = bandwidth_limiter.clone();
         let scheduler_cancellation = cancellation.clone();
         let worker_cancellation_seed = cancellation.clone();
+        let checkpoint_database = args.history_db.clone();
         let outcomes = queue
             .run_workers_with_cancellation_and_checkpoint(
                 move |id| {
@@ -645,7 +643,7 @@ async fn main() -> Result<()> {
                 },
                 scheduler_cancellation,
                 move |queue_state| {
-                    let Some(database) = args.history_db.as_ref() else {
+                    let Some(database) = checkpoint_database.as_ref() else {
                         return Ok(());
                     };
                     let pending_jobs: Vec<PersistedDownloadJob> = queue_state
