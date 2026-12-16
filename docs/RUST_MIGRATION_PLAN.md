@@ -27,8 +27,8 @@ Replace the Python desktop application and its Python runtime dependencies with 
 - [x] Validator-checked single-stream resume, bounded retries, durable checkpoints and safe finalization.
 - [x] Bounded FIFO batch queue, concurrency limit, aggregate bandwidth preference and optional SQLite transfer history.
 - [ ] Segmented/multi-connection transfers, pause/resume/cancel controls in desktop UI, and persistent queue recovery.
-- [ ] Resume with server validator checks and exact byte accounting.
-- [ ] Bounded multi-connection downloads, retry/backoff and cancellation.
+- [x] Resume with server validator checks and exact byte accounting for the single-stream HTTP(S) implementation.
+- [ ] Bounded multi-connection downloads and complete cancellation/race testing across supported operating systems.
 - [x] Queue, concurrency limits and global bandwidth cap in the Rust engine/CLI.
 - [ ] Schedule windows and full in-window queue lifecycle controls.
 - [ ] SQLite history and persistent settings with migration/import from Python data.
@@ -43,19 +43,19 @@ Replace the Python desktop application and its Python runtime dependencies with 
 
 ## Initial alpha implementation
 
-The current Rust alpha provides an HTTP(S) streaming CLI, SQLite-backed transfer history/settings foundation, bounded queue execution, validator-checked resume and an early eframe/egui desktop preview. It is intentionally not feature complete and must not be presented as a stable replacement. The first desktop UI slice now uses eframe/egui in rust/src/gui.rs; it is an early preview and must pass the cross-platform build/test matrix before it is considered supported. The current implementation is a single Rust crate under rust/; the multi-crate layout above remains a possible future refactor, not an existing structure. Performance budgets, visual rules, renderer scope, and measurement gates are defined in [the Performance and UI Standard](PERFORMANCE_UI_STANDARD.md). Each feature must be ported with tests before the stable release is considered.
+The current Rust alpha provides an HTTP(S) streaming CLI, SQLite-backed transfer history/settings foundation, bounded queue execution, validator-checked single-stream resume and an early eframe/egui desktop preview. It is intentionally not feature complete and must not be presented as a stable replacement. The desktop preview in `rust/src/gui.rs` delegates work to a child CLI process and currently lacks in-window pause/resume/cancel, live per-item progress and full queue management. The current implementation is a single Rust crate under `rust/`; any future multi-crate split is optional and must not be described as already implemented. Performance budgets, visual rules, renderer scope, and measurement gates are defined in [the Performance and UI Standard](PERFORMANCE_UI_STANDARD.md). Each feature must be ported with tests before the stable release is considered.
 
 
 ## Implemented Rust foundation (December 2026)
 
 - [x] Cross-platform HTTP(S) CLI streaming, safe temporary-file finalization and URL validation.
-- [x] Validator-checked resume, durable checkpoints, bounded request retry and same-run interrupted-stream recovery.
+- [x] Validator-checked single-stream resume, durable checkpoints, bounded request retry and same-run interrupted-stream recovery.
 - [x] Versioned SQLite schema foundation in `rust/src/storage.rs`: download-history records, validated progress/status updates, JSON settings, bounded history reads, deletion, migration version guard and WAL mode.
 - [x] History deliberately stores only source origin and path; URL credentials, query strings and fragments are excluded to avoid retaining passwords and signed tokens.
 - [ ] Add import/migration from existing Python settings and history formats.
 - [x] Connect opt-in SQLite history to CLI download creation, progress checkpoints, cancellation, stream failure and completion.
-- [ ] Run the full Rust matrix (tests, Clippy and release build) after lifecycle integration; record results against the exact commit.
-- [ ] Commit and validate Cargo.lock for reproducible binary builds.
+- [ ] Complete and record the full Rust matrix (tests, Clippy and release build) against the exact final candidate commit; an in-progress run is not a pass.
+- [ ] Generate, commit and validate `rust/Cargo.lock` for reproducible binary builds. It is currently absent from the rewrite branch.
 - [ ] Import/migrate Python settings and history without losing user data; document backup and rollback.
 - [ ] Expose persistent settings through the CLI/desktop app and recover stale in-progress history entries after an unclean exit.
 
