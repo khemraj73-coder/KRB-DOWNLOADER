@@ -139,17 +139,23 @@ mod tests {
         let path = test_database();
         let storage = Storage::open(&path).unwrap();
 
-        let mut settings = AppSettings::default();
-        settings.max_concurrent_downloads = 0;
-        assert!(settings.save(&storage).is_err());
+        let invalid_concurrency = AppSettings {
+            max_concurrent_downloads: 0,
+            ..AppSettings::default()
+        };
+        assert!(invalid_concurrency.save(&storage).is_err());
 
-        settings.max_concurrent_downloads = 3;
-        settings.retry_attempts = 6;
-        assert!(settings.save(&storage).is_err());
+        let invalid_retries = AppSettings {
+            retry_attempts: 6,
+            ..AppSettings::default()
+        };
+        assert!(invalid_retries.save(&storage).is_err());
 
-        settings.retry_attempts = 3;
-        settings.max_bandwidth_bytes_per_second = Some(0);
-        assert!(settings.save(&storage).is_err());
+        let invalid_bandwidth = AppSettings {
+            max_bandwidth_bytes_per_second: Some(0),
+            ..AppSettings::default()
+        };
+        assert!(invalid_bandwidth.save(&storage).is_err());
 
         drop(storage);
         let _ = std::fs::remove_file(&path);
