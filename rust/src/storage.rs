@@ -268,6 +268,19 @@ impl Storage {
             .execute("DELETE FROM download_history", [])?)
     }
 
+    /// Remove old terminal history entries while preserving active downloads.
+    ///
+    /// The cutoff is an inclusive Unix timestamp. Queued and downloading rows
+    /// are never removed, even when their creation time is older than the cutoff.
+    pub fn prune_terminal_history_before(&self, cutoff_unix_seconds: i64) -> Result<usize> {
+        Ok(self.connection.execute(
+            "DELETE FROM download_history
+             WHERE created_at <= ?1
+               AND status IN ('completed', 'failed', 'cancelled')",
+            [cutoff_unix_seconds],
+        )?)
+    }
+
     /// Persist a JSON-compatible setting under a stable, namespaced key.
     pub fn set_setting<T: Serialize>(&self, key: &str, value: &T) -> Result<()> {
         validate_setting_key(key)?;
@@ -521,6 +534,48 @@ mod tests {
         assert!(!storage.delete_setting("ui.theme").unwrap());
         drop(storage);
         let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn retention_prunes_only_old_terminal_entries() {
+        let path = test_database("retention");
+        let storage = Storage::open(&path).unwrap();
+
+        let add = |status: &str, created_at| {
+            let id = storage.record_download(NewDownloadRecord {
+                source_url: "https://example.test/file",
+                destination: Path::new("file"),
+                total_bytes: None,
+                downloaded_bytes: 0,
+                status,
+                finished_at: None,
+            }).unwrap();
+            storage.connection.execute(
+                "UPDATE download_history SET created_at = ?1 WHERE id = ?2",
+                params![created_at, id],
+            ).unwrap();
+            id
+        };
+
+        let old_completed = add("completed", 100);
+        let old_failed = add("failed", 100);
+        let old_cancelled = add("cancelled", 100);
+        let old_active = add("downloading", 100);
+        let newer_completed = add("completed", 201);
+
+        assert_eq!(storage.prune_terminal_history_before(200).unwrap(), 3);
+        let remaining = storage.list_history(20).unwrap();
+        let remaining_ids: Vec<i64> = remaining.iter().map(|entry| entry.id).collect();
+        assert!(!remaining_ids.contains(&old_completed));
+        assert!(!remaining_ids.contains(&old_failed));
+        assert!(!remaining_ids.contains(&old_cancelled));
+        assert!(remaining_ids.contains(&old_active));
+        assert!(remaining_ids.contains(&newer_completed));
+
+        drop(storage);
+        let _ = std::fs::remove_file(&path);
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+        let _ = std::fs::remove_file(path.with_extension("sqlite3-shm"));
     }
 
     #[test]
