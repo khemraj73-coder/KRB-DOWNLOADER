@@ -803,14 +803,13 @@ async fn download_segmented(
     url: &str,
     destination: &Path,
     temporary: &Path,
-    timeout: u64,
     retry_policy: RetryPolicy,
     bandwidth_limiter: Option<SharedBandwidthLimiter>,
     mut cancellation: watch::Receiver<bool>,
     history_db: Option<&Path>,
     history_entry_id: Option<i64>,
 ) -> Result<bool> {
-    use reqwest::header::{ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, IF_RANGE, RANGE};
+    use reqwest::header::{ACCEPT_RANGES, CONTENT_RANGE, IF_RANGE, RANGE};
 
     let head = send_with_retry(client.head(url), retry_policy, &mut cancellation).await?;
     if head.status() != StatusCode::OK
@@ -869,7 +868,7 @@ async fn download_segmented(
         let limiter = bandwidth_limiter.clone();
         let mut worker_cancellation = cancellation.clone();
 
-        tasks.push(async move -> Result<()> {
+        tasks.push(async move {
             let request = client
                 .get(&url)
                 .header(RANGE, format!("bytes={start}-{end}"))
@@ -940,15 +939,6 @@ async fn download_segmented(
             drop(tasks);
             drop(file);
             let _ = fs::remove_file(temporary).await;
-            if *cancellation.borrow() {
-                if let (Some(database), Some(entry_id)) = (history_db, history_entry_id) {
-                    mark_history_cancelled(database.into(), Some(entry_id), 0).await?;
-                }
-                return Err(error).context("Segmented download cancelled");
-            }
-            if let (Some(database), Some(entry_id)) = (history_db, history_entry_id) {
-                mark_history_failed(Some(database), Some(entry_id), 0).await?;
-            }
             return Err(error).context("Multi-connection download failed");
         }
     }
@@ -962,27 +952,13 @@ async fn download_segmented(
     drop(output);
     drop(file);
 
-    if let Err(error) = fs::hard_link(temporary, destination).await {
-        if let (Some(database), Some(entry_id)) = (history_db, history_entry_id) {
-            mark_history_failed(Some(database), Some(entry_id), total).await?;
-        }
-        return Err(error).context("Could not finalize segmented download without overwriting");
-    }
-    if let (Some(database), Some(entry_id)) = (history_db, history_entry_id) {
-        update_history(
-            database,
-            entry_id,
-            total,
-            "completed",
-            Some(unix_timestamp()?),
-        )
-        .await?;
-    }
+    fs::hard_link(temporary, destination)
+        .await
+        .context("Could not finalize segmented download without overwriting")?;
     if let Err(error) = fs::remove_file(temporary).await {
         eprintln!("Warning: segmented download completed but temporary cleanup failed: {error}");
     }
     eprintln!("\nCompleted with {SEGMENTED_DOWNLOAD_WORKERS} parallel range workers: {}", destination.display());
-    let _ = timeout;
     Ok(true)
 }
 
@@ -1052,6 +1028,44 @@ async fn download_one(
         }))
         .user_agent(concat!("KRB-DOWNLOADER/", env!("CARGO_PKG_VERSION")))
         .build()?;
+
+    if !temporary.exists() && !sidecar.exists() {
+        match download_segmented(
+            &client,
+            url,
+            &path,
+            &temporary,
+            retry_policy,
+            bandwidth_limiter.clone(),
+            cancellation.clone(),
+            args.history_db.as_deref(),
+            history_entry_id,
+        )
+        .await
+        {
+            Ok(true) => return Ok(()),
+            Ok(false) => {}
+            Err(error) => {
+                let _ = fs::remove_file(&temporary).await;
+                if *cancellation.borrow() {
+                    mark_history_cancelled(
+                        args.history_db.as_deref(),
+                        history_entry_id,
+                        0,
+                    )
+                    .await?;
+                } else {
+                    mark_history_failed(
+                        args.history_db.as_deref(),
+                        history_entry_id,
+                        0,
+                    )
+                    .await?;
+                }
+                return Err(error);
+            }
+        }
+    }
 
     let mut state = DownloadState::Queued.transition(DownloadState::Connecting)?;
     let (response, mut file, mut progress, total, validator) = if temporary.exists() {
