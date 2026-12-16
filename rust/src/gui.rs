@@ -77,6 +77,9 @@ struct DownloaderApp {
     confirm_clear_history: bool,
     cancel_file: Option<PathBuf>,
     cancel_requested: bool,
+    pause_file: Option<PathBuf>,
+    pause_requested: bool,
+    queue_mode: bool,
     progress_received: u64,
     progress_total: Option<u64>,
     status: String,
@@ -108,6 +111,9 @@ impl Default for DownloaderApp {
             confirm_clear_history: false,
             cancel_file: None,
             cancel_requested: false,
+            pause_file: None,
+            pause_requested: false,
+            queue_mode: false,
             progress_received: 0,
             progress_total: None,
             status: "Ready".to_owned(),
@@ -259,6 +265,14 @@ impl DownloaderApp {
         let _ = std::fs::remove_file(&cancel_file);
         self.cancel_file = Some(cancel_file.clone());
         self.cancel_requested = false;
+        let pause_file = database
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .join(format!("pause-{}.signal", std::process::id()));
+        let _ = std::fs::remove_file(&pause_file);
+        self.pause_file = Some(pause_file.clone());
+        self.pause_requested = false;
+        self.queue_mode = resume_saved || urls.len() > 1;
         let output = self.output.trim().to_owned();
         let max_concurrent = self.max_concurrent;
         let sender = self.sender.clone();
@@ -276,6 +290,7 @@ impl DownloaderApp {
                 .arg("--history-db")
                 .arg(&database)
                 .env("KRB_DOWNLOADER_CANCEL_FILE", &cancel_file)
+                .env("KRB_DOWNLOADER_PAUSE_FILE", &pause_file)
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
             if resume_saved {
@@ -368,6 +383,7 @@ impl DownloaderApp {
             let result = child.wait();
             let was_cancelled = cancel_file.exists();
             let _ = std::fs::remove_file(&cancel_file);
+            let _ = std::fs::remove_file(&pause_file);
             let _ = stdout_reader.join();
             let _ = stderr_reader.join();
             let message = match result {
@@ -394,6 +410,9 @@ impl DownloaderApp {
                     self.running = false;
                     self.cancel_file = None;
                     self.cancel_requested = false;
+                    self.pause_file = None;
+                    self.pause_requested = false;
+                    self.queue_mode = false;
                     self.status = message.clone();
                     self.push_log(message);
                     self.refresh_history();
@@ -524,6 +543,39 @@ impl eframe::App for DownloaderApp {
                 if button.clicked() {
                     self.start_download();
                 }
+                let pause_button = ui.add_enabled(
+                    self.running && self.queue_mode && !self.cancel_requested,
+                    egui::Button::new(if self.pause_requested {
+                        localized(self.language, "Resume queue", "सूची पुनः सुरु गर्नुहोस्", "कतार फिर शुरू करें")
+                    } else {
+                        localized(self.language, "Pause queue", "सूची रोक्नुहोस्", "कतार रोकें")
+                    }),
+                );
+                if pause_button.clicked() {
+                    if let Some(path) = &self.pause_file {
+                        if self.pause_requested {
+                            match std::fs::remove_file(path) {
+                                Ok(()) => {
+                                    self.pause_requested = false;
+                                    self.status = "Queue resumed; new downloads may start.".to_owned();
+                                }
+                                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                                    self.pause_requested = false;
+                                    self.status = "Queue is already running.".to_owned();
+                                }
+                                Err(error) => self.status = format!("Could not resume queue: {error}"),
+                            }
+                        } else {
+                            match std::fs::write(path, b"pause") {
+                                Ok(()) => {
+                                    self.pause_requested = true;
+                                    self.status = "Queue paused; active downloads will finish before waiting.".to_owned();
+                                }
+                                Err(error) => self.status = format!("Could not pause queue: {error}"),
+                            }
+                        }
+                    }
+                }
                 let cancel_button = ui.add_enabled(
                     self.running && !self.cancel_requested,
                     egui::Button::new(localized(self.language, "Cancel safely", "डाउनलोड रद्द गर्नुहोस्", "डाउनलोड रद्द करें")),
@@ -611,7 +663,7 @@ impl eframe::App for DownloaderApp {
 
             ui.separator();
             ui.weak(format!("{}: {}", localized(self.language, "History database", "इतिहास डाटाबेस", "इतिहास डेटाबेस"), self.history_db.display()));
-            ui.weak(localized(self.language, "Saved queues can be restored, reordered and edited before resuming. Pause/resume during an active transfer and live per-item controls are still under development.", "सुरक्षित सूची पुनः सुरु गर्न, क्रम मिलाउन र सम्पादन गर्न सकिन्छ। डाउनलोड चलिरहेको बेला रोक्ने/पुनः सुरु गर्ने र प्रत्यक्ष व्यक्तिगत नियन्त्रण अझै विकासमा छन्।", "सहेजी कतार को फिर शुरू, क्रमबद्ध और संपादित किया जा सकता है। डाउनलोड के दौरान रोकना/फिर शुरू करना और लाइव प्रति-आइटम नियंत्रण अभी विकास में हैं।"));
+            ui.weak(localized(self.language, "Saved queues can be restored, reordered and edited. Pause stops new queue admissions while already-running downloads finish; Resume starts the remaining queue.", "सुरक्षित सूची पुनः सुरु गर्न, क्रम मिलाउन र सम्पादन गर्न सकिन्छ। रोक्दा हाल चलिरहेका डाउनलोड पूरा हुन्छन् र नयाँ डाउनलोड रोकिन्छन्।", "सहेजी कतार को फिर शुरू, क्रमबद्ध और संपादित किया जा सकता है। रोकने पर चल रहे डाउनलोड पूरे होंगे और नए डाउनलोड रुकेंगे।"));
         });
     }
 }
