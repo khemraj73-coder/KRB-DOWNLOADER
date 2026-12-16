@@ -14,7 +14,7 @@ use std::{
     thread,
 };
 
-use crate::storage::{DownloadHistoryEntry, Storage};
+use crate::{settings::AppSettings, storage::{DownloadHistoryEntry, Storage}};
 
 enum UiEvent {
     Log(String),
@@ -55,12 +55,16 @@ impl Default for DownloaderApp {
             .unwrap_or_else(|_| PathBuf::from("."))
             .join(".krb-downloader")
             .join("history.sqlite3");
+        let max_concurrent = Storage::open(&history_db)
+            .and_then(|storage| AppSettings::load(&storage))
+            .map(|settings| settings.max_concurrent_downloads)
+            .unwrap_or(3);
         let mut app = Self {
             url: String::new(),
             output: String::new(),
             history_db,
             running: false,
-            max_concurrent: 3,
+            max_concurrent,
             status: "Ready".to_owned(),
             logs: VecDeque::new(),
             history: Vec::new(),
@@ -73,6 +77,17 @@ impl Default for DownloaderApp {
 }
 
 impl DownloaderApp {
+    fn persist_preferences(&mut self) {
+        match Storage::open(&self.history_db).and_then(|storage| {
+            let mut settings = AppSettings::load(&storage)?;
+            settings.max_concurrent_downloads = self.max_concurrent;
+            settings.save(&storage)
+        }) {
+            Ok(()) => {}
+            Err(error) => self.status = format!("Could not save preferences: {error:#}"),
+        }
+    }
+
     fn refresh_history(&mut self) {
         match Storage::open(&self.history_db).and_then(|storage| storage.list_history(30)) {
             Ok(entries) => self.history = entries,
@@ -260,7 +275,9 @@ impl eframe::App for DownloaderApp {
                         .desired_width(260.0),
                 );
                 ui.label("Workers");
-                ui.add(egui::Slider::new(&mut self.max_concurrent, 1..=16));
+                if ui.add(egui::Slider::new(&mut self.max_concurrent, 1..=16)).changed() {
+                    self.persist_preferences();
+                }
                 let button = ui.add_enabled(!self.running, egui::Button::new("Start download / queue"));
                 if button.clicked() {
                     self.start_download();
