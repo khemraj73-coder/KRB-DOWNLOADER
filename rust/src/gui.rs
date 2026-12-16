@@ -7,7 +7,7 @@
 use eframe::egui;
 use std::{
     collections::VecDeque,
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Read},
     path::PathBuf,
     process::{Command, Stdio},
     sync::mpsc::{self, Receiver, Sender},
@@ -21,7 +21,18 @@ use crate::{
 
 enum UiEvent {
     Log(String),
+    Progress { received: u64, total: Option<u64> },
     Finished(String),
+}
+
+fn parse_progress_line(line: &str) -> Option<(u64, Option<u64>)> {
+    let value = line.trim().strip_prefix("Downloaded ")?;
+    let value = value.split(" bytes").next()?;
+    let (received, total) = match value.split_once('/') {
+        Some((received, total)) => (received.parse().ok()?, Some(total.parse().ok()?)),
+        None => (value.parse().ok()?, None),
+    };
+    Some((received, total))
 }
 
 pub fn run() -> eframe::Result<()> {
@@ -46,6 +57,8 @@ struct DownloaderApp {
     max_concurrent: u8,
     theme: UiTheme,
     confirm_clear_history: bool,
+    progress_received: u64,
+    progress_total: Option<u64>,
     status: String,
     logs: VecDeque<String>,
     history: Vec<DownloadHistoryEntry>,
@@ -71,6 +84,8 @@ impl Default for DownloaderApp {
             max_concurrent: settings.max_concurrent_downloads,
             theme: settings.theme,
             confirm_clear_history: false,
+            progress_received: 0,
+            progress_total: None,
             status: "Ready".to_owned(),
             logs: VecDeque::new(),
             history: Vec::new(),
@@ -145,6 +160,8 @@ impl DownloaderApp {
         let sender = self.sender.clone();
 
         self.running = true;
+        self.progress_received = 0;
+        self.progress_total = None;
         self.status = "Starting download…".to_owned();
         self.push_log(format!("Starting {} download item(s).", urls.len()));
 
@@ -208,9 +225,34 @@ impl DownloaderApp {
             });
             let stderr_sender = sender.clone();
             let stderr_reader = thread::spawn(move || {
-                if let Some(stderr) = stderr {
-                    for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                        let _ = stderr_sender.send(UiEvent::Log(line));
+                if let Some(mut stderr) = stderr {
+                    let mut buffer = [0_u8; 2048];
+                    let mut pending = String::new();
+                    loop {
+                        let count = match stderr.read(&mut buffer) {
+                            Ok(0) | Err(_) => break,
+                            Ok(count) => count,
+                        };
+                        pending.push_str(&String::from_utf8_lossy(&buffer[..count]));
+                        while let Some(index) = pending.find(|ch| ch == '\\r' || ch == '\\n') {
+                            let line: String = pending.drain(..index).collect();
+                            let delimiter = pending.chars().next();
+                            if delimiter.is_some() {
+                                pending.remove(0);
+                            }
+                            if let Some((received, total)) = parse_progress_line(&line) {
+                                let _ = stderr_sender.send(UiEvent::Progress { received, total });
+                            } else if !line.trim().is_empty() {
+                                let _ = stderr_sender.send(UiEvent::Log(line));
+                            }
+                        }
+                    }
+                    if !pending.trim().is_empty() {
+                        if let Some((received, total)) = parse_progress_line(&pending) {
+                            let _ = stderr_sender.send(UiEvent::Progress { received, total });
+                        } else {
+                            let _ = stderr_sender.send(UiEvent::Log(pending));
+                        }
                     }
                 }
             });
@@ -231,6 +273,10 @@ impl DownloaderApp {
         while let Ok(event) = self.receiver.try_recv() {
             match event {
                 UiEvent::Log(message) => self.push_log(message),
+                UiEvent::Progress { received, total } => {
+                    self.progress_received = received;
+                    self.progress_total = total;
+                }
                 UiEvent::Finished(message) => {
                     self.running = false;
                     self.status = message.clone();
@@ -312,6 +358,14 @@ impl eframe::App for DownloaderApp {
                 }
             });
             ui.label(&self.status);
+            if self.running || self.progress_received > 0 {
+                if let Some(total) = self.progress_total.filter(|total| *total > 0) {
+                    let fraction = (self.progress_received as f64 / total as f64).clamp(0.0, 1.0) as f32;
+                    ui.add(egui::ProgressBar::new(fraction).show_percentage().text(format!("{} / {} bytes", self.progress_received, total)));
+                } else {
+                    ui.label(format!("Downloaded {} bytes", self.progress_received));
+                }
+            }
             ui.separator();
 
             ui.columns(2, |columns| {
@@ -374,7 +428,7 @@ impl eframe::App for DownloaderApp {
 
             ui.separator();
             ui.weak(format!("History database: {}", self.history_db.display()));
-            ui.weak("This preview supports a single transfer or a batch queue. Pause, resume, cancel, per-item controls and a live progress bar are not yet available in this window.");
+            ui.weak("This preview supports a single transfer or a batch queue with live byte progress. Pause, resume, cancel and per-item queue controls are not yet available in this window.");
         });
     }
 }
