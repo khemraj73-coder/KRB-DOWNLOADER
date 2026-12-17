@@ -34,6 +34,18 @@ fn read_request(stream: &mut TcpStream) -> String {
     String::from_utf8(request).unwrap()
 }
 
+fn downloader_command() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_krb-downloader"));
+    for key in [
+        "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+        "http_proxy", "https_proxy", "all_proxy",
+        "NO_PROXY", "no_proxy",
+    ] {
+        command.env_remove(key);
+    }
+    command
+}
+
 fn serve_body(listener: TcpListener) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let (mut stream, _) = listener.accept().unwrap();
@@ -57,7 +69,7 @@ fn cli_verifies_matching_sha256_before_finalizing_download() {
     let directory = test_directory("match");
     let destination = directory.join("asset.bin");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_krb-downloader"))
+    let output = downloader_command()
         .arg(&url)
         .arg("--output")
         .arg(&destination)
@@ -86,7 +98,7 @@ fn cli_discards_download_when_sha256_does_not_match() {
     let directory = test_directory("mismatch");
     let destination = directory.join("asset.bin");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_krb-downloader"))
+    let output = downloader_command()
         .arg(&url)
         .arg("--output")
         .arg(&destination)
@@ -105,5 +117,58 @@ fn cli_discards_download_when_sha256_does_not_match() {
     assert!(!destination.exists());
     assert!(!directory.join(".asset.bin.krb-part").exists());
     assert!(!directory.join(".asset.bin.krb-resume.json").exists());
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn queue_cli_verifies_each_item_against_sha256_manifest() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/asset.bin", listener.local_addr().unwrap());
+    let server = serve_body(listener);
+    let directory = test_directory("queue-match");
+    let queue_file = directory.join("queue.txt");
+    let manifest = directory.join("checksums.txt");
+    fs::write(&queue_file, format!("{url}\\n")).unwrap();
+    fs::write(&manifest, format!("{SHA256_HELLO}\\n")).unwrap();
+
+    let output = downloader_command()
+        .arg("--queue-file")
+        .arg(&queue_file)
+        .arg("--queue-sha256-file")
+        .arg(&manifest)
+        .current_dir(&directory)
+        .output()
+        .unwrap();
+    server.join().unwrap();
+
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(fs::read(directory.join("asset.bin")).unwrap(), BODY);
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn queue_cli_rejects_an_item_when_sha256_manifest_does_not_match() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/asset.bin", listener.local_addr().unwrap());
+    let server = serve_body(listener);
+    let directory = test_directory("queue-mismatch");
+    let queue_file = directory.join("queue.txt");
+    let manifest = directory.join("checksums.txt");
+    fs::write(&queue_file, format!("{url}\\n")).unwrap();
+    fs::write(&manifest, format!("{}\\n", "0".repeat(64))).unwrap();
+
+    let output = downloader_command()
+        .arg("--queue-file")
+        .arg(&queue_file)
+        .arg("--queue-sha256-file")
+        .arg(&manifest)
+        .current_dir(&directory)
+        .output()
+        .unwrap();
+    server.join().unwrap();
+
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("SHA-256 mismatch"));
+    assert!(!directory.join("asset.bin").exists());
     fs::remove_dir_all(directory).unwrap();
 }
