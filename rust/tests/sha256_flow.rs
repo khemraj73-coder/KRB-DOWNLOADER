@@ -91,7 +91,7 @@ fn cli_discards_download_when_sha256_does_not_match() {
         .arg("--output")
         .arg(&destination)
         .arg("--expected-sha256")
-        .arg(&"0".repeat(64))
+        .arg("0".repeat(64))
         .output()
         .unwrap();
     server.join().unwrap();
