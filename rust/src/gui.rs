@@ -364,11 +364,6 @@ impl DownloaderApp {
             return;
         }
         let proxy_url = self.proxy_url.trim().to_owned();
-        let has_http_options = !custom_headers.is_empty() || !proxy_url.is_empty();
-        if has_http_options && (resume_saved || urls.len() != 1) {
-            self.status = "Custom headers and proxy are currently available for one new download only.".to_owned();
-            return;
-        }
         if !resume_saved && urls.len() > 1 && !self.output.trim().is_empty() {
             self.status = "A shared output filename cannot be used for a queue.".to_owned();
             return;
@@ -451,18 +446,18 @@ impl DownloaderApp {
                 .env("KRB_DOWNLOADER_PAUSE_FILE", &pause_file)
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
+            for header in &custom_headers {
+                command.arg("--header").arg(header);
+            }
+            if !proxy_url.is_empty() {
+                command.arg("--proxy").arg(&proxy_url);
+            }
             if resume_saved {
                 command.arg("--resume-queue");
             } else if urls.len() == 1 {
                 command.arg(&urls[0]);
                 if !expected_sha256.is_empty() {
                     command.arg("--expected-sha256").arg(&expected_sha256);
-                }
-                for header in &custom_headers {
-                    command.arg("--header").arg(header);
-                }
-                if !proxy_url.is_empty() {
-                    command.arg("--proxy").arg(&proxy_url);
                 }
                 if !output.is_empty() {
                     command.arg("--output").arg(output);
@@ -1292,9 +1287,9 @@ impl eframe::App for DownloaderApp {
             });
             ui.weak(localized(
                 self.language,
-                "Headers and proxy are used only for a single new download and are not saved. Credentials in proxy URLs are rejected; custom headers block cross-origin redirects.",
-                "Headers र Proxy एउटा नयाँ डाउनलोडमा मात्र प्रयोग हुन्छन् र सुरक्षित गरिँदैनन्। Proxy URL मा credentials निषेध छन्।",
-                "Headers और Proxy केवल एक नए डाउनलोड में उपयोग होते हैं और सहेजे नहीं जाते। Proxy URL में credentials निषिद्ध हैं।",
+                "Headers and proxy apply to this queue run only and are not saved. Proxy URL credentials are rejected; custom headers block cross-origin redirects.",
+                "Headers र Proxy यो Queue चल्दा मात्र प्रयोग हुन्छन् र सुरक्षित गरिँदैनन्। Proxy URL मा credentials निषेध छन्।",
+                "Headers और Proxy केवल इस कतार रन में उपयोग होते हैं और सहेजे नहीं जाते। Proxy URL में credentials निषिद्ध हैं।",
             ));
             ui.horizontal(|ui| {
                 ui.label(localized(self.language, "Save as (single download only)", "यस नाममा सुरक्षित गर्नुहोस्", "इस नाम से सहेजें"));
