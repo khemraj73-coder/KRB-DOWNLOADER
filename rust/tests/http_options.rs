@@ -186,6 +186,7 @@ fn queue_cli_applies_custom_headers_to_each_worker_request() {
         .arg(&queue_file)
         .arg("--header")
         .arg("X-Queue: enabled")
+        .current_dir(&directory)
         .output()
         .unwrap();
     server.join().unwrap();
@@ -216,6 +217,7 @@ fn queue_cli_routes_worker_requests_through_configured_proxy() {
         .arg(&queue_file)
         .arg("--proxy")
         .arg(&proxy_url)
+        .current_dir(&directory)
         .output()
         .unwrap();
     server.join().unwrap();
