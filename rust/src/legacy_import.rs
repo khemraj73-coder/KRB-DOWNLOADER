@@ -511,6 +511,62 @@ mod tests {
     }
 
     #[test]
+    fn online_backup_imports_committed_wal_rows_without_checkpointing_source() {
+        let source = temp_dir();
+        let target_dir = temp_dir();
+        let history_path = source.join("history.sqlite3");
+        let target_path = target_dir.join("rust.sqlite3");
+
+        let legacy = Connection::open(&history_path).unwrap();
+        legacy.pragma_update(None, "journal_mode", "WAL").unwrap();
+        legacy.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+        legacy.execute_batch(
+            "CREATE TABLE downloads (
+                id TEXT PRIMARY KEY, url TEXT NOT NULL, filename TEXT NOT NULL,
+                state TEXT NOT NULL, total_bytes INTEGER,
+                downloaded_bytes INTEGER NOT NULL, created_at TEXT NOT NULL
+            );"
+        ).unwrap();
+        legacy.execute(
+            "INSERT INTO downloads(id,url,filename,state,total_bytes,downloaded_bytes,created_at)
+             VALUES('wal-row','https://example.test/wal.zip','wal.zip','completed',20,20,'2026-12-17')",
+            []
+        ).unwrap();
+
+        let wal_path = PathBuf::from(format!("{}-wal", history_path.display()));
+        assert!(wal_path.exists(), "test fixture must keep committed data in the WAL");
+        let source_bytes = fs::read(&history_path).unwrap();
+
+        let report = import_python_data(&source, &target_path).unwrap();
+        assert_eq!(report.history_imported, 1);
+        assert_eq!(fs::read(&history_path).unwrap(), source_bytes,
+            "online backup must not checkpoint or rewrite the source database");
+
+        let backup = Connection::open(report.backup_directory.join("history.sqlite3")).unwrap();
+        let backup_count: i64 = backup.query_row(
+            "SELECT COUNT(*) FROM downloads WHERE id='wal-row'", [], |row| row.get(0)
+        ).unwrap();
+        assert_eq!(backup_count, 1, "backup must include committed WAL content");
+        drop(backup);
+
+        let target = Connection::open(&target_path).unwrap();
+        let imported_count: i64 = target.query_row(
+            "SELECT COUNT(*) FROM legacy_download_history WHERE legacy_id='wal-row'",
+            [], |row| row.get(0)
+        ).unwrap();
+        assert_eq!(imported_count, 1);
+        drop(target);
+        drop(legacy);
+
+        let repeated = import_python_data(&source, &target_path).unwrap();
+        assert!(repeated.already_imported,
+            "the same logical source snapshot must remain idempotent after SQLite closes");
+
+        let _ = fs::remove_dir_all(source);
+        let _ = fs::remove_dir_all(target_dir);
+    }
+
+    #[test]
     fn normalizes_targets_with_multiple_not_yet_created_parent_directories() {
         let root = temp_dir();
         let target = root.join("new").join("nested").join("rust.sqlite3");
