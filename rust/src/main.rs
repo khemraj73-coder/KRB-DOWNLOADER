@@ -99,6 +99,17 @@ async fn calculate_sha256(path: &Path) -> Result<String> {
     Ok(format!("{:x}", hasher.finalize()))
 }
 
+/// Verify a completed temporary download and discard both temporary artifacts on mismatch.
+async fn verify_sha256(temporary: &Path, sidecar: &Path, expected: &str) -> Result<String> {
+    let actual = calculate_sha256(temporary).await?;
+    if actual != expected {
+        let _ = fs::remove_file(temporary).await;
+        let _ = fs::remove_file(sidecar).await;
+        bail!("SHA-256 mismatch: expected {expected}, received {actual}; incomplete file discarded");
+    }
+    Ok(actual)
+}
+
 fn safe_filename(value: &str) -> String {
     let cleaned: String = value
         .chars()
@@ -1607,23 +1618,8 @@ async fn download_one(
     drop(file);
 
     if let Some(expected) = args.expected_sha256.as_deref() {
-        match calculate_sha256(&temporary).await {
-            Ok(actual) if actual == expected => {
-                eprintln!("SHA-256 verified: {actual}");
-            }
-            Ok(actual) => {
-                let _ = fs::remove_file(&temporary).await;
-                if sidecar.exists() {
-                    let _ = fs::remove_file(&sidecar).await;
-                }
-                mark_history_failed(
-                    args.history_db.as_deref(),
-                    history_entry_id,
-                    progress.received_bytes,
-                )
-                .await?;
-                bail!("SHA-256 mismatch: expected {expected}, received {actual}; incomplete file discarded");
-            }
+        match verify_sha256(&temporary, &sidecar, expected).await {
+            Ok(actual) => eprintln!("SHA-256 verified: {actual}"),
             Err(error) => {
                 mark_history_failed(
                     args.history_db.as_deref(),
@@ -1631,7 +1627,7 @@ async fn download_one(
                     progress.received_bytes,
                 )
                 .await?;
-                return Err(error).context("Could not calculate SHA-256 for downloaded file");
+                return Err(error).context("Could not verify SHA-256 for downloaded file");
             }
         }
     }
@@ -1721,6 +1717,58 @@ mod tests {
             &digest,
         ]);
         assert!(queue_args.is_err());
+    }
+
+    #[tokio::test]
+    async fn sha256_mismatch_discards_temporary_file_and_resume_sidecar() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let temporary = std::env::temp_dir().join(format!(
+            "krb-sha256-mismatch-{}-{nonce}.part",
+            std::process::id()
+        ));
+        let sidecar = temporary.with_extension("resume.json");
+        fs::write(&temporary, b"downloaded bytes").await.unwrap();
+        fs::write(&sidecar, b"resume metadata").await.unwrap();
+
+        let error = verify_sha256(&temporary, &sidecar, &"0".repeat(64))
+            .await
+            .unwrap_err();
+
+        assert!(error.to_string().contains("SHA-256 mismatch"));
+        assert!(!temporary.exists());
+        assert!(!sidecar.exists());
+    }
+
+    #[tokio::test]
+    async fn sha256_verification_accepts_matching_digest() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let temporary = std::env::temp_dir().join(format!(
+            "krb-sha256-match-{}-{nonce}.part",
+            std::process::id()
+        ));
+        let sidecar = temporary.with_extension("resume.json");
+        fs::write(&temporary, b"hello world").await.unwrap();
+
+        let actual = verify_sha256(
+            &temporary,
+            &sidecar,
+            "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9",
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(
+            actual,
+            "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+        );
+        assert!(temporary.exists());
+        let _ = fs::remove_file(&temporary).await;
     }
 
     #[tokio::test]
