@@ -73,7 +73,7 @@ krb-downloader "https://example.test/archive.zip" --proxy "http://127.0.0.1:8080
 
 Header values are validated and never written to SQLite history or resume metadata. Reserved transport headers (including Host, Range, If-Range and Content-Length) are rejected. Because arbitrary custom headers may contain credentials, redirects to a different origin are blocked whenever custom headers are configured; HTTPS-to-HTTP redirects remain blocked in all cases. Use care when passing secrets on command lines because the operating system may expose process arguments.
 
-Proxy URLs must use HTTP or HTTPS and cannot contain embedded credentials, query parameters or fragments. Proxy URLs and headers are not persisted. These options are currently CLI-only and apply to a single download; queue and desktop settings integration remains outstanding.
+Proxy URLs must use HTTP or HTTPS and cannot contain embedded credentials, query parameters or fragments. Proxy URLs and headers are not persisted. These options are available in the CLI and desktop Home screen for a single new download. The GUI fields are session-only and are not saved to SQLite. Queue and restored-queue integration remains outstanding.
 
 ## SQLite history
 
