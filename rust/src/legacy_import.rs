@@ -177,10 +177,15 @@ pub fn import_python_data(
         if required.iter().any(|column| !columns.contains(*column)) {
             bail!("Python downloads table has an unsupported schema; source was not changed");
         }
-        let mut statement = source.prepare(
-            "SELECT id,url,filename,category,state,total_bytes,downloaded_bytes,created_at,completed_at
+        // Older Python databases may predate optional category/completed_at columns.
+        // Select safe SQL literals for missing columns rather than failing the whole migration.
+        let category_column = if columns.contains("category") { "category" } else { "'Other'" };
+        let completed_column = if columns.contains("completed_at") { "completed_at" } else { "NULL" };
+        let query = format!(
+            "SELECT id,url,filename,{category_column},state,total_bytes,downloaded_bytes,created_at,{completed_column}
              FROM downloads ORDER BY created_at,id"
-        )?;
+        );
+        let mut statement = source.prepare(&query)?;
         let mut rows = statement.query([])?;
         let mut imported = Vec::new();
         let mut skipped = 0usize;
