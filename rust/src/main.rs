@@ -1773,6 +1773,23 @@ mod tests {
         );
     }
 
+    #[test]
+    fn parses_python_data_import_without_a_download_url() {
+        let args = Args::try_parse_from([
+            "krb-downloader",
+            "--import-python-data-dir",
+            "C:/Users/test/AppData/Local/KRB DOWNLOADER",
+            "--history-db",
+            "state/history.sqlite3",
+        ])
+        .unwrap();
+        assert_eq!(
+            args.import_python_data_dir,
+            Some(PathBuf::from("C:/Users/test/AppData/Local/KRB DOWNLOADER"))
+        );
+        assert!(args.url.is_none());
+    }
+
     #[tokio::test]
     async fn history_helper_reports_missing_entries() {
         let unique = std::time::SystemTime::now()
