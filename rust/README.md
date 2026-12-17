@@ -64,16 +64,16 @@ The digest must be exactly 64 hexadecimal characters. Verification reads the tem
 
 ## Custom HTTP headers and proxy
 
-For direct HTTP(S) downloads, the CLI accepts repeatable custom request headers and an optional HTTP/HTTPS proxy:
+For direct HTTP(S) downloads, the CLI and desktop Home screen accept repeatable custom request headers and an optional HTTP/HTTPS proxy. The CLI options also apply to every item in a new queue or a restored queue:
 
 ```sh
 krb-downloader "https://example.test/archive.zip" --header "Authorization: Bearer YOUR_TOKEN" --header "X-Client: krb"
-krb-downloader "https://example.test/archive.zip" --proxy "http://127.0.0.1:8080"
+krb-downloader "https://example.test/archive.zip" --proxy "http://127.0.0.1:8080"\nkrb-downloader --queue-file urls.txt --header "X-Client: krb" --proxy "http://127.0.0.1:8080"
 ```
 
 Header values are validated and never written to SQLite history or resume metadata. Reserved transport headers (including Host, Range, If-Range and Content-Length) are rejected. Because arbitrary custom headers may contain credentials, redirects to a different origin are blocked whenever custom headers are configured; HTTPS-to-HTTP redirects remain blocked in all cases. Use care when passing secrets on command lines because the operating system may expose process arguments.
 
-Proxy URLs must use HTTP or HTTPS and cannot contain embedded credentials, query parameters or fragments. Proxy URLs and headers are not persisted. These options are available in the CLI and desktop Home screen for a single new download. The GUI fields are session-only and are not saved to SQLite. Queue and restored-queue integration remains outstanding.
+Proxy URLs must use HTTP or HTTPS and cannot contain embedded credentials, query parameters or fragments. Proxy URLs and headers are not persisted. These options are available in the CLI and desktop Home screen for single downloads, new queues and restored queues. GUI fields are session-only and are not saved to SQLite; when restoring a saved queue after restarting the app, re-enter any required headers and proxy settings. The CLI receives secret values as process arguments, so avoid long-lived credentials on shared systems.
 
 ## SQLite history
 
