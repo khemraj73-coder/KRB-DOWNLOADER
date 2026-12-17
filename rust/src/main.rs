@@ -1762,7 +1762,7 @@ mod tests {
         assert_eq!(headers.get("authorization").unwrap(), "Bearer example");
         assert!(super::parse_custom_headers(&["Range: bytes=0-10".to_owned()]).is_err());
         assert!(super::parse_custom_headers(&["Bad Header: value".to_owned()]).is_err());
-        assert!(super::parse_custom_headers(&["X-Test: bad\\r\\nInjected: yes".to_owned()]).is_err());
+        assert!(super::parse_custom_headers(&["X-Test: bad\r\nInjected: yes".to_owned()]).is_err());
     }
 
     #[test]
