@@ -1,6 +1,6 @@
 # Rust 2.x feature-parity audit
 
-Last reviewed: 2026-12-17 (candidate head `c686a203dc321144f7cc47973ebbe0c37fd60f48`)  
+Last reviewed: 2026-12-17 (candidate head `b926073356486d08ab7bd41616654c42454f97d7`)  
 Reference implementation: `main` (Python)  
 Candidate: `rust-v2-rewrite` (Rust 2024, alpha)
 
@@ -12,7 +12,7 @@ Current branch head: `c686a203dc321144f7cc47973ebbe0c37fd60f48`. For this exact 
 
 The candidate includes snapshot-consistent Python data migration: SQLite Online Backup snapshots (including committed WAL content) are fingerprinted and the importer reads from those same snapshots, with source-preservation, overwrite-protection, older-schema, nested-target-path, WAL and typed-settings regression tests. Manual Windows GUI/install-upgrade/data-preservation QA remains outstanding.
 
-The candidate currently contains a direct HTTP(S) streaming engine, validator-checked single-stream resume, opt-in four-worker segmented downloads for fresh files of at least 16 MiB when the server advertises byte ranges and a stable validator, retry/backoff, safe temporary-file finalization, a bounded FIFO batch queue, SQLite history/settings foundations, and an eframe/egui desktop preview. Segmented transfers validate every Content-Range, response length and resource validator; they are not yet crash-resumable. The desktop preview launches the CLI as a child process and displays byte progress, recent history, concurrency preference, a light/dark/system theme choice, and a persisted English/Nepali/Hindi selector with partial translations. Cooperative Cancel preserves resumable single-stream partial data. Pause/Resume is wired to active single-stream and segmented HTTP streams and also stops new queue admissions; cross-platform race testing remains required.
+The candidate currently contains a persisted first-run safety/alpha onboarding notice in English, Nepali and Hindi, a direct HTTP(S) streaming engine, validator-checked single-stream resume, opt-in four-worker segmented downloads for fresh files of at least 16 MiB when the server advertises byte ranges and a stable validator, retry/backoff, safe temporary-file finalization, a bounded FIFO batch queue, SQLite history/settings foundations, and an eframe/egui desktop preview. Segmented transfers validate every Content-Range, response length and resource validator; they are not yet crash-resumable. The desktop preview launches the CLI as a child process and displays byte progress, recent history, concurrency preference, a light/dark/system theme choice, and a persisted English/Nepali/Hindi selector with partial translations. Cooperative Cancel preserves resumable single-stream partial data. Pause/Resume is wired to active single-stream and segmented HTTP streams and also stops new queue admissions; cross-platform race testing remains required.
 
 ## Queue persistence implementation note
 
@@ -40,7 +40,8 @@ The CLI now exposes `--resume-queue` and `--clear-queue` when `--history-db` is 
 | Pause / resume / cancel controls | Cooperative Cancel plus Pause/Resume for active single-stream and segmented HTTP transfers; queue admission also pauses | Verify signal, cancellation and checkpoint races on Windows, macOS and Linux; verify that segmented cancellation never leaves an unrecoverable temp file |
 | Schedule windows | Not implemented | Port schedule engine and test timezone, DST and restart behavior |
 | Global speed limit | GUI setting persisted in SQLite and shared by active transfer workers | Exact-head cross-platform enforcement and race tests |
-| Default download folder | GUI Settings accepts a persistent full folder path; creates and validates the directory at download start; applies it to single downloads and queue jobs through the shared CLI engine | Add native folder picker and first-run onboarding/disclaimer; verify Windows/macOS/Linux paths and permissions |
+| Default download folder | GUI Settings accepts a persistent full folder path; creates and validates the directory at download start; applies it to single downloads and queue jobs through the shared CLI engine | Add native folder picker; verify Windows/macOS/Linux paths and permissions |
+| First-run onboarding | Persisted safety and alpha disclaimer shown once in English, Nepali or Hindi; old settings files default to not acknowledged | Verify first-run, repeat-launch, language switching and accessibility behavior on all desktop platforms |
 | Portable mode | GUI detects `portable.flag` beside the executable and stores SQLite settings/history in the adjacent `data/.krb-downloader/` directory; default per-user paths remain unchanged when marker is absent | Verify writable-folder behavior and install/upgrade/data-preservation on Windows, macOS and Linux |
 | Clipboard confirmation | Not implemented | Port with explicit user confirmation, or retire |
 | Browser extension / user-initiated handoff | Not implemented in Rust candidate | Secure native messaging/loopback design and Chromium/Firefox E2E, or retire |
