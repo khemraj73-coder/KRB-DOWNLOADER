@@ -10,7 +10,7 @@ use eframe::egui;
 use std::{
     collections::{HashMap, VecDeque},
     io::{BufRead, BufReader, Read},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::mpsc::{self, Receiver, Sender},
     thread,
@@ -91,7 +91,22 @@ fn format_eta(seconds: u64) -> String {
     }
 }
 
+fn portable_history_db_path(executable: &Path) -> Option<PathBuf> {
+    let directory = executable.parent()?;
+    directory
+        .join("portable.flag")
+        .is_file()
+        .then(|| directory.join("data").join(".krb-downloader").join("history.sqlite3"))
+}
+
 fn default_history_db_path() -> PathBuf {
+    if let Some(path) = std::env::current_exe()
+        .ok()
+        .and_then(|executable| portable_history_db_path(&executable))
+    {
+        return path;
+    }
+
     #[cfg(windows)]
     {
         let base = std::env::var_os("LOCALAPPDATA")
@@ -1495,6 +1510,29 @@ impl eframe::App for DownloaderApp {
 #[cfg(test)]
 mod tests {
     use super::parse_progress_line;
+
+    #[test]
+    fn portable_marker_places_database_beside_the_application() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let directory = std::env::temp_dir().join(format!(
+            "krb-portable-mode-{}-{unique}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let executable = directory.join("KRB DOWNLOADER.exe");
+
+        assert_eq!(super::portable_history_db_path(&executable), None);
+        std::fs::write(directory.join("portable.flag"), b"").unwrap();
+        assert_eq!(
+            super::portable_history_db_path(&executable),
+            Some(directory.join("data").join(".krb-downloader").join("history.sqlite3"))
+        );
+
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 
     #[test]
     fn parses_progress_with_known_total() {
