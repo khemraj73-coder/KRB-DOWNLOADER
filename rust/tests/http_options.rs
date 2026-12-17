@@ -140,3 +140,58 @@ fn cli_routes_http_download_through_configured_proxy() {
     assert_eq!(fs::read(&destination).unwrap(), BODY);
     fs::remove_dir_all(directory).unwrap();
 }
+
+
+#[test]
+fn queue_cli_applies_custom_headers_to_each_worker_request() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/queued.bin", listener.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        let request = read_request(&mut stream);
+        assert!(request.to_ascii_lowercase().contains("x-queue: enabled"));
+        respond(stream);
+    });
+
+    let directory = test_directory("queue-headers");
+    let queue_file = directory.join("queue.txt");
+    fs::write(&queue_file, url).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_krb-downloader"))
+        .arg("--queue-file")
+        .arg(&queue_file)
+        .arg("--header")
+        .arg("X-Queue: enabled")
+        .output()
+        .unwrap();
+    server.join().unwrap();
+
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    fs::remove_dir_all(directory).unwrap();
+}
+
+#[test]
+fn queue_cli_routes_worker_requests_through_configured_proxy() {
+    let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+    let proxy_url = format!("http://{}", proxy.local_addr().unwrap());
+    let server = thread::spawn(move || {
+        let (mut stream, _) = proxy.accept().unwrap();
+        let request = read_request(&mut stream);
+        assert!(request.starts_with("GET http://example.invalid/queued.bin HTTP/"));
+        respond(stream);
+    });
+
+    let directory = test_directory("queue-proxy");
+    let queue_file = directory.join("queue.txt");
+    fs::write(&queue_file, "http://example.invalid/queued.bin\n").unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_krb-downloader"))
+        .arg("--queue-file")
+        .arg(&queue_file)
+        .arg("--proxy")
+        .arg(&proxy_url)
+        .output()
+        .unwrap();
+    server.join().unwrap();
+
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    fs::remove_dir_all(directory).unwrap();
+}
