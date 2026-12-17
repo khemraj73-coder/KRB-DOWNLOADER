@@ -1,12 +1,16 @@
 # Rust 2.x feature-parity audit
 
-Last reviewed: 2026-12-17 (candidate `c2bb1b982373c6d4d3147d9581b885f0e8ac1a15`; CI verification pending)  
+Last reviewed: 2026-12-17 (candidate `881ee4ad17788aaa5b3a103dee61b947e8d9f6fc`; CI verification pending)  
 Reference implementation: `main` (Python)  
 Candidate: `rust-v2-rewrite` (Rust 2024, alpha)
 
 This document is a migration gate, not a claim that the Rust edition is complete. The Python application remains the stable implementation until every required row is either implemented and tested in Rust or explicitly retired with a documented migration decision.
 
-## Latest candidate CI snapshot (2026-12-17)\n\nThe candidate branch head is `bfe7c53d7c1c6129d745f9b5f8569df663173c2b`. Security audit passed. Rust rewrite CI is still running on Ubuntu, Windows and macOS; all three have completed formatting successfully and are running tests. The Windows installer workflow also passed formatting and is running the Rust test step; no installer artifact or smoke-test result is confirmed yet. General Python CI is still running. These pending runs do not change the earlier verified results recorded below for candidate `dbeae899`; they must complete successfully on the current head before this candidate can be treated as verified.\n\n## Current Rust candidate
+## Latest candidate CI snapshot (2026-12-17)
+
+The current branch includes the initial Python-to-Rust importer and a compatibility fix/test for older history schemas that lack optional columns. Candidate `881ee4ad17788aaa5b3a103dee61b947e8d9f6fc` has not yet been verified by a completed CI run. Earlier CI results below apply only to their named historical candidates and must not be treated as validation of this commit.
+
+## Current Rust candidate
 
 The candidate currently contains a direct HTTP(S) streaming engine, validator-checked single-stream resume, opt-in four-worker segmented downloads for fresh files of at least 16 MiB when the server advertises byte ranges and a stable validator, retry/backoff, safe temporary-file finalization, a bounded FIFO batch queue, SQLite history/settings foundations, and an eframe/egui desktop preview. Segmented transfers validate every Content-Range, response length and resource validator; they are not yet crash-resumable. The desktop preview launches the CLI as a child process and displays byte progress, recent history, concurrency preference, a light/dark/system theme choice, and a persisted English/Nepali/Hindi selector with partial translations. Cooperative Cancel preserves resumable single-stream partial data. Pause/Resume is wired to active single-stream and segmented HTTP streams and also stops new queue admissions; cross-platform race testing remains required.
 
