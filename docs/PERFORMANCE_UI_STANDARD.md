@@ -63,6 +63,7 @@ These are goals to validate, not guarantees. If a target is missed, profile firs
 - [x] Current eframe/egui desktop preview builds as part of Rust CI on Windows, Linux, and macOS; complete manual UI QA remains outstanding.
 - [ ] Dark and light themes work without restarting.
 - [ ] Nepali/Devanagari, English, and Hindi text render correctly.
+- [x] First-run safety and alpha notice is available in English, Nepali and Hindi.
 - [ ] Keyboard navigation, focus indication, screen-reader labels, and contrast are reviewed.
 - [ ] Large download history remains responsive without rendering every row at once.
 - [ ] UI remains responsive during multiple transfers and disk activity.
