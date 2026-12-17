@@ -9,6 +9,21 @@ use std::{
 
 const BODY: &[u8] = b"header-proxy-test";
 
+// CI runners may define proxy variables globally. Keep these integration tests
+// hermetic so direct localhost requests and explicit --proxy tests exercise
+// only the proxy configuration supplied by the test itself.
+fn downloader_command() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_krb-downloader"));
+    for key in [
+        "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
+        "http_proxy", "https_proxy", "all_proxy",
+        "NO_PROXY", "no_proxy",
+    ] {
+        command.env_remove(key);
+    }
+    command
+}
+
 fn test_directory(label: &str) -> std::path::PathBuf {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -56,7 +71,7 @@ fn cli_sends_custom_headers_to_the_requested_origin() {
     let directory = test_directory("headers");
     let destination = directory.join("asset.bin");
 
-    let output = Command::new(env!("CARGO_BIN_EXE_krb-downloader"))
+    let output = downloader_command()
         .arg(&url)
         .arg("--output")
         .arg(&destination)
@@ -93,7 +108,7 @@ fn cli_blocks_cross_origin_redirects_when_custom_headers_are_configured() {
 
     let directory = test_directory("redirect");
     let destination = directory.join("asset.bin");
-    let output = Command::new(env!("CARGO_BIN_EXE_krb-downloader"))
+    let output = downloader_command()
         .arg(&source_url)
         .arg("--output")
         .arg(&destination)
@@ -126,7 +141,7 @@ fn cli_routes_http_download_through_configured_proxy() {
 
     let directory = test_directory("proxy");
     let destination = directory.join("asset.bin");
-    let output = Command::new(env!("CARGO_BIN_EXE_krb-downloader"))
+    let output = downloader_command()
         .arg("http://example.invalid/asset.bin")
         .arg("--output")
         .arg(&destination)
@@ -156,7 +171,7 @@ fn queue_cli_applies_custom_headers_to_each_worker_request() {
     let directory = test_directory("queue-headers");
     let queue_file = directory.join("queue.txt");
     fs::write(&queue_file, url).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_krb-downloader"))
+    let output = downloader_command()
         .arg("--queue-file")
         .arg(&queue_file)
         .arg("--header")
@@ -183,7 +198,7 @@ fn queue_cli_routes_worker_requests_through_configured_proxy() {
     let directory = test_directory("queue-proxy");
     let queue_file = directory.join("queue.txt");
     fs::write(&queue_file, "http://example.invalid/queued.bin\n").unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_krb-downloader"))
+    let output = downloader_command()
         .arg("--queue-file")
         .arg(&queue_file)
         .arg("--proxy")
