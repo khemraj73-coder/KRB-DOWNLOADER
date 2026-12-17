@@ -116,6 +116,7 @@ pub fn run() -> eframe::Result<()> {
 struct DownloaderApp {
     url: String,
     output: String,
+    expected_sha256: String,
     history_db: PathBuf,
     running: bool,
     max_concurrent: u8,
@@ -165,6 +166,7 @@ impl Default for DownloaderApp {
         let mut app = Self {
             url: String::new(),
             output: String::new(),
+            expected_sha256: String::new(),
             history_db,
             running: false,
             max_concurrent: settings.max_concurrent_downloads,
@@ -323,6 +325,20 @@ impl DownloaderApp {
             self.status = "Enter URLs or restore a saved queue.".to_owned();
             return;
         }
+        if !self.expected_sha256.trim().is_empty()
+            && (resume_saved || urls.len() != 1)
+        {
+            self.status = "SHA-256 verification is available for one new download only.".to_owned();
+            return;
+        }
+        let expected_sha256 = self.expected_sha256.trim().to_ascii_lowercase();
+        if !expected_sha256.is_empty()
+            && (expected_sha256.len() != 64
+                || !expected_sha256.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        {
+            self.status = "Enter a valid 64-character SHA-256 hexadecimal digest.".to_owned();
+            return;
+        }
         if !resume_saved && urls.len() > 1 && !self.output.trim().is_empty() {
             self.status = "A shared output filename cannot be used for a queue.".to_owned();
             return;
@@ -409,6 +425,9 @@ impl DownloaderApp {
                 command.arg("--resume-queue");
             } else if urls.len() == 1 {
                 command.arg(&urls[0]);
+                if !expected_sha256.is_empty() {
+                    command.arg("--expected-sha256").arg(&expected_sha256);
+                }
                 if !output.is_empty() {
                     command.arg("--output").arg(output);
                 }
@@ -1211,6 +1230,14 @@ impl eframe::App for DownloaderApp {
                 }
             }
             ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                ui.label(localized(self.language, "Expected SHA-256 (optional, single download)", "अपेक्षित SHA-256 (ऐच्छिक, एउटा डाउनलोड)", "अपेक्षित SHA-256 (वैकल्पिक, एक डाउनलोड)"));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.expected_sha256)
+                        .hint_text("64-character hexadecimal digest")
+                        .desired_width(340.0),
+                );
+            });
             ui.horizontal(|ui| {
                 ui.label(localized(self.language, "Save as (single download only)", "यस नाममा सुरक्षित गर्नुहोस्", "इस नाम से सहेजें"));
                 ui.add(
