@@ -378,6 +378,42 @@ mod tests {
     }
 
     #[test]
+    fn imports_older_history_schema_without_optional_columns() {
+        let source = temp_dir();
+        let target_dir = temp_dir();
+        let history_path = source.join("history.sqlite3");
+        let target_path = target_dir.join("rust.sqlite3");
+
+        let legacy = Connection::open(&history_path).unwrap();
+        legacy.execute_batch(
+            "CREATE TABLE downloads (
+                id TEXT PRIMARY KEY, url TEXT NOT NULL, filename TEXT NOT NULL,
+                state TEXT NOT NULL, total_bytes INTEGER,
+                downloaded_bytes INTEGER NOT NULL, created_at TEXT NOT NULL
+            );"
+        ).unwrap();
+        legacy.execute(
+            "INSERT INTO downloads(id,url,filename,state,total_bytes,downloaded_bytes,created_at)
+             VALUES('legacy-old','https://example.test/old.zip','old.zip','completed',50,50,'2025-01-01')",
+            []
+        ).unwrap();
+        drop(legacy);
+
+        let report = import_python_data(&source, &target_path).unwrap();
+        assert_eq!(report.history_imported, 1);
+        let target = Connection::open(&target_path).unwrap();
+        let (category, completed): (String, Option<String>) = target.query_row(
+            "SELECT category,completed_at FROM legacy_download_history WHERE legacy_id='legacy-old'",
+            [], |row| Ok((row.get(0)?, row.get(1)?))
+        ).unwrap();
+        assert_eq!(category, "Other");
+        assert_eq!(completed, None);
+
+        let _ = fs::remove_dir_all(source);
+        let _ = fs::remove_dir_all(target_dir);
+    }
+
+    #[test]
     fn rejects_credential_bearing_and_signed_urls() {
         assert!(sanitized_source_url("https://user:pass@example.test/a").is_none());
         assert!(sanitized_source_url("https://example.test/a?signature=private").is_none());
