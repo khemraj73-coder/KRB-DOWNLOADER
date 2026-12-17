@@ -82,6 +82,16 @@ krb-downloader --gui
 
 The current eframe/egui window supports a single HTTP(S) download or a pasted multi-URL batch, configurable worker count, saved Light/Dark/System theme, partial English/Nepali/Hindi translations, live byte progress, activity output, saved-queue restore/reorder/remove, Pause/Resume and safe Cancel controls, and recent SQLite history with refresh and confirmed clear actions. Pause suspends active HTTP response-stream consumption and prevents new queue jobs from starting; Resume continues the active stream, while cancellation syncs a validated resumable checkpoint when available. It delegates transfers to the same CLI engine and stores its default history database under `.krb-downloader/history.sqlite3` in the current working directory. This remains an alpha preview: file-picker integration, accessibility review, deeper per-item live controls, and real Windows install/uninstall QA remain outstanding.
 
+## SHA-256 verification
+
+For a single HTTP(S) download, provide the expected 64-character SHA-256 digest:
+
+```sh
+krb-downloader "https://example.test/archive.zip" --output archive.zip --expected-sha256 B94D27B9934D3E08A52E52D7DA7DABFAC484EFE37A5380EE9088F7ACE2EFCDE9
+```
+
+The digest is case-insensitive. After the transfer completes, the CLI hashes the temporary file incrementally (1 MiB read buffer) before finalizing it. A matching digest is required to publish the destination file; on mismatch, the temporary download and resume sidecar are discarded. This option is currently limited to one URL and is not yet exposed in the desktop UI or batch queue.
+
 ## Build and test
 
 ```sh
