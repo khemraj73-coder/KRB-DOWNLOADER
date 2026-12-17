@@ -454,6 +454,16 @@ mod tests {
         ).unwrap()).unwrap();
         assert_eq!(preferences["language"], "nepali");
         assert_eq!(preferences["max_concurrent_downloads"], 5);
+
+        // Verify the exact loader used by the desktop app sees imported preferences.
+        let storage = crate::storage::Storage::open(&target_path).unwrap();
+        let loaded = crate::settings::AppSettings::load(&storage).unwrap();
+        assert_eq!(loaded.language, crate::settings::UiLanguage::Nepali);
+        assert_eq!(loaded.theme, crate::settings::UiTheme::Dark);
+        assert_eq!(loaded.max_concurrent_downloads, 5);
+        assert_eq!(loaded.retry_attempts, 3);
+        assert_eq!(loaded.max_bandwidth_bytes_per_second, None);
+        drop(storage);
         drop(target);
 
         let repeated = import_python_data(&source, &target_path).unwrap();
