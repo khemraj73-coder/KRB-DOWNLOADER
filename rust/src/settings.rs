@@ -35,6 +35,8 @@ pub struct AppSettings {
     pub max_concurrent_downloads: u8,
     pub retry_attempts: u8,
     pub max_bandwidth_bytes_per_second: Option<u64>,
+    /// Optional default directory for downloads; empty keeps the current directory behavior.
+    pub download_directory: String,
 }
 
 impl Default for AppSettings {
@@ -45,6 +47,7 @@ impl Default for AppSettings {
             max_concurrent_downloads: 3,
             retry_attempts: 3,
             max_bandwidth_bytes_per_second: None,
+            download_directory: String::new(),
         }
     }
 }
@@ -123,6 +126,7 @@ mod tests {
             max_concurrent_downloads: 5,
             retry_attempts: 4,
             max_bandwidth_bytes_per_second: Some(2_000_000),
+            download_directory: "D:/Downloads".to_owned(),
         };
 
         settings.save(&storage).unwrap();
