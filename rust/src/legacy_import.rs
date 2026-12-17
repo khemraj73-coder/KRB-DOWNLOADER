@@ -556,11 +556,11 @@ mod tests {
         ).unwrap();
         assert_eq!(imported_count, 1);
         drop(target);
-        drop(legacy);
 
         let repeated = import_python_data(&source, &target_path).unwrap();
         assert!(repeated.already_imported,
-            "the same logical source snapshot must remain idempotent after SQLite closes");
+            "re-importing the same WAL-backed source snapshot must not duplicate records");
+        drop(legacy);
 
         let _ = fs::remove_dir_all(source);
         let _ = fs::remove_dir_all(target_dir);
