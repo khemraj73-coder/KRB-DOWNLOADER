@@ -1804,6 +1804,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn bandwidth_limiter_rejects_a_zero_rate() {
+        assert!(BandwidthLimiter::new(0).is_err());
+        assert!(BandwidthLimiter::new(1).is_ok());
+    }
+
+    #[test]
+    fn bandwidth_limiter_does_not_reserve_time_for_empty_chunks() {
+        let now = Instant::now();
+        let mut limiter = BandwidthLimiter {
+            bytes_per_second: 1_024,
+            next_available: now,
+        };
+
+        assert_eq!(limiter.reserve_delay(0), Duration::ZERO);
+        assert_eq!(limiter.next_available, now);
+    }
+
+    #[test]
+    fn bandwidth_limiter_reserves_one_shared_schedule_for_sequential_workers() {
+        let now = Instant::now();
+        let mut limiter = BandwidthLimiter {
+            bytes_per_second: 1_024,
+            next_available: now,
+        };
+
+        let first = limiter.reserve_delay(1_024);
+        let second = limiter.reserve_delay(1_024);
+
+        assert!(first <= Duration::from_secs(1));
+        assert!(first >= Duration::from_millis(900));
+        assert!(second <= Duration::from_secs(2));
+        assert!(second >= Duration::from_millis(1_900));
+        assert!(limiter.next_available.duration_since(now) >= Duration::from_secs(2));
+    }
+
+    #[test]
     fn validates_custom_headers_and_rejects_reserved_or_malformed_values() {
         let headers = super::parse_custom_headers(&[
             "X-Client: krb".to_owned(),
