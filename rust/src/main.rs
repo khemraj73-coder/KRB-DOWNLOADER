@@ -77,10 +77,10 @@ struct Args {
     #[arg(long, value_parser = validate_sha256_argument, conflicts_with_all = ["queue_file", "resume_queue", "clear_queue", "gui", "import_python_data_dir"])]
     expected_sha256: Option<String>,
     /// Add an HTTP header as 'Name: Value' (repeatable; never persisted)
-    #[arg(long = "header", conflicts_with_all = ["queue_file", "resume_queue", "clear_queue", "gui", "import_python_data_dir"])]
+    #[arg(long = "header", conflicts_with_all = ["clear_queue", "gui", "import_python_data_dir"])]
     headers: Vec<String>,
     /// Use an HTTP/HTTPS proxy (credentials in proxy URLs are not accepted)
-    #[arg(long, conflicts_with_all = ["queue_file", "resume_queue", "clear_queue", "gui", "import_python_data_dir"])]
+    #[arg(long, conflicts_with_all = ["clear_queue", "gui", "import_python_data_dir"])]
     proxy: Option<String>,
 }
 
@@ -818,6 +818,8 @@ async fn main() -> Result<()> {
 
         let timeout = args.timeout;
         let worker_job_by_id = job_by_id.clone();
+        let worker_headers_seed = args.headers.clone();
+        let worker_proxy_seed = args.proxy.clone();
         let history_db = args.history_db.clone();
         let worker_retry_policy = retry_policy;
         let worker_bandwidth_limiter = bandwidth_limiter.clone();
@@ -832,6 +834,8 @@ async fn main() -> Result<()> {
                     let url = url_by_id.get(&id).cloned();
                     let job = worker_job_by_id.get(&id).cloned();
                     let history_db = history_db.clone();
+                    let worker_headers = worker_headers_seed.clone();
+                    let worker_proxy = worker_proxy_seed.clone();
                     let worker_bandwidth_limiter = worker_bandwidth_limiter.clone();
                     let worker_cancellation = worker_cancellation_seed.clone();
                     let worker_pause = worker_pause_seed.clone();
@@ -851,8 +855,8 @@ async fn main() -> Result<()> {
                                 clear_queue: false,
                                 import_python_data_dir: None,
                                 expected_sha256: None,
-                                headers: Vec::new(),
-                                proxy: None,
+                                headers: worker_headers,
+                                proxy: worker_proxy,
                             },
                             worker_retry_policy,
                             worker_bandwidth_limiter,
