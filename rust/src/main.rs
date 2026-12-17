@@ -74,8 +74,14 @@ struct Args {
     #[arg(long, requires = "queue_file", value_parser = clap::value_parser!(u8).range(1..=16))]
     max_concurrent: Option<u8>,
     /// Verify the completed file against a 64-character SHA-256 hex digest (single URL only)
-    #[arg(long, value_parser = validate_sha256_argument, conflicts_with_all = ["queue_file", "resume_queue", "clear_queue", "gui", "import_python_data_dir"])]
+    #[arg(long, value_parser = validate_sha256_argument, conflicts_with_all = ["queue_file", "resume_queue", "clear_queue", "gui", "import_python_data_dir", "header", "proxy"])]
     expected_sha256: Option<String>,
+    /// Add an HTTP header as 'Name: Value' (repeatable; never persisted)
+    #[arg(long = "header", conflicts_with_all = ["queue_file", "resume_queue", "clear_queue", "gui", "import_python_data_dir"])]
+    headers: Vec<String>,
+    /// Use an HTTP/HTTPS proxy (credentials in proxy URLs are not accepted)
+    #[arg(long, conflicts_with_all = ["queue_file", "resume_queue", "clear_queue", "gui", "import_python_data_dir"])]
+    proxy: Option<String>,
 }
 
 fn validate_sha256_argument(value: &str) -> Result<String, String> {
@@ -83,6 +89,54 @@ fn validate_sha256_argument(value: &str) -> Result<String, String> {
         return Err("SHA-256 must contain exactly 64 hexadecimal characters".to_owned());
     }
     Ok(value.to_ascii_lowercase())
+}
+
+fn parse_custom_headers(values: &[String]) -> Result<reqwest::header::HeaderMap> {
+    use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+    use std::str::FromStr;
+
+    const RESERVED: &[&str] = &[
+        "host", "range", "if-range", "content-length", "transfer-encoding",
+        "connection", "proxy-authorization",
+    ];
+    let mut headers = HeaderMap::new();
+    for value in values {
+        let (raw_name, raw_value) = value
+            .split_once(':')
+            .context("Custom headers must use the format 'Name: Value'")?;
+        let name = raw_name.trim();
+        if name.is_empty() || RESERVED.iter().any(|reserved| name.eq_ignore_ascii_case(reserved)) {
+            bail!("Custom header name is empty or reserved");
+        }
+        let name = HeaderName::from_bytes(name.as_bytes())
+            .context("Custom header name is invalid")?;
+        let value = HeaderValue::from_str(raw_value.trim())
+            .context("Custom header value is invalid or contains forbidden characters")?;
+        headers.insert(name, value);
+    }
+    Ok(headers)
+}
+
+fn validate_proxy_url(raw: &str) -> Result<url::Url> {
+    let parsed = url::Url::parse(raw).context("Invalid proxy URL")?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.query().is_some()
+        || parsed.fragment().is_some()
+    {
+        bail!("Proxy must be an HTTP/HTTPS URL without embedded credentials, query, or fragment");
+    }
+    Ok(parsed)
+}
+
+fn same_origin(left: &url::Url, right: &url::Url) -> bool {
+    left.scheme() == right.scheme()
+        && left.host_str().is_some_and(|host| {
+            right.host_str().is_some_and(|other| host.eq_ignore_ascii_case(other))
+        })
+        && left.port_or_known_default() == right.port_or_known_default()
 }
 
 async fn calculate_sha256(path: &Path) -> Result<String> {
@@ -518,6 +572,8 @@ fn validate_queue_destinations(urls: &[String]) -> Result<()> {
             clear_queue: false,
             import_python_data_dir: None,
             expected_sha256: None,
+            headers: Vec::new(),
+            proxy: None,
         };
         let destination = output_path(&args, url)?;
         // Windows filesystems are normally case-insensitive. Normalize keys so
@@ -678,6 +734,8 @@ async fn main() -> Result<()> {
                         clear_queue: false,
                         import_python_data_dir: None,
                         expected_sha256: None,
+                        headers: Vec::new(),
+                        proxy: None,
                     },
                     &url,
                 )?;
@@ -793,6 +851,8 @@ async fn main() -> Result<()> {
                                 clear_queue: false,
                                 import_python_data_dir: None,
                                 expected_sha256: None,
+                                headers: Vec::new(),
+                                proxy: None,
                             },
                             worker_retry_policy,
                             worker_bandwidth_limiter,
@@ -1161,21 +1221,37 @@ async fn download_one(
         None
     };
 
-    let client = reqwest::Client::builder()
+    let custom_headers = parse_custom_headers(&args.headers)?;
+    let has_custom_headers = !custom_headers.is_empty();
+    let mut client_builder = reqwest::Client::builder()
         .timeout(Duration::from_secs(args.timeout.clamp(1, 600)))
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
             if attempt.previous().iter().any(|url| url.scheme() == "https")
                 && attempt.url().scheme() != "https"
             {
                 attempt.error("HTTPS-to-HTTP redirect blocked")
+            } else if has_custom_headers
+                && attempt.previous().last().is_some_and(|previous| !same_origin(previous, attempt.url()))
+            {
+                // Arbitrary user headers may contain credentials. Never forward them
+                // to another origin, even when their names are not recognizable.
+                attempt.error("Cross-origin redirect blocked while custom headers are configured")
             } else if attempt.previous().len() >= 10 {
                 attempt.stop()
             } else {
                 attempt.follow()
             }
         }))
-        .user_agent(concat!("KRB-DOWNLOADER/", env!("CARGO_PKG_VERSION")))
-        .build()?;
+        .user_agent(concat!("KRB-DOWNLOADER/", env!("CARGO_PKG_VERSION")));
+
+    if !custom_headers.is_empty() {
+        client_builder = client_builder.default_headers(custom_headers);
+    }
+    if let Some(proxy) = &args.proxy {
+        let proxy_url = validate_proxy_url(proxy)?;
+        client_builder = client_builder.proxy(reqwest::Proxy::all(proxy_url.as_str())?);
+    }
+    let client = client_builder.build()?;
 
     if args.expected_sha256.is_none() && !temporary.exists() && !sidecar.exists() {
         match download_segmented(
@@ -1675,6 +1751,37 @@ async fn download_one(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn validates_custom_headers_and_rejects_reserved_or_malformed_values() {
+        let headers = super::parse_custom_headers(&[
+            "X-Client: krb".to_owned(),
+            "Authorization: Bearer example".to_owned(),
+        ]).unwrap();
+        assert_eq!(headers.get("x-client").unwrap(), "krb");
+        assert_eq!(headers.get("authorization").unwrap(), "Bearer example");
+        assert!(super::parse_custom_headers(&["Range: bytes=0-10".to_owned()]).is_err());
+        assert!(super::parse_custom_headers(&["Bad Header: value".to_owned()]).is_err());
+        assert!(super::parse_custom_headers(&["X-Test: bad\\r\\nInjected: yes".to_owned()]).is_err());
+    }
+
+    #[test]
+    fn validates_proxy_urls_without_embedded_secrets() {
+        assert!(super::validate_proxy_url("http://127.0.0.1:8080").is_ok());
+        assert!(super::validate_proxy_url("https://proxy.example:8443").is_ok());
+        assert!(super::validate_proxy_url("http://user:secret@127.0.0.1:8080").is_err());
+        assert!(super::validate_proxy_url("socks5://127.0.0.1:1080").is_err());
+        assert!(super::validate_proxy_url("http://127.0.0.1:8080/?token=secret").is_err());
+    }
+
+    #[test]
+    fn custom_headers_block_cross_origin_redirects() {
+        let a = url::Url::parse("https://example.com/file").unwrap();
+        let b = url::Url::parse("https://cdn.example.net/file").unwrap();
+        let same = url::Url::parse("https://example.com/other").unwrap();
+        assert!(!super::same_origin(&a, &b));
+        assert!(super::same_origin(&a, &same));
+    }
 
     #[tokio::test]
     async fn pause_gate_waits_until_resume_signal() {
