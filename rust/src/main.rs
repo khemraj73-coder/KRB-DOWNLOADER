@@ -43,10 +43,10 @@ use tokio::{
 )]
 struct Args {
     /// Launch the native desktop interface
-    #[arg(long, conflicts_with_all = ["url", "queue_file", "resume_queue", "clear_queue"])]
+    #[arg(long, conflicts_with_all = ["url", "queue_file", "resume_queue", "clear_queue", "import_python_data_dir"])]
     gui: bool,
     /// HTTP or HTTPS URL to download
-    #[arg(required_unless_present_any = ["queue_file", "gui", "resume_queue", "clear_queue"], conflicts_with_all = ["queue_file", "resume_queue", "clear_queue"])]
+    #[arg(required_unless_present_any = ["queue_file", "gui", "resume_queue", "clear_queue", "import_python_data_dir"], conflicts_with_all = ["queue_file", "resume_queue", "clear_queue", "import_python_data_dir"])]
     url: Option<String>,
     /// Output file path (defaults to the URL filename)
     #[arg(short, long)]
@@ -58,7 +58,7 @@ struct Args {
     #[arg(long)]
     history_db: Option<PathBuf>,
     /// Text file containing one HTTP(S) URL per line (# comments are ignored)
-    #[arg(long, conflicts_with_all = ["url", "resume_queue", "clear_queue"])]
+    #[arg(long, conflicts_with_all = ["url", "resume_queue", "clear_queue", "import_python_data_dir"])]
     queue_file: Option<PathBuf>,
     /// Restore and continue the last persisted queue (requires --history-db)
     #[arg(long, requires = "history_db", conflicts_with_all = ["url", "queue_file", "clear_queue", "gui"])]
