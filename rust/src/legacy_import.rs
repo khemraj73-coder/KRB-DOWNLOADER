@@ -205,11 +205,13 @@ pub fn import_python_data(
         &backup_directory.join("settings.json"),
         &backup_directory.join("history.sqlite3"),
     )?;
-    let settings = load_python_settings(&settings_path)?;
+    let settings_snapshot = backup_directory.join("settings.json");
+    let history_snapshot = backup_directory.join("history.sqlite3");
+    let settings = load_python_settings(&settings_snapshot)?;
 
     let history = if history_path.exists() {
-        let source = Connection::open_with_flags(&history_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .context("Could not open Python history database")?;
+        let source = Connection::open_with_flags(&history_snapshot, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .context("Could not open backed-up Python history snapshot")?;
         let columns = table_columns(&source, "downloads")?;
         let required = ["id", "url", "filename", "state", "total_bytes", "downloaded_bytes", "created_at"];
         if required.iter().any(|column| !columns.contains(*column)) {
