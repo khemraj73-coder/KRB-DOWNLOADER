@@ -357,7 +357,13 @@ impl DownloaderApp {
             .and_then(|storage| storage.list_history(10_000))
             .map(|entries| entries.iter().map(|entry| entry.id).max().unwrap_or(0))
             .unwrap_or(0);
-        self.queue_total_items = if resume_saved { 0 } else if self.queue_mode { urls.len() } else { 0 };
+        self.queue_total_items = if resume_saved {
+            self.saved_queue.len()
+        } else if self.queue_mode {
+            urls.len()
+        } else {
+            0
+        };
         self.queue_started_items = 0;
         self.queue_completed_items = 0;
         self.queue_failed_items = 0;
@@ -1044,12 +1050,16 @@ impl DownloaderApp {
                     });
                 }
                 UiEvent::Finished(message) => {
+                    if self.queue_mode {
+                        // Capture the final persisted states before stopping live polling.
+                        self.queue_last_refresh = None;
+                        self.refresh_queue_metrics();
+                    }
                     self.running = false;
                     self.cancel_file = None;
                     self.cancel_requested = false;
                     self.pause_file = None;
                     self.pause_requested = false;
-                    self.queue_mode = false;
                     self.status = message.clone();
                     self.push_log(message);
                     self.refresh_history();
