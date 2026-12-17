@@ -47,14 +47,17 @@ fn read_request(stream: &mut TcpStream) -> String {
     String::from_utf8(request).unwrap()
 }
 
-fn respond(mut stream: TcpStream) {
+fn respond_for_request(mut stream: TcpStream, request: &str) {
     write!(
         stream,
         "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         BODY.len()
     )
     .unwrap();
-    stream.write_all(BODY).unwrap();
+    // HEAD responses advertise the GET body length but must not send a body.
+    if !request.starts_with("HEAD ") {
+        stream.write_all(BODY).unwrap();
+    }
 }
 
 #[test]
@@ -62,11 +65,13 @@ fn cli_sends_custom_headers_to_the_requested_origin() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/asset.bin", listener.local_addr().unwrap());
     let server = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let request = read_request(&mut stream);
-        assert!(request.to_ascii_lowercase().contains("authorization: bearer test-token"));
-        assert!(request.to_ascii_lowercase().contains("x-client: krb"));
-        respond(stream);
+        for _ in 0..2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let request = read_request(&mut stream);
+            assert!(request.to_ascii_lowercase().contains("authorization: bearer test-token"));
+            assert!(request.to_ascii_lowercase().contains("x-client: krb"));
+            respond_for_request(stream, &request);
+        }
     });
     let directory = test_directory("headers");
     let destination = directory.join("asset.bin");
@@ -133,10 +138,13 @@ fn cli_routes_http_download_through_configured_proxy() {
     let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
     let proxy_url = format!("http://{}", proxy.local_addr().unwrap());
     let server = thread::spawn(move || {
-        let (mut stream, _) = proxy.accept().unwrap();
-        let request = read_request(&mut stream);
-        assert!(request.starts_with("GET http://example.invalid/asset.bin HTTP/"));
-        respond(stream);
+        for index in 0..2 {
+            let (mut stream, _) = proxy.accept().unwrap();
+            let request = read_request(&mut stream);
+            let method = if index == 0 { "HEAD" } else { "GET" };
+            assert!(request.starts_with(&format!("{method} http://example.invalid/asset.bin HTTP/")));
+            respond_for_request(stream, &request);
+        }
     });
 
     let directory = test_directory("proxy");
@@ -162,10 +170,12 @@ fn queue_cli_applies_custom_headers_to_each_worker_request() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}/queued.bin", listener.local_addr().unwrap());
     let server = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let request = read_request(&mut stream);
-        assert!(request.to_ascii_lowercase().contains("x-queue: enabled"));
-        respond(stream);
+        for _ in 0..2 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let request = read_request(&mut stream);
+            assert!(request.to_ascii_lowercase().contains("x-queue: enabled"));
+            respond_for_request(stream, &request);
+        }
     });
 
     let directory = test_directory("queue-headers");
@@ -189,10 +199,13 @@ fn queue_cli_routes_worker_requests_through_configured_proxy() {
     let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
     let proxy_url = format!("http://{}", proxy.local_addr().unwrap());
     let server = thread::spawn(move || {
-        let (mut stream, _) = proxy.accept().unwrap();
-        let request = read_request(&mut stream);
-        assert!(request.starts_with("GET http://example.invalid/queued.bin HTTP/"));
-        respond(stream);
+        for index in 0..2 {
+            let (mut stream, _) = proxy.accept().unwrap();
+            let request = read_request(&mut stream);
+            let method = if index == 0 { "HEAD" } else { "GET" };
+            assert!(request.starts_with(&format!("{method} http://example.invalid/queued.bin HTTP/")));
+            respond_for_request(stream, &request);
+        }
     });
 
     let directory = test_directory("queue-proxy");
