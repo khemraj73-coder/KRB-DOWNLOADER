@@ -128,8 +128,8 @@ fn queue_cli_verifies_each_item_against_sha256_manifest() {
     let directory = test_directory("queue-match");
     let queue_file = directory.join("queue.txt");
     let manifest = directory.join("checksums.txt");
-    fs::write(&queue_file, format!("{url}\\n")).unwrap();
-    fs::write(&manifest, format!("{SHA256_HELLO}\\n")).unwrap();
+    fs::write(&queue_file, format!("{url}\n")).unwrap();
+    fs::write(&manifest, format!("{SHA256_HELLO}\n")).unwrap();
 
     let output = downloader_command()
         .arg("--queue-file")
@@ -154,8 +154,8 @@ fn queue_cli_rejects_an_item_when_sha256_manifest_does_not_match() {
     let directory = test_directory("queue-mismatch");
     let queue_file = directory.join("queue.txt");
     let manifest = directory.join("checksums.txt");
-    fs::write(&queue_file, format!("{url}\\n")).unwrap();
-    fs::write(&manifest, format!("{}\\n", "0".repeat(64))).unwrap();
+    fs::write(&queue_file, format!("{url}\n")).unwrap();
+    fs::write(&manifest, format!("{}\n", "0".repeat(64))).unwrap();
 
     let output = downloader_command()
         .arg("--queue-file")
