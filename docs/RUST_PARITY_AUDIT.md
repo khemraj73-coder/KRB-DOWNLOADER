@@ -1,6 +1,6 @@
 # Rust 2.x feature-parity audit
 
-Last reviewed: 2026-12-17 (candidate head `b926073356486d08ab7bd41616654c42454f97d7`)  
+Last reviewed: 2026-12-17 (includes first-run onboarding implementation; CI must be checked against the latest PR head)  
 Reference implementation: `main` (Python)  
 Candidate: `rust-v2-rewrite` (Rust 2024, alpha)
 
@@ -8,7 +8,7 @@ This document is a migration gate, not a claim that the Rust edition is complete
 
 ## Latest candidate CI snapshot (2026-12-17)
 
-Current branch head: `c686a203dc321144f7cc47973ebbe0c37fd60f48`. For this exact head, Pull Request Rust rewrite CI is pending with no jobs reported yet (run `50000061363`); Pull Request General CI is pending with no jobs reported yet (run `50000061145`). Pull Request Security Audit is in progress (run `50000061081`): the Python dependency vulnerability audit has passed and CodeQL analysis is still running. Push-triggered General CI is pending (run `50000054001`), and push-triggered Security Audit is in progress (run `50000053997`) with dependency audit passed and CodeQL running. Therefore no exact-head Rust test, Clippy or release-build pass is claimed. No Windows installer run has been verified for this exact head. Earlier successful CI runs apply only to their recorded older commits and must not be treated as validation of this head. Automated checks do not replace manual product, installer, migration, accessibility, performance or security review.
+The workflow status is intentionally not frozen in this audit because every new commit starts a new validation cycle. Use the live checks on PR #2 to confirm that Rust tests, Clippy, release builds, general CI, security analysis and Windows packaging have completed for the exact current head. Do not treat results from earlier commits as evidence for a newer candidate. No stable release is permitted until the current-head CI and the manual product, installer, migration, accessibility, performance and security gates are all verified.
 
 The candidate includes snapshot-consistent Python data migration: SQLite Online Backup snapshots (including committed WAL content) are fingerprinted and the importer reads from those same snapshots, with source-preservation, overwrite-protection, older-schema, nested-target-path, WAL and typed-settings regression tests. Manual Windows GUI/install-upgrade/data-preservation QA remains outstanding.
 
