@@ -380,6 +380,10 @@ impl DownloaderApp {
         let download_directory = self.download_directory.trim().to_owned();
         if !download_directory.is_empty() {
             let directory = PathBuf::from(&download_directory);
+            if !directory.is_absolute() {
+                self.status = "Enter an absolute download folder path.".to_owned();
+                return;
+            }
             if let Err(error) = std::fs::create_dir_all(&directory) {
                 self.status = format!("Could not create download directory: {error}");
                 return;
