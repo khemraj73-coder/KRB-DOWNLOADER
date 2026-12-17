@@ -60,7 +60,23 @@ For a single direct HTTP(S) download, provide the expected SHA-256 digest to ver
 krb-downloader "https://example.test/archive.zip" --output archive.zip --expected-sha256 b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9
 ```
 
-The digest must be exactly 64 hexadecimal characters. Verification reads the temporary file in bounded 1 MiB chunks rather than loading the whole download into memory. A mismatch discards the unverified temporary file and marks the history entry as failed; the destination is never published. Segmented multi-connection mode is bypassed when an expected digest is supplied so verification runs against one complete temporary file. The desktop GUI exposes a digest field for a single new download; queue-wide verification is not yet exposed.
+The digest must be exactly 64 hexadecimal characters. Verification reads the temporary file in bounded 1 MiB chunks rather than loading the whole download into memory. A mismatch discards the unverified temporary file and marks the history entry as failed; the destination is never published. Segmented multi-connection mode is bypassed when an expected digest is supplied so verification runs against one complete temporary file. The desktop GUI exposes a digest field for a single new download; queue-wide verification is currently available in the CLI.
+
+For a queue, create a checksum manifest with one entry per non-comment URL line in the queue file, in the same order. Each entry must be a 64-character SHA-256 digest, or a single hyphen (`-`) when that item should not be checked:
+
+```text
+b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9
+-
+2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824
+```
+
+Run the queue with:
+
+```sh
+krb-downloader --queue-file urls.txt --queue-sha256-file checksums.txt
+```
+
+The manifest entry count must exactly match the queue job count. The same option works with `--resume-queue --history-db <path>`; in that case, entries must match the currently pending restored jobs in their saved FIFO order. Checksum manifests are read at run time and are never stored in SQLite. A mismatch discards that item's unverified temporary download and marks the item failed; other queue workers continue normally.
 
 ## Custom HTTP headers and proxy
 
