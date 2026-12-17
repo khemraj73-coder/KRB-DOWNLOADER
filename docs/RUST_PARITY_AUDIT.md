@@ -1,6 +1,6 @@
 # Rust 2.x feature-parity audit
 
-Last reviewed: 2026-12-17 (latest GUI candidate `90d611ad2eeeecd2e0b2979eed4ec88460b9c785`; CI validation pending)  
+Last reviewed: 2026-12-17 (latest validated candidate `b5ea639505d45ca3bc5f085612e941074f6027db`)  
 Reference implementation: `main` (Python)  
 Candidate: `rust-v2-rewrite` (Rust 2024, alpha)
 
@@ -8,11 +8,11 @@ This document is a migration gate, not a claim that the Rust edition is complete
 
 ## Latest candidate CI snapshot (2026-12-17)
 
-The current branch includes the initial Python-to-Rust importer and a compatibility fix/test for older history schemas that lack optional columns. Candidate `2340de398607388b610a1687f156df10224f917b` passed the Rust rewrite CI matrix: formatting, all-target tests, Clippy with warnings denied, and optimized release builds on Ubuntu, Windows and macOS (run `49985718339`). General CI passed (run `49985718384`) and Security Audit passed (run `49985718508`). These are automated checks only; they do not replace manual product, installer, migration, accessibility, performance or security review. The earlier run `49985387555` was cancelled and is not counted as a pass.
+Exact candidate `b5ea639505d45ca3bc5f085612e941074f6027db` passed Rust rewrite CI on Ubuntu, Windows and macOS (run `49988624287`), general CI including Python 3.12–3.15 and Windows packaging build (run `49988624562`), and Security Audit including CodeQL and dependency vulnerability audit (run `49988624295`). The Windows installer workflow passed on earlier GUI candidate `90d611ad2eeeecd2e0b2979eed4ec88460b9c785` (run `49988554804`), not on the exact latest candidate; do not treat that as latest-head installer validation. These automated checks do not replace manual product, installer, migration, accessibility, performance or security review.
 
 ## Current Rust candidate
 
-The latest GUI candidate adds queue-wide aggregate byte totals, combined speed and ETA when every queue item has a known size, per-item status/byte progress, and preserves the final queue summary after completion. Resumed saved queues now initialize their expected item count from the saved descriptors. These changes are committed in `1a42a325` (`1a42a325a4884d379df37323f75d0ce3f4218068`), `ef90399c` (`ef90399c0d8aebe314389863d26b3276fd81d3d0`) and `90d611ad` (`90d611ad2eeeecd2e0b2979eed4ec88460b9c785`). The exact latest candidate's Rust CI, general CI, security audit and Windows installer workflows are pending/in progress; no pass is claimed yet.
+The latest GUI candidate retains queue-wide aggregate byte totals, combined speed and conditional ETA, per-item status/byte progress, and final queue summaries. The latest candidate also includes snapshot-consistent Python data migration: SQLite Online Backup snapshots (including committed WAL content) are fingerprinted and the importer reads from those same snapshots, with source-preservation, overwrite-protection, older-schema, nested-target-path, WAL and typed-settings regression tests. The exact latest candidate `b5ea639505d45ca3bc5f085612e941074f6027db` has passing Rust, general and security CI as listed above. Manual Windows GUI/install-upgrade/data-preservation QA remains outstanding.
 
 The candidate currently contains a direct HTTP(S) streaming engine, validator-checked single-stream resume, opt-in four-worker segmented downloads for fresh files of at least 16 MiB when the server advertises byte ranges and a stable validator, retry/backoff, safe temporary-file finalization, a bounded FIFO batch queue, SQLite history/settings foundations, and an eframe/egui desktop preview. Segmented transfers validate every Content-Range, response length and resource validator; they are not yet crash-resumable. The desktop preview launches the CLI as a child process and displays byte progress, recent history, concurrency preference, a light/dark/system theme choice, and a persisted English/Nepali/Hindi selector with partial translations. Cooperative Cancel preserves resumable single-stream partial data. Pause/Resume is wired to active single-stream and segmented HTTP streams and also stops new queue admissions; cross-platform race testing remains required.
 
@@ -55,7 +55,7 @@ The CLI now exposes `--resume-queue` and `--clear-queue` when `--history-db` is 
 - [x] Implement one-way import of Python settings and SQLite history with backup, transactional target writes, idempotency, secret filtering, CLI invocation and GUI-visible imported history. [ ] Verify restore/rollback and broaden tests against real-format fixtures.
 - [x] Commit `rust/Cargo.lock`; locked dependency resolution and reproducible builds passed on candidate `dbeae899`.
 - [x] Pass Rust format, all-target tests, Clippy with warnings denied, and release-build jobs on Windows, macOS and Linux for exact candidate `2340de398607388b610a1687f156df10224f917b` (Rust rewrite CI run `49985718339`). General CI (run `49985718384`) and Security Audit (run `49985718508`) also passed for this candidate.
-- [x] Build the Windows x64 installer, run automated install/uninstall smoke test, and generate SHA-256 checksums on candidate `dbeae899` (workflow run `49851531142`). The artifact is an unsigned alpha build; this does not replace manual QA.
+- [x] Build the Windows x64 installer, run automated install/uninstall smoke test, and generate SHA-256 checksums on candidate `90d611ad2eeeecd2e0b2979eed4ec88460b9c785` (workflow run `49988554804`). This is not the exact latest candidate `b5ea6395`; the artifact is an unsigned alpha build and does not replace manual QA.
 - [ ] Complete manual Windows 10/11 GUI smoke tests, upgrade/data-preservation checks, keyboard/accessibility/HiDPI review and maintainer sign-off.
 - [ ] Complete browser extension E2E and protocol interoperability tests if those capabilities are retained.
 - [ ] Benchmark startup, idle RAM, active RAM, CPU and throughput against the Python baseline on the same hardware and workload.
