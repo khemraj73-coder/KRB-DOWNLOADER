@@ -52,6 +52,16 @@ krb-downloader --clear-queue --history-db "$HOME/.local/share/krb-downloader/his
 
 Queue files do not accept a shared `--output` path; each URL determines its own sanitized filename. If two URLs resolve to the same destination filename, the existing destination-conflict protection prevents overwriting. When `--history-db` is supplied, the CLI now saves queue order, concurrency and matching job descriptors together in one SQLite setting. The scheduler checkpoints after worker admission and each terminal transition, so a process restart can restore unfinished jobs in FIFO order and rely on the download engine's validator-checked partial-file resume. Use `--resume-queue --history-db <path>` to continue the saved queue, or `--clear-queue --history-db <path>` to discard it. Query-bearing/signed URLs are still downloaded normally, but that entire queue is deliberately excluded from restart persistence so access tokens are never stored. The desktop GUI also restores the saved queue on launch, exposes reorder/remove actions for queued items, and can resume the saved work.
 
+## SHA-256 verification
+
+For a single direct HTTP(S) download, provide the expected SHA-256 digest to verify the completed temporary file before it is atomically published:
+
+```sh
+krb-downloader "https://example.test/archive.zip" --output archive.zip --expected-sha256 b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9
+```
+
+The digest must be exactly 64 hexadecimal characters. Verification reads the temporary file in bounded 1 MiB chunks rather than loading the whole download into memory. A mismatch discards the unverified temporary file and marks the history entry as failed; the destination is never published. Segmented multi-connection mode is bypassed when an expected digest is supplied so verification runs against one complete temporary file. Queue-wide and GUI checksum entry are not yet exposed.
+
 ## SQLite history
 
 History is opt-in. Example:
