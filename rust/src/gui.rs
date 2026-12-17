@@ -130,6 +130,7 @@ struct DownloaderApp {
     expected_sha256: String,
     custom_headers: String,
     proxy_url: String,
+    download_directory: String,
     history_db: PathBuf,
     running: bool,
     max_concurrent: u8,
@@ -184,6 +185,7 @@ impl Default for DownloaderApp {
             expected_sha256: String::new(),
             custom_headers: String::new(),
             proxy_url: String::new(),
+            download_directory: settings.download_directory.clone(),
             history_db,
             running: false,
             max_concurrent: settings.max_concurrent_downloads,
@@ -241,6 +243,7 @@ impl DownloaderApp {
             } else {
                 Some(self.bandwidth_limit_kib.saturating_mul(1024))
             };
+            settings.download_directory = self.download_directory.trim().to_owned();
             settings.theme = self.theme;
             settings.language = self.language;
             settings.save(&storage)
@@ -374,6 +377,18 @@ impl DownloaderApp {
             return;
         }
         let proxy_url = self.proxy_url.trim().to_owned();
+        let download_directory = self.download_directory.trim().to_owned();
+        if !download_directory.is_empty() {
+            let directory = PathBuf::from(&download_directory);
+            if let Err(error) = std::fs::create_dir_all(&directory) {
+                self.status = format!("Could not create download directory: {error}");
+                return;
+            }
+            if !directory.is_dir() {
+                self.status = "Download directory path is not a directory.".to_owned();
+                return;
+            }
+        }
         if !resume_saved && urls.len() > 1 && !self.output.trim().is_empty() {
             self.status = "A shared output filename cannot be used for a queue.".to_owned();
             return;
@@ -461,6 +476,9 @@ impl DownloaderApp {
             }
             if !proxy_url.is_empty() {
                 command.arg("--proxy").arg(&proxy_url);
+            }
+            if !download_directory.is_empty() {
+                command.env("KRB_DOWNLOADER_DOWNLOAD_DIR", &download_directory);
             }
             if resume_saved {
                 command.arg("--resume-queue");
@@ -619,6 +637,12 @@ impl DownloaderApp {
                 }
             });
             ui.label(localized(self.language, "The limit is shared by the active download workers.", "यो सीमा सक्रिय डाउनलोड कार्यकर्ताहरूमा साझा हुन्छ।", "यह सीमा सक्रिय डाउनलोड वर्करों के बीच साझा होती है।"));
+            ui.add_space(6.0);
+            ui.label(localized(self.language, "Default download folder (leave empty for current folder)", "पूर्वनिर्धारित डाउनलोड फोल्डर (खाली छोडे हालको फोल्डर)", "डिफ़ॉल्ट डाउनलोड फ़ोल्डर (खाली छोड़ने पर वर्तमान फ़ोल्डर)"));
+            if ui.add_enabled(!self.running, egui::TextEdit::singleline(&mut self.download_directory).hint_text("C:/Users/Name/Downloads")).changed() {
+                self.persist_preferences();
+            }
+            ui.label(localized(self.language, "Enter a full folder path. The folder is created automatically when a download starts.", "पूरा फोल्डर पथ लेख्नुहोस्। डाउनलोड सुरु हुँदा फोल्डर आफैँ बनाइन्छ।", "पूरा फ़ोल्डर पथ दर्ज करें। डाउनलोड शुरू होने पर फ़ोल्डर अपने-आप बनाया जाएगा।"));
         });
         ui.add_space(8.0);
         ui.group(|ui| {
@@ -696,6 +720,7 @@ impl DownloaderApp {
             self.max_concurrent = defaults.max_concurrent_downloads;
             self.retry_attempts = defaults.retry_attempts;
             self.bandwidth_limit_kib = 0;
+            self.download_directory.clear();
             self.theme = defaults.theme;
             self.language = defaults.language;
             self.persist_preferences();
