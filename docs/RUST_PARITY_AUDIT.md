@@ -1,6 +1,6 @@
 # Rust 2.x feature-parity audit
 
-Last reviewed: 2026-12-17 (current branch adds GUI SHA-256 validation and per-download GUI/CLI custom headers and HTTP/HTTPS proxy support; exact-head CI pending)  
+Last reviewed: 2026-12-17 (current branch also adds a persistent default download-folder setting shared by GUI and CLI child process; exact-head CI pending)  
 Reference implementation: `main` (Python)  
 Candidate: `rust-v2-rewrite` (Rust 2024, alpha)
 
@@ -38,11 +38,11 @@ The CLI now exposes `--resume-queue` and `--clear-queue` when `--history-db` is 
 | Nepali / English / Hindi interface | Persisted language selector and initial translations for core controls/history; coverage is partial | Translate and linguistically review every user-facing screen in all three languages |
 | Dark / light themes | Theme selector and persistence foundation implemented | Verify actual system-theme behavior and all UI states |
 | Download history | SQLite history foundation, recent-history panel, CLI-driven Python history import, pre-import backup, and sanitized legacy records visible in the GUI history | Validate restore/rollback, broaden fixtures, and complete retention policy |
-| Persistent settings | Typed SQLite settings foundation and one-way sanitized Python settings import via CLI implemented | Validate restore/rollback and expose all supported settings in UI |
+| Persistent settings | Typed SQLite settings foundation and one-way sanitized Python settings import via CLI implemented; GUI exposes concurrency, retry, global bandwidth limit, theme, language and default download folder | Validate restore/rollback and verify settings migration with real user data |
 | Pause / resume / cancel controls | Cooperative Cancel plus Pause/Resume for active single-stream and segmented HTTP transfers; queue admission also pauses | Verify signal, cancellation and checkpoint races on Windows, macOS and Linux; verify that segmented cancellation never leaves an unrecoverable temp file |
 | Schedule windows | Not implemented | Port schedule engine and test timezone, DST and restart behavior |
-| Global speed limit | Settings/engine foundation exists; no complete UI control | End-to-end enforcement and UI setting, or retire explicitly |
-| First-run setup / disclaimer / folder selection | Not implemented in Rust preview | Port and test onboarding and destination selection |
+| Global speed limit | GUI setting persisted in SQLite and shared by active transfer workers | Exact-head cross-platform enforcement and race tests |
+| Default download folder | GUI Settings accepts a persistent full folder path; creates and validates the directory at download start; applies it to single downloads and queue jobs through the shared CLI engine | Add native folder picker and first-run onboarding/disclaimer; verify Windows/macOS/Linux paths and permissions |
 | Clipboard confirmation | Not implemented | Port with explicit user confirmation, or retire |
 | Browser extension / user-initiated handoff | Not implemented in Rust candidate | Secure native messaging/loopback design and Chromium/Firefox E2E, or retire |
 | Windows executable and installer | Windows x64 binary and Inno Setup per-user installer built; automated install/uninstall smoke test and SHA-256 artifact generation passed on candidate `dbeae899`; signing and manual Windows 10/11 install/upgrade/data-preservation QA remain unverified | Complete manual clean install/upgrade/uninstall and data-preservation QA; document unsigned status or sign binaries |
