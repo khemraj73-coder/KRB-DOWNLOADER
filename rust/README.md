@@ -60,7 +60,20 @@ For a single direct HTTP(S) download, provide the expected SHA-256 digest to ver
 krb-downloader "https://example.test/archive.zip" --output archive.zip --expected-sha256 b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9
 ```
 
-The digest must be exactly 64 hexadecimal characters. Verification reads the temporary file in bounded 1 MiB chunks rather than loading the whole download into memory. A mismatch discards the unverified temporary file and marks the history entry as failed; the destination is never published. Segmented multi-connection mode is bypassed when an expected digest is supplied so verification runs against one complete temporary file. Queue-wide and GUI checksum entry are not yet exposed.
+The digest must be exactly 64 hexadecimal characters. Verification reads the temporary file in bounded 1 MiB chunks rather than loading the whole download into memory. A mismatch discards the unverified temporary file and marks the history entry as failed; the destination is never published. Segmented multi-connection mode is bypassed when an expected digest is supplied so verification runs against one complete temporary file. The desktop GUI exposes a digest field for a single new download; queue-wide verification is not yet exposed.
+
+## Custom HTTP headers and proxy
+
+For direct HTTP(S) downloads, the CLI accepts repeatable custom request headers and an optional HTTP/HTTPS proxy:
+
+```sh
+krb-downloader "https://example.test/archive.zip" --header "Authorization: Bearer YOUR_TOKEN" --header "X-Client: krb"
+krb-downloader "https://example.test/archive.zip" --proxy "http://127.0.0.1:8080"
+```
+
+Header values are validated and never written to SQLite history or resume metadata. Reserved transport headers (including Host, Range, If-Range and Content-Length) are rejected. Because arbitrary custom headers may contain credentials, redirects to a different origin are blocked whenever custom headers are configured; HTTPS-to-HTTP redirects remain blocked in all cases. Use care when passing secrets on command lines because the operating system may expose process arguments.
+
+Proxy URLs must use HTTP or HTTPS and cannot contain embedded credentials, query parameters or fragments. Proxy URLs and headers are not persisted. These options are currently CLI-only and apply to a single download; queue and desktop settings integration remains outstanding.
 
 ## SQLite history
 
@@ -90,7 +103,7 @@ For a single HTTP(S) download, provide the expected 64-character SHA-256 digest:
 krb-downloader "https://example.test/archive.zip" --output archive.zip --expected-sha256 B94D27B9934D3E08A52E52D7DA7DABFAC484EFE37A5380EE9088F7ACE2EFCDE9
 ```
 
-The digest is case-insensitive. After the transfer completes, the CLI hashes the temporary file incrementally (1 MiB read buffer) before finalizing it. A matching digest is required to publish the destination file; on mismatch, the temporary download and resume sidecar are discarded. This option is currently limited to one URL and is not yet exposed in the desktop UI or batch queue.
+The digest is case-insensitive. After the transfer completes, the CLI hashes the temporary file incrementally (1 MiB read buffer) before finalizing it. A matching digest is required to publish the destination file; on mismatch, the temporary download and resume sidecar are discarded. This option is currently limited to one new download. The desktop GUI exposes a digest field; batch-queue verification is not yet exposed.
 
 ## Build and test
 
