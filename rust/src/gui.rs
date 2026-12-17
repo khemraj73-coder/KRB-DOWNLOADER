@@ -133,6 +133,8 @@ struct DownloaderApp {
     history_db: PathBuf,
     running: bool,
     max_concurrent: u8,
+    retry_attempts: u8,
+    bandwidth_limit_kib: u64,
     theme: UiTheme,
     language: UiLanguage,
     page: usize,
@@ -185,6 +187,8 @@ impl Default for DownloaderApp {
             history_db,
             running: false,
             max_concurrent: settings.max_concurrent_downloads,
+            retry_attempts: settings.retry_attempts,
+            bandwidth_limit_kib: settings.max_bandwidth_bytes_per_second.unwrap_or(0) / 1024,
             theme: settings.theme,
             language: settings.language,
             page: 0,
@@ -231,6 +235,12 @@ impl DownloaderApp {
         match Storage::open(&self.history_db).and_then(|storage| {
             let mut settings = AppSettings::load(&storage)?;
             settings.max_concurrent_downloads = self.max_concurrent;
+            settings.retry_attempts = self.retry_attempts;
+            settings.max_bandwidth_bytes_per_second = if self.bandwidth_limit_kib == 0 {
+                None
+            } else {
+                Some(self.bandwidth_limit_kib.saturating_mul(1024))
+            };
             settings.theme = self.theme;
             settings.language = self.language;
             settings.save(&storage)
@@ -596,6 +606,19 @@ impl DownloaderApp {
                 "धेरै Workers प्रयोग गर्दा नेटवर्क र प्रणालीका स्रोत बढी प्रयोग हुन सक्छन्।",
                 "अधिक Workers से नेटवर्क और सिस्टम संसाधन अधिक उपयोग हो सकते हैं।",
             ));
+            ui.horizontal(|ui| {
+                ui.label(localized(self.language, "Retry attempts", "पुनः प्रयास", "पुनः प्रयास"));
+                if ui.add(egui::Slider::new(&mut self.retry_attempts, 1..=5).text("attempts")).changed() {
+                    self.persist_preferences();
+                }
+            });
+            ui.horizontal(|ui| {
+                ui.label(localized(self.language, "Global speed limit (KiB/s; 0 = unlimited)", "विश्वव्यापी गति सीमा (KiB/s; ० = असीमित)", "वैश्विक गति सीमा (KiB/s; ० = असीमित)"));
+                if ui.add(egui::DragValue::new(&mut self.bandwidth_limit_kib).range(0..=1_048_576).speed(64)).changed() {
+                    self.persist_preferences();
+                }
+            });
+            ui.label(localized(self.language, "The limit is shared by the active download workers.", "यो सीमा सक्रिय डाउनलोड कार्यकर्ताहरूमा साझा हुन्छ।", "यह सीमा सक्रिय डाउनलोड वर्करों के बीच साझा होती है।"));
         });
         ui.add_space(8.0);
         ui.group(|ui| {
@@ -671,6 +694,8 @@ impl DownloaderApp {
         {
             let defaults = AppSettings::default();
             self.max_concurrent = defaults.max_concurrent_downloads;
+            self.retry_attempts = defaults.retry_attempts;
+            self.bandwidth_limit_kib = 0;
             self.theme = defaults.theme;
             self.language = defaults.language;
             self.persist_preferences();
