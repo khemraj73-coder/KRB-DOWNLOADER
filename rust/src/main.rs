@@ -1701,6 +1701,28 @@ mod tests {
         assert!(validate_sha256_argument(&"g".repeat(64)).is_err());
     }
 
+    #[test]
+    fn parses_expected_sha256_for_single_url_and_rejects_queue_mode() {
+        let digest = "A".repeat(64);
+        let args = Args::try_parse_from([
+            "krb-downloader",
+            "https://example.test/file.zip",
+            "--expected-sha256",
+            &digest,
+        ])
+        .unwrap();
+        assert_eq!(args.expected_sha256, Some("a".repeat(64)));
+
+        let queue_args = Args::try_parse_from([
+            "krb-downloader",
+            "--queue-file",
+            "downloads.txt",
+            "--expected-sha256",
+            &digest,
+        ]);
+        assert!(queue_args.is_err());
+    }
+
     #[tokio::test]
     async fn calculates_sha256_without_loading_the_whole_file_into_memory() {
         let path = std::env::temp_dir().join(format!(
