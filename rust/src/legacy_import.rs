@@ -379,6 +379,14 @@ mod tests {
         assert_eq!(report.sensitive_rows_skipped, 1);
         assert!(report.backup_directory.join("settings.json").exists());
         assert!(report.backup_directory.join("history.sqlite3").exists());
+        assert!(settings_path.exists(), "the original Python settings file must remain untouched");
+        assert!(history_path.exists(), "the original Python history database must remain untouched");
+        let backup_db = Connection::open(report.backup_directory.join("history.sqlite3")).unwrap();
+        let backed_up_rows: i64 = backup_db.query_row(
+            "SELECT COUNT(*) FROM downloads", [], |row| row.get(0)
+        ).unwrap();
+        assert_eq!(backed_up_rows, 2, "backup must be a readable, complete SQLite snapshot");
+        drop(backup_db);
 
         let target = Connection::open(&target_path).unwrap();
         let (origin, path, category, state): (String, String, String, String) = target.query_row(
