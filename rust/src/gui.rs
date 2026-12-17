@@ -142,6 +142,7 @@ struct DownloaderApp {
     queue_received_bytes: u64,
     queue_total_bytes: u64,
     queue_known_total_items: usize,
+    queue_entries: Vec<DownloadHistoryEntry>,
     queue_speed_bytes_per_sec: f64,
     queue_eta_seconds: Option<u64>,
     queue_last_sample: Option<(Instant, u64)>,
@@ -190,6 +191,7 @@ impl Default for DownloaderApp {
             queue_received_bytes: 0,
             queue_total_bytes: 0,
             queue_known_total_items: 0,
+            queue_entries: Vec::new(),
             queue_speed_bytes_per_sec: 0.0,
             queue_eta_seconds: None,
             queue_last_sample: None,
@@ -371,6 +373,7 @@ impl DownloaderApp {
         self.queue_received_bytes = 0;
         self.queue_total_bytes = 0;
         self.queue_known_total_items = 0;
+        self.queue_entries.clear();
         self.queue_speed_bytes_per_sec = 0.0;
         self.queue_eta_seconds = None;
         self.queue_last_sample = None;
@@ -936,7 +939,11 @@ impl DownloaderApp {
         let mut total = 0_u64;
         let mut known_totals = 0_usize;
 
-        for entry in entries.into_iter().filter(|entry| entry.id > self.queue_baseline_id) {
+        let queue_entries: Vec<DownloadHistoryEntry> = entries
+            .into_iter()
+            .filter(|entry| entry.id > self.queue_baseline_id)
+            .collect();
+        for entry in &queue_entries {
             started += 1;
             received = received.saturating_add(entry.downloaded_bytes);
             if let Some(item_total) = entry.total_bytes {
@@ -971,6 +978,7 @@ impl DownloaderApp {
         self.queue_received_bytes = received;
         self.queue_total_bytes = total;
         self.queue_known_total_items = known_totals;
+        self.queue_entries = queue_entries;
 
         self.queue_eta_seconds = if started >= self.queue_total_items
             && known_totals == self.queue_total_items
@@ -1020,6 +1028,27 @@ impl DownloaderApp {
                 "Queue ETA: {}",
                 self.queue_eta_seconds.map(format_eta).unwrap_or_else(|| "Waiting for all file sizes".to_owned())
             ));
+        });
+        ui.collapsing("Queue item status", |ui| {
+            if self.queue_entries.is_empty() {
+                ui.weak("Waiting for download workers to create history records.");
+            }
+            for entry in self.queue_entries.iter().take(8) {
+                ui.horizontal(|ui| {
+                    ui.label(&entry.destination);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.strong(&entry.status);
+                    });
+                });
+                ui.small(format!(
+                    "{} / {} bytes",
+                    entry.downloaded_bytes,
+                    entry.total_bytes.map_or_else(|| "?".to_owned(), |size| size.to_string())
+                ));
+            }
+            if self.queue_entries.len() > 8 {
+                ui.weak(format!("Showing 8 of {} queue items.", self.queue_entries.len()));
+            }
         });
     }
 
