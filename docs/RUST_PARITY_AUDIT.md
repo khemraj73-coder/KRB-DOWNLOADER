@@ -1,6 +1,6 @@
 # Rust 2.x feature-parity audit
 
-Last reviewed: 2026-12-17 (candidate `2340de398607388b610a1687f156df10224f917b`; Rust CI, general CI and security audit passed)  
+Last reviewed: 2026-12-17 (latest GUI candidate `90d611ad2eeeecd2e0b2979eed4ec88460b9c785`; CI validation pending)  
 Reference implementation: `main` (Python)  
 Candidate: `rust-v2-rewrite` (Rust 2024, alpha)
 
@@ -11,6 +11,8 @@ This document is a migration gate, not a claim that the Rust edition is complete
 The current branch includes the initial Python-to-Rust importer and a compatibility fix/test for older history schemas that lack optional columns. Candidate `2340de398607388b610a1687f156df10224f917b` passed the Rust rewrite CI matrix: formatting, all-target tests, Clippy with warnings denied, and optimized release builds on Ubuntu, Windows and macOS (run `49985718339`). General CI passed (run `49985718384`) and Security Audit passed (run `49985718508`). These are automated checks only; they do not replace manual product, installer, migration, accessibility, performance or security review. The earlier run `49985387555` was cancelled and is not counted as a pass.
 
 ## Current Rust candidate
+
+The latest GUI candidate adds queue-wide aggregate byte totals, combined speed and ETA when every queue item has a known size, per-item status/byte progress, and preserves the final queue summary after completion. Resumed saved queues now initialize their expected item count from the saved descriptors. These changes are committed in `1a42a325` (`1a42a325a4884d379df37323f75d0ce3f4218068`), `ef90399c` (`ef90399c0d8aebe314389863d26b3276fd81d3d0`) and `90d611ad` (`90d611ad2eeeecd2e0b2979eed4ec88460b9c785`). The exact latest candidate's Rust CI, general CI, security audit and Windows installer workflows are pending/in progress; no pass is claimed yet.
 
 The candidate currently contains a direct HTTP(S) streaming engine, validator-checked single-stream resume, opt-in four-worker segmented downloads for fresh files of at least 16 MiB when the server advertises byte ranges and a stable validator, retry/backoff, safe temporary-file finalization, a bounded FIFO batch queue, SQLite history/settings foundations, and an eframe/egui desktop preview. Segmented transfers validate every Content-Range, response length and resource validator; they are not yet crash-resumable. The desktop preview launches the CLI as a child process and displays byte progress, recent history, concurrency preference, a light/dark/system theme choice, and a persisted English/Nepali/Hindi selector with partial translations. Cooperative Cancel preserves resumable single-stream partial data. Pause/Resume is wired to active single-stream and segmented HTTP streams and also stops new queue admissions; cross-platform race testing remains required.
 
@@ -23,10 +25,10 @@ The CLI now exposes `--resume-queue` and `--clear-queue` when `--history-db` is 
 | Python product capability (main README and desktop app) | Rust candidate status | Cutover requirement |
 |---|---|---|
 | Direct HTTP/HTTPS downloads | Implemented in CLI and GUI | Cross-platform integration tests on final candidate |
-| Multi-URL queue | CLI bounded worker concurrency with SQLite checkpoint/restore via `--resume-queue`; queue model supports waiting-item reorder/remove | GUI per-item queue view and end-to-end crash/restart tests |
+| Multi-URL queue | CLI bounded worker concurrency with SQLite checkpoint/restore via `--resume-queue`; GUI aggregate progress, combined speed/conditional ETA, per-item status and byte progress; saved-queue restore count shown | Validate final candidate on all OSes and complete end-to-end crash/restart tests |
 | Resume after interruption | Single-stream validator-checked resume | Crash/restart tests and Windows/macOS/Linux validation |
 | Multi-connection / segmented downloads | Four parallel range workers for fresh files ≥16 MiB when range support and a stable validator are available; end-to-end mock-server test added; segmented crash recovery is not implemented | Validate tests on all OSes, benchmark throughput, handle interrupted segmented temp files safely, and verify pause/cancel races |
-| Live byte progress and speed display | GUI shows byte progress; no complete speed/graph UX | Per-item progress, speed, ETA and aggregate progress |
+| Live byte progress and speed display | GUI shows single-transfer progress/speed/ETA and queue aggregate bytes, combined speed, conditional ETA and per-item status | Validate multi-worker accuracy, unknown-size handling, pause/cancel races and final-candidate tests |
 | Retry and retry-after behavior | Engine foundation implemented | Exhaustive network fault tests and UI retry state |
 | Custom request headers | Not exposed by current Rust CLI/UI | Port securely or document retirement |
 | SHA-256 verification | Not exposed by current Rust CLI/UI | Port and test, or document retirement |
