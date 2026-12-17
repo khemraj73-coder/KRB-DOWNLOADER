@@ -74,7 +74,7 @@ struct Args {
     #[arg(long, requires = "queue_file", value_parser = clap::value_parser!(u8).range(1..=16))]
     max_concurrent: Option<u8>,
     /// Verify the completed file against a 64-character SHA-256 hex digest (single URL only)
-    #[arg(long, value_parser = validate_sha256_argument, conflicts_with_all = ["queue_file", "resume_queue", "clear_queue", "gui", "import_python_data_dir", "header", "proxy"])]
+    #[arg(long, value_parser = validate_sha256_argument, conflicts_with_all = ["queue_file", "resume_queue", "clear_queue", "gui", "import_python_data_dir"])]
     expected_sha256: Option<String>,
     /// Add an HTTP header as 'Name: Value' (repeatable; never persisted)
     #[arg(long = "header", conflicts_with_all = ["queue_file", "resume_queue", "clear_queue", "gui", "import_python_data_dir"])]
