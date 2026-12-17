@@ -634,6 +634,9 @@ fn parse_queue_text(contents: &str) -> Result<Vec<String>> {
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
+    if args.queue_sha256_file.is_some() && !(args.resume_queue || args.queue_file.is_some()) {
+        bail!("--queue-sha256-file requires --queue-file or --resume-queue");
+    }
     if let Some(source_directory) = args.import_python_data_dir.clone() {
         let database = args.history_db.clone().context("--history-db is required")?;
         let report = tokio::task::spawn_blocking(move || {
@@ -712,9 +715,6 @@ async fn main() -> Result<()> {
     if args.resume_queue || args.queue_file.is_some() {
         if args.queue_sha256_file.is_some() && args.expected_sha256.is_some() {
             bail!("Use either --expected-sha256 or --queue-sha256-file, not both");
-        }
-        if args.queue_sha256_file.is_some() && !(args.resume_queue || args.queue_file.is_some()) {
-            bail!("--queue-sha256-file requires --queue-file or --resume-queue");
         }
         if args.output.is_some() {
             bail!("--output cannot be used with a queue; each job has its own destination");
