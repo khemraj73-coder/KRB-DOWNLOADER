@@ -211,6 +211,9 @@ fn output_path(args: &Args, raw_url: &str) -> Result<PathBuf> {
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
     {
+        if !directory.is_absolute() {
+            bail!("Download directory must be an absolute path: {}", directory.display());
+        }
         std::fs::create_dir_all(&directory)
             .with_context(|| format!("Could not create download directory {}", directory.display()))?;
         if !directory.is_dir() {
