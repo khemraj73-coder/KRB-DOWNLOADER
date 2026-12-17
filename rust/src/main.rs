@@ -1693,6 +1693,29 @@ mod tests {
         assert!(waiter.await.unwrap().is_ok());
     }
 
+    #[test]
+    fn validates_sha256_cli_digests_and_normalizes_case() {
+        let digest = "A".repeat(64);
+        assert_eq!(validate_sha256_argument(&digest).unwrap(), "a".repeat(64));
+        assert!(validate_sha256_argument("abc").is_err());
+        assert!(validate_sha256_argument(&"g".repeat(64)).is_err());
+    }
+
+    #[tokio::test]
+    async fn calculates_sha256_without_loading_the_whole_file_into_memory() {
+        let path = std::env::temp_dir().join(format!(
+            "krb-sha256-{}-{}.bin",
+            std::process::id(),
+            unix_timestamp().unwrap()
+        ));
+        fs::write(&path, b"hello world").await.unwrap();
+        assert_eq!(
+            calculate_sha256(&path).await.unwrap(),
+            "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+        );
+        fs::remove_file(path).await.unwrap();
+    }
+
     #[tokio::test]
     async fn cancellation_releases_a_paused_transfer_with_an_error() {
         let (_pause_tx, mut paused) = watch::channel(true);
