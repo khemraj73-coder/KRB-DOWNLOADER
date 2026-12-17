@@ -1992,13 +1992,13 @@ mod tests {
 
     #[test]
     fn parses_queue_sha256_manifest_and_checks_entry_count() {
-        let manifest = format!("{}\\n-\\n", "A".repeat(64));
+        let manifest = format!("{}\n-\n", "A".repeat(64));
         let parsed = parse_queue_sha256_manifest(&manifest, 2).unwrap();
         assert_eq!(parsed[0], Some("a".repeat(64)));
         assert_eq!(parsed[1], None);
-        assert!(parse_queue_sha256_manifest("abc\\n", 1).is_err());
-        assert!(parse_queue_sha256_manifest("-\\n", 2).is_err());
-        assert!(parse_queue_sha256_manifest(&format!("{}\\n", "g".repeat(64)), 1).is_err());
+        assert!(parse_queue_sha256_manifest("abc\n", 1).is_err());
+        assert!(parse_queue_sha256_manifest("-\n", 2).is_err());
+        assert!(parse_queue_sha256_manifest(&format!("{}\n", "g".repeat(64)), 1).is_err());
     }
 
     #[test]
