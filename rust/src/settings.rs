@@ -139,6 +139,15 @@ mod tests {
     }
 
     #[test]
+    fn legacy_settings_without_download_directory_use_empty_default() {
+        let json = r#"{"theme":"dark","language":"nepali","max_concurrent_downloads":4,"retry_attempts":2,"max_bandwidth_bytes_per_second":null}"#;
+        let settings: AppSettings = serde_json::from_str(json).unwrap();
+        assert_eq!(settings.download_directory, "");
+        assert_eq!(settings.theme, UiTheme::Dark);
+        assert_eq!(settings.language, UiLanguage::Nepali);
+    }
+
+    #[test]
     fn rejects_unsafe_operational_limits() {
         let path = test_database();
         let storage = Storage::open(&path).unwrap();
