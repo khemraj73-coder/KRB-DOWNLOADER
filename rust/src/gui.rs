@@ -45,6 +45,46 @@ fn localized(
     }
 }
 
+#[cfg(windows)]
+fn choose_download_directory() -> Option<PathBuf> {
+    use std::ffi::c_void;
+    use windows_sys::Win32::{
+        System::Com::CoTaskMemFree,
+        UI::Shell::{
+            BIF_NEWDIALOGSTYLE, BIF_RETURNONLYFSDIRS, BROWSEINFOW, SHBrowseForFolderW,
+            SHGetPathFromIDListW,
+        },
+    };
+
+    let title: Vec<u16> = "Select download folder".encode_utf16().chain(Some(0)).collect();
+    let mut display_name = [0u16; 260];
+    let info = BROWSEINFOW {
+        hwndOwner: std::ptr::null_mut(),
+        pidlRoot: std::ptr::null(),
+        pszDisplayName: display_name.as_mut_ptr(),
+        lpszTitle: title.as_ptr(),
+        ulFlags: BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE,
+        lpfn: None,
+        lParam: 0,
+        iImage: 0,
+    };
+
+    let item = unsafe { SHBrowseForFolderW(&info) };
+    if item.is_null() {
+        return None;
+    }
+
+    let mut path = [0u16; 32_768];
+    let found = unsafe { SHGetPathFromIDListW(item, path.as_mut_ptr()) };
+    unsafe { CoTaskMemFree(item as *const c_void) };
+    if found == 0 {
+        return None;
+    }
+
+    let length = path.iter().position(|unit| *unit == 0).unwrap_or(path.len());
+    (length > 0).then(|| PathBuf::from(String::from_utf16_lossy(&path[..length])))
+}
+
 fn validate_expected_sha256(value: &str) -> Result<Option<String>, &'static str> {
     let value = value.trim();
     if value.is_empty() {
@@ -663,6 +703,18 @@ impl DownloaderApp {
             ui.label(localized(self.language, "Default download folder (leave empty for current folder)", "पूर्वनिर्धारित डाउनलोड फोल्डर (खाली छोडे हालको फोल्डर)", "डिफ़ॉल्ट डाउनलोड फ़ोल्डर (खाली छोड़ने पर वर्तमान फ़ोल्डर)"));
             if ui.add_enabled(!self.running, egui::TextEdit::singleline(&mut self.download_directory).hint_text("C:/Users/Name/Downloads")).changed() {
                 self.persist_preferences();
+            }
+            #[cfg(windows)]
+            if ui.add_enabled(!self.running, egui::Button::new(localized(
+                self.language,
+                "Browse…",
+                "फोल्डर छान्नुहोस्…",
+                "फ़ोल्डर चुनें…",
+            ))).clicked() {
+                if let Some(directory) = choose_download_directory() {
+                    self.download_directory = directory.to_string_lossy().into_owned();
+                    self.persist_preferences();
+                }
             }
             ui.label(localized(self.language, "Enter a full folder path. The folder is created automatically when a download starts.", "पूरा फोल्डर पथ लेख्नुहोस्। डाउनलोड सुरु हुँदा फोल्डर आफैँ बनाइन्छ।", "पूरा फ़ोल्डर पथ दर्ज करें। डाउनलोड शुरू होने पर फ़ोल्डर अपने-आप बनाया जाएगा।"));
         });
