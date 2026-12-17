@@ -14,6 +14,7 @@ use std::{
     process::{Command, Stdio},
     sync::mpsc::{self, Receiver, Sender},
     thread,
+    time::Instant,
 };
 
 use crate::{
@@ -52,6 +53,31 @@ fn parse_progress_line(line: &str) -> Option<(u64, Option<u64>)> {
         None => (value.parse().ok()?, None),
     };
     Some((received, total))
+}
+
+
+fn format_bytes_per_second(value: f64) -> String {
+    let units = ["B/s", "KB/s", "MB/s", "GB/s"];
+    let mut amount = value.max(0.0);
+    let mut unit = 0;
+    while amount >= 1024.0 && unit < units.len() - 1 {
+        amount /= 1024.0;
+        unit += 1;
+    }
+    format!("{amount:.1} {}", units[unit])
+}
+
+fn format_eta(seconds: u64) -> String {
+    let hours = seconds / 3600;
+    let minutes = (seconds % 3600) / 60;
+    let remaining = seconds % 60;
+    if hours > 0 {
+        format!("{hours}h {minutes}m {remaining}s")
+    } else if minutes > 0 {
+        format!("{minutes}m {remaining}s")
+    } else {
+        format!("{remaining}s")
+    }
 }
 
 fn default_history_db_path() -> PathBuf {
@@ -104,6 +130,9 @@ struct DownloaderApp {
     queue_mode: bool,
     progress_received: u64,
     progress_total: Option<u64>,
+    speed_bytes_per_sec: f64,
+    eta_seconds: Option<u64>,
+    last_progress_sample: Option<(Instant, u64)>,
     status: String,
     logs: VecDeque<String>,
     history: Vec<DownloadHistoryEntry>,
@@ -136,6 +165,9 @@ impl Default for DownloaderApp {
             queue_mode: false,
             progress_received: 0,
             progress_total: None,
+            speed_bytes_per_sec: 0.0,
+            eta_seconds: None,
+            last_progress_sample: None,
             status: "Ready".to_owned(),
             logs: VecDeque::new(),
             history: Vec::new(),
@@ -302,6 +334,9 @@ impl DownloaderApp {
         self.running = true;
         self.progress_received = 0;
         self.progress_total = None;
+        self.speed_bytes_per_sec = 0.0;
+        self.eta_seconds = None;
+        self.last_progress_sample = None;
         self.status = "Starting download…".to_owned();
         let item_count = if resume_saved {
             self.saved_queue.len()
@@ -645,6 +680,13 @@ impl DownloaderApp {
         } else if self.running || self.progress_received > 0 {
             ui.label(format!("Downloaded {} bytes", self.progress_received));
         }
+        if self.running || self.progress_received > 0 {
+            ui.horizontal(|ui| {
+                ui.label(format!("Speed: {}", format_bytes_per_second(self.speed_bytes_per_sec)));
+                ui.separator();
+                ui.label(format!("ETA: {}", self.eta_seconds.map(format_eta).unwrap_or_else(|| "Calculating…".to_owned())));
+            });
+        }
         ui.separator();
         ui.heading(localized(
             self.language,
@@ -825,8 +867,26 @@ impl DownloaderApp {
             match event {
                 UiEvent::Log(message) => self.push_log(message),
                 UiEvent::Progress { received, total } => {
+                    let now = Instant::now();
+                    if let Some((previous_time, previous_bytes)) = self.last_progress_sample {
+                        let elapsed = now.duration_since(previous_time).as_secs_f64();
+                        if elapsed >= 0.20 && received >= previous_bytes {
+                            let sample_speed = (received - previous_bytes) as f64 / elapsed;
+                            self.speed_bytes_per_sec = if self.speed_bytes_per_sec <= 0.0 {
+                                sample_speed
+                            } else {
+                                self.speed_bytes_per_sec * 0.65 + sample_speed * 0.35
+                            };
+                        }
+                    }
+                    self.last_progress_sample = Some((now, received));
                     self.progress_received = received;
                     self.progress_total = total;
+                    self.eta_seconds = total.and_then(|size| {
+                        let remaining = size.saturating_sub(received);
+                        (self.speed_bytes_per_sec > 1.0)
+                            .then_some((remaining as f64 / self.speed_bytes_per_sec).ceil() as u64)
+                    });
                 }
                 UiEvent::Finished(message) => {
                     self.running = false;
@@ -1027,6 +1087,11 @@ impl eframe::App for DownloaderApp {
                 } else {
                     ui.label(format!("Downloaded {} bytes", self.progress_received));
                 }
+                ui.horizontal(|ui| {
+                    ui.label(format!("Speed: {}", format_bytes_per_second(self.speed_bytes_per_sec)));
+                    ui.separator();
+                    ui.label(format!("ETA: {}", self.eta_seconds.map(format_eta).unwrap_or_else(|| "Calculating…".to_owned())));
+                });
             }
             ui.separator();
 
@@ -1115,6 +1180,21 @@ mod tests {
             parse_progress_line("Downloaded 2048 bytes"),
             Some((2048, None))
         );
+    }
+
+
+    #[test]
+    fn formats_speed_in_binary_units() {
+        assert_eq!(super::format_bytes_per_second(512.0), "512.0 B/s");
+        assert_eq!(super::format_bytes_per_second(1536.0), "1.5 KB/s");
+        assert_eq!(super::format_bytes_per_second(1_572_864.0), "1.5 MB/s");
+    }
+
+    #[test]
+    fn formats_eta_as_compact_duration() {
+        assert_eq!(super::format_eta(42), "42s");
+        assert_eq!(super::format_eta(125), "2m 5s");
+        assert_eq!(super::format_eta(3_661), "1h 1m 1s");
     }
 
     #[test]
