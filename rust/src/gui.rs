@@ -128,6 +128,8 @@ struct DownloaderApp {
     url: String,
     output: String,
     expected_sha256: String,
+    custom_headers: String,
+    proxy_url: String,
     history_db: PathBuf,
     running: bool,
     max_concurrent: u8,
@@ -178,6 +180,8 @@ impl Default for DownloaderApp {
             url: String::new(),
             output: String::new(),
             expected_sha256: String::new(),
+            custom_headers: String::new(),
+            proxy_url: String::new(),
             history_db,
             running: false,
             max_concurrent: settings.max_concurrent_downloads,
@@ -349,6 +353,22 @@ impl DownloaderApp {
                 return;
             }
         };
+        let custom_headers: Vec<String> = self.custom_headers
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect();
+        if custom_headers.iter().any(|header| !header.contains(':')) {
+            self.status = "Each custom header must use the format Name: Value.".to_owned();
+            return;
+        }
+        let proxy_url = self.proxy_url.trim().to_owned();
+        let has_http_options = !custom_headers.is_empty() || !proxy_url.is_empty();
+        if has_http_options && (resume_saved || urls.len() != 1) {
+            self.status = "Custom headers and proxy are currently available for one new download only.".to_owned();
+            return;
+        }
         if !resume_saved && urls.len() > 1 && !self.output.trim().is_empty() {
             self.status = "A shared output filename cannot be used for a queue.".to_owned();
             return;
@@ -437,6 +457,12 @@ impl DownloaderApp {
                 command.arg(&urls[0]);
                 if !expected_sha256.is_empty() {
                     command.arg("--expected-sha256").arg(&expected_sha256);
+                }
+                for header in &custom_headers {
+                    command.arg("--header").arg(header);
+                }
+                if !proxy_url.is_empty() {
+                    command.arg("--proxy").arg(&proxy_url);
                 }
                 if !output.is_empty() {
                     command.arg("--output").arg(output);
@@ -1248,6 +1274,28 @@ impl eframe::App for DownloaderApp {
                         .desired_width(340.0),
                 );
             });
+            ui.add_space(6.0);
+            ui.label(localized(self.language, "Custom HTTP headers (optional; one Name: Value per line)", "Custom HTTP Headers (ऐच्छिक; प्रत्येक पङ्क्तिमा Name: Value)", "Custom HTTP headers (वैकल्पिक; हर पंक्ति में Name: Value)"));
+            ui.add(
+                egui::TextEdit::multiline(&mut self.custom_headers)
+                    .hint_text("Authorization: Bearer …\nX-Client: KRB")
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(2),
+            );
+            ui.horizontal(|ui| {
+                ui.label(localized(self.language, "HTTP/HTTPS proxy (optional)", "HTTP/HTTPS Proxy (ऐच्छिक)", "HTTP/HTTPS proxy (वैकल्पिक)"));
+                ui.add(
+                    egui::TextEdit::singleline(&mut self.proxy_url)
+                        .hint_text("http://127.0.0.1:8080")
+                        .desired_width(300.0),
+                );
+            });
+            ui.weak(localized(
+                self.language,
+                "Headers and proxy are used only for a single new download and are not saved. Credentials in proxy URLs are rejected; custom headers block cross-origin redirects.",
+                "Headers र Proxy एउटा नयाँ डाउनलोडमा मात्र प्रयोग हुन्छन् र सुरक्षित गरिँदैनन्। Proxy URL मा credentials निषेध छन्।",
+                "Headers और Proxy केवल एक नए डाउनलोड में उपयोग होते हैं और सहेजे नहीं जाते। Proxy URL में credentials निषिद्ध हैं।",
+            ));
             ui.horizontal(|ui| {
                 ui.label(localized(self.language, "Save as (single download only)", "यस नाममा सुरक्षित गर्नुहोस्", "इस नाम से सहेजें"));
                 ui.add(
