@@ -14,7 +14,7 @@ use std::{
     process::{Command, Stdio},
     sync::mpsc::{self, Receiver, Sender},
     thread,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use crate::{
@@ -133,6 +133,19 @@ struct DownloaderApp {
     speed_bytes_per_sec: f64,
     eta_seconds: Option<u64>,
     last_progress_sample: Option<(Instant, u64)>,
+    queue_baseline_id: i64,
+    queue_total_items: usize,
+    queue_started_items: usize,
+    queue_completed_items: usize,
+    queue_failed_items: usize,
+    queue_cancelled_items: usize,
+    queue_received_bytes: u64,
+    queue_total_bytes: u64,
+    queue_known_total_items: usize,
+    queue_speed_bytes_per_sec: f64,
+    queue_eta_seconds: Option<u64>,
+    queue_last_sample: Option<(Instant, u64)>,
+    queue_last_refresh: Option<Instant>,
     status: String,
     logs: VecDeque<String>,
     history: Vec<DownloadHistoryEntry>,
@@ -168,6 +181,19 @@ impl Default for DownloaderApp {
             speed_bytes_per_sec: 0.0,
             eta_seconds: None,
             last_progress_sample: None,
+            queue_baseline_id: 0,
+            queue_total_items: 0,
+            queue_started_items: 0,
+            queue_completed_items: 0,
+            queue_failed_items: 0,
+            queue_cancelled_items: 0,
+            queue_received_bytes: 0,
+            queue_total_bytes: 0,
+            queue_known_total_items: 0,
+            queue_speed_bytes_per_sec: 0.0,
+            queue_eta_seconds: None,
+            queue_last_sample: None,
+            queue_last_refresh: None,
             status: "Ready".to_owned(),
             logs: VecDeque::new(),
             history: Vec::new(),
@@ -327,6 +353,22 @@ impl DownloaderApp {
         self.pause_file = Some(pause_file.clone());
         self.pause_requested = false;
         self.queue_mode = resume_saved || urls.len() > 1;
+        self.queue_baseline_id = Storage::open(&self.history_db)
+            .and_then(|storage| storage.list_history(10_000))
+            .map(|entries| entries.iter().map(|entry| entry.id).max().unwrap_or(0))
+            .unwrap_or(0);
+        self.queue_total_items = if resume_saved { 0 } else if self.queue_mode { urls.len() } else { 0 };
+        self.queue_started_items = 0;
+        self.queue_completed_items = 0;
+        self.queue_failed_items = 0;
+        self.queue_cancelled_items = 0;
+        self.queue_received_bytes = 0;
+        self.queue_total_bytes = 0;
+        self.queue_known_total_items = 0;
+        self.queue_speed_bytes_per_sec = 0.0;
+        self.queue_eta_seconds = None;
+        self.queue_last_sample = None;
+        self.queue_last_refresh = None;
         let output = self.output.trim().to_owned();
         let max_concurrent = self.max_concurrent;
         let sender = self.sender.clone();
@@ -687,6 +729,7 @@ impl DownloaderApp {
                 ui.label(format!("ETA: {}", self.eta_seconds.map(format_eta).unwrap_or_else(|| "Calculating…".to_owned())));
             });
         }
+        self.show_queue_metrics(ui);
         ui.separator();
         ui.heading(localized(
             self.language,
@@ -862,6 +905,118 @@ impl DownloaderApp {
         ui.weak(localized(self.language, "Statistics are calculated from the latest 30 history records currently loaded; they are not lifetime totals.", "तथ्याङ्क हाल लोड गरिएका पछिल्ला ३० इतिहास रेकर्डमा आधारित छन्; यी जीवनभरका कुल तथ्याङ्क होइनन्।", "आंकड़े वर्तमान में लोड किए गए नवीनतम 30 इतिहास रिकॉर्ड पर आधारित हैं; ये कुल आजीवन आंकड़े नहीं हैं।"));
     }
 
+    fn refresh_queue_metrics(&mut self) {
+        if !self.running || !self.queue_mode || self.queue_total_items == 0 {
+            return;
+        }
+        if self.queue_last_refresh.is_some_and(|last| last.elapsed() < Duration::from_millis(500)) {
+            return;
+        }
+        self.queue_last_refresh = Some(Instant::now());
+
+        let entries = match Storage::open(&self.history_db).and_then(|storage| storage.list_history(10_000)) {
+            Ok(entries) => entries,
+            Err(error) => {
+                self.push_log(format!("Queue metrics unavailable: {error:#}"));
+                return;
+            }
+        };
+
+        let mut started = 0_usize;
+        let mut completed = 0_usize;
+        let mut failed = 0_usize;
+        let mut cancelled = 0_usize;
+        let mut received = 0_u64;
+        let mut total = 0_u64;
+        let mut known_totals = 0_usize;
+
+        for entry in entries.into_iter().filter(|entry| entry.id > self.queue_baseline_id) {
+            started += 1;
+            received = received.saturating_add(entry.downloaded_bytes);
+            if let Some(item_total) = entry.total_bytes {
+                total = total.saturating_add(item_total);
+                known_totals += 1;
+            }
+            match entry.status.as_str() {
+                "completed" => completed += 1,
+                "failed" => failed += 1,
+                "cancelled" => cancelled += 1,
+                _ => {}
+            }
+        }
+
+        let now = Instant::now();
+        if let Some((previous_time, previous_bytes)) = self.queue_last_sample {
+            let elapsed = now.duration_since(previous_time).as_secs_f64();
+            if elapsed >= 0.20 && received >= previous_bytes {
+                let sample = (received - previous_bytes) as f64 / elapsed;
+                self.queue_speed_bytes_per_sec = if self.queue_speed_bytes_per_sec <= 0.0 {
+                    sample
+                } else {
+                    self.queue_speed_bytes_per_sec * 0.65 + sample * 0.35
+                };
+            }
+        }
+        self.queue_last_sample = Some((now, received));
+        self.queue_started_items = started.min(self.queue_total_items);
+        self.queue_completed_items = completed;
+        self.queue_failed_items = failed;
+        self.queue_cancelled_items = cancelled;
+        self.queue_received_bytes = received;
+        self.queue_total_bytes = total;
+        self.queue_known_total_items = known_totals;
+
+        self.queue_eta_seconds = if started >= self.queue_total_items
+            && known_totals == self.queue_total_items
+            && total > received
+            && self.queue_speed_bytes_per_sec > 1.0
+        {
+            Some(((total - received) as f64 / self.queue_speed_bytes_per_sec).ceil() as u64)
+        } else {
+            None
+        };
+    }
+
+    fn show_queue_metrics(&self, ui: &mut egui::Ui) {
+        if !self.queue_mode || self.queue_total_items == 0 {
+            return;
+        }
+        ui.separator();
+        ui.strong("Queue aggregate");
+        ui.label(format!(
+            "Started: {}/{} · Completed: {} · Failed: {} · Cancelled: {}",
+            self.queue_started_items,
+            self.queue_total_items,
+            self.queue_completed_items,
+            self.queue_failed_items,
+            self.queue_cancelled_items
+        ));
+        if self.queue_known_total_items == self.queue_total_items {
+            let fraction = if self.queue_total_bytes > 0 {
+                (self.queue_received_bytes as f64 / self.queue_total_bytes as f64).clamp(0.0, 1.0) as f32
+            } else {
+                0.0
+            };
+            ui.add(egui::ProgressBar::new(fraction).show_percentage().text(format!(
+                "{} / {} bytes",
+                self.queue_received_bytes, self.queue_total_bytes
+            )));
+        } else {
+            ui.label(format!(
+                "Transferred {} bytes · known file sizes: {}/{}",
+                self.queue_received_bytes, self.queue_known_total_items, self.queue_total_items
+            ));
+        }
+        ui.horizontal(|ui| {
+            ui.label(format!("Combined speed: {}", format_bytes_per_second(self.queue_speed_bytes_per_sec)));
+            ui.separator();
+            ui.label(format!(
+                "Queue ETA: {}",
+                self.queue_eta_seconds.map(format_eta).unwrap_or_else(|| "Waiting for all file sizes".to_owned())
+            ));
+        });
+    }
+
     fn receive_events(&mut self) {
         while let Ok(event) = self.receiver.try_recv() {
             match event {
@@ -908,6 +1063,7 @@ impl DownloaderApp {
 impl eframe::App for DownloaderApp {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         self.receive_events();
+        self.refresh_queue_metrics();
         match self.theme {
             UiTheme::Light => context.set_visuals(egui::Visuals::light()),
             UiTheme::Dark => context.set_visuals(egui::Visuals::dark()),
@@ -1093,6 +1249,7 @@ impl eframe::App for DownloaderApp {
                     ui.label(format!("ETA: {}", self.eta_seconds.map(format_eta).unwrap_or_else(|| "Calculating…".to_owned())));
                 });
             }
+            self.show_queue_metrics(ui);
             ui.separator();
 
             ui.columns(2, |columns| {
