@@ -43,6 +43,7 @@ The CLI now exposes `--resume-queue` and `--clear-queue` when `--history-db` is 
 | Schedule windows | Not implemented | Port schedule engine and test timezone, DST and restart behavior |
 | Global speed limit | GUI setting persisted in SQLite and shared by active transfer workers | Exact-head cross-platform enforcement and race tests |
 | Default download folder | GUI Settings accepts a persistent full folder path; creates and validates the directory at download start; applies it to single downloads and queue jobs through the shared CLI engine | Add native folder picker and first-run onboarding/disclaimer; verify Windows/macOS/Linux paths and permissions |
+| Portable mode | GUI detects `portable.flag` beside the executable and stores SQLite settings/history in the adjacent `data/.krb-downloader/` directory; default per-user paths remain unchanged when marker is absent | Verify writable-folder behavior and install/upgrade/data-preservation on Windows, macOS and Linux |
 | Clipboard confirmation | Not implemented | Port with explicit user confirmation, or retire |
 | Browser extension / user-initiated handoff | Not implemented in Rust candidate | Secure native messaging/loopback design and Chromium/Firefox E2E, or retire |
 | Windows executable and installer | Windows x64 binary and Inno Setup per-user installer built; automated install/uninstall smoke test and SHA-256 artifact generation passed on candidate `dbeae899`; signing and manual Windows 10/11 install/upgrade/data-preservation QA remain unverified | Complete manual clean install/upgrade/uninstall and data-preservation QA; document unsigned status or sign binaries |
@@ -57,6 +58,7 @@ The CLI now exposes `--resume-queue` and `--clear-queue` when `--history-db` is 
 - [x] Pass Rust format, all-target tests, Clippy with warnings denied, and release-build jobs on Windows, macOS and Linux for exact candidate `2340de398607388b610a1687f156df10224f917b` (Rust rewrite CI run `49985718339`). General CI (run `49985718384`) and Security Audit (run `49985718508`) also passed for this candidate.
 - [x] Build the Windows x64 installer, run automated install/uninstall smoke test, and generate SHA-256 checksums on candidate `90d611ad2eeeecd2e0b2979eed4ec88460b9c785` (workflow run `49988554804`). This is not the exact latest candidate `b5ea6395`; the artifact is an unsigned alpha build and does not replace manual QA.
 - [ ] Complete manual Windows 10/11 GUI smoke tests, upgrade/data-preservation checks, keyboard/accessibility/HiDPI review and maintainer sign-off.
+- [ ] Verify portable mode on writable and read-only install locations; ensure the app reports a clear error rather than silently falling back if portable storage cannot be created.
 - [ ] Complete browser extension E2E and protocol interoperability tests if those capabilities are retained.
 - [ ] Benchmark startup, idle RAM, active RAM, CPU and throughput against the Python baseline on the same hardware and workload.
 - [ ] Update root documentation, installation, packaging, release workflows and security guidance only after the parity and migration gates pass.
