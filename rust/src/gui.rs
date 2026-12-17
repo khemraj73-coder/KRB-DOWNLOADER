@@ -146,6 +146,7 @@ struct DownloaderApp {
     custom_headers: String,
     proxy_url: String,
     download_directory: String,
+    show_onboarding: bool,
     history_db: PathBuf,
     running: bool,
     max_concurrent: u8,
@@ -201,6 +202,7 @@ impl Default for DownloaderApp {
             custom_headers: String::new(),
             proxy_url: String::new(),
             download_directory: settings.download_directory.clone(),
+            show_onboarding: !settings.onboarding_completed,
             history_db,
             running: false,
             max_concurrent: settings.max_concurrent_downloads,
@@ -259,6 +261,7 @@ impl DownloaderApp {
                 Some(self.bandwidth_limit_kib.saturating_mul(1024))
             };
             settings.download_directory = self.download_directory.trim().to_owned();
+            settings.onboarding_completed = !self.show_onboarding;
             settings.theme = self.theme;
             settings.language = self.language;
             settings.save(&storage)
@@ -740,6 +743,7 @@ impl DownloaderApp {
             self.retry_attempts = defaults.retry_attempts;
             self.bandwidth_limit_kib = 0;
             self.download_directory.clear();
+            self.show_onboarding = false;
             self.theme = defaults.theme;
             self.language = defaults.language;
             self.persist_preferences();
@@ -1504,6 +1508,62 @@ impl eframe::App for DownloaderApp {
                 }
             }
         });
+
+        if self.show_onboarding {
+            let mut accepted = false;
+            egui::Window::new(localized(
+                self.language,
+                "Welcome to KRB DOWNLOADER",
+                "KRB DOWNLOADER मा स्वागत छ",
+                "KRB DOWNLOADER में आपका स्वागत है",
+            ))
+            .collapsible(false)
+            .resizable(false)
+            .movable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+            .show(context, |ui| {
+                ui.set_width(420.0);
+                ui.heading(localized(
+                    self.language,
+                    "A quick safety note",
+                    "सुरक्षासम्बन्धी छोटो जानकारी",
+                    "एक छोटा सुरक्षा संदेश",
+                ));
+                ui.label(localized(
+                    self.language,
+                    "This is an alpha preview. Features may change and occasional bugs are possible.",
+                    "यो Alpha पूर्वावलोकन संस्करण हो। सुविधाहरू परिवर्तन हुन सक्छन् र कहिलेकाहीँ त्रुटि आउन सक्छ।",
+                    "यह Alpha पूर्वावलोकन संस्करण है। सुविधाएँ बदल सकती हैं और कभी-कभी त्रुटियाँ हो सकती हैं।",
+                ));
+                ui.add_space(6.0);
+                ui.label(localized(
+                    self.language,
+                    "Only download files you are authorized to access. Check the source and scan downloaded files with trusted security software.",
+                    "आफूलाई पहुँच अनुमति भएका फाइल मात्र डाउनलोड गर्नुहोस्। स्रोत जाँच्नुहोस् र डाउनलोड गरिएका फाइल विश्वसनीय सुरक्षा सफ्टवेयरबाट स्क्यान गर्नुहोस्।",
+                    "केवल उन्हीं फ़ाइलों को डाउनलोड करें जिनकी पहुँच की अनुमति आपके पास है। स्रोत जाँचें और डाउनलोड की गई फ़ाइलों को विश्वसनीय सुरक्षा सॉफ़्टवेयर से स्कैन करें।",
+                ));
+                ui.add_space(6.0);
+                ui.label(localized(
+                    self.language,
+                    "The app does not guarantee that a downloaded file is safe, legal, or free of malware. You are responsible for your downloads.",
+                    "डाउनलोड गरिएको फाइल सुरक्षित, कानुनी वा मालवेयररहित छ भन्ने एपले ग्यारेन्टी गर्दैन। आफ्ना डाउनलोडका लागि तपाईं स्वयं जिम्मेवार हुनुहुन्छ।",
+                    "ऐप यह गारंटी नहीं देता कि डाउनलोड की गई फ़ाइल सुरक्षित, कानूनी या मैलवेयर-मुक्त है। अपने डाउनलोड के लिए आप स्वयं जिम्मेदार हैं।",
+                ));
+                ui.add_space(12.0);
+                if ui.button(localized(
+                    self.language,
+                    "I understand — continue",
+                    "बुझें — अगाडि बढ्नुहोस्",
+                    "समझ गया — आगे बढ़ें",
+                )).clicked() {
+                    accepted = true;
+                }
+            });
+            if accepted {
+                self.show_onboarding = false;
+                self.persist_preferences();
+            }
+        }
     }
 }
 
