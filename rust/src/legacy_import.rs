@@ -151,9 +151,26 @@ fn normalized_path(path: &Path) -> Result<PathBuf> {
     if path.exists() {
         return Ok(fs::canonicalize(path)?);
     }
-    let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let filename = path.file_name().context("Database path must include a filename")?;
-    Ok(fs::canonicalize(parent)?.join(filename))
+
+    // Resolve the nearest existing ancestor so a valid target may be nested
+    // below directories that Storage::open will create later.
+    let mut ancestor = path;
+    let mut missing = Vec::new();
+    while !ancestor.exists() {
+        let component = ancestor
+            .file_name()
+            .context("Database path must include a filename")?;
+        missing.push(component.to_os_string());
+        ancestor = ancestor
+            .parent()
+            .context("Could not resolve database path parent")?;
+    }
+
+    let mut resolved = fs::canonicalize(ancestor)?;
+    for component in missing.iter().rev() {
+        resolved.push(component);
+    }
+    Ok(resolved)
 }
 
 /// Import settings.json and history.sqlite3 from the Python data directory.
@@ -491,6 +508,19 @@ mod tests {
 
         let _ = fs::remove_dir_all(source);
         let _ = fs::remove_dir_all(target_dir);
+    }
+
+    #[test]
+    fn normalizes_targets_with_multiple_not_yet_created_parent_directories() {
+        let root = temp_dir();
+        let target = root.join("new").join("nested").join("rust.sqlite3");
+        let normalized = normalized_path(&target).unwrap();
+        assert_eq!(
+            normalized,
+            fs::canonicalize(&root).unwrap().join("new").join("nested").join("rust.sqlite3")
+        );
+        assert!(!root.join("new").exists(), "normalization must not create directories");
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
