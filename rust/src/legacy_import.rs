@@ -72,9 +72,11 @@ fn sanitized_source_url(raw: &str) -> Option<(String, String)> {
     Some((origin, path.to_owned()))
 }
 
-fn fingerprint(settings_path: &Path, history_path: &Path) -> Result<String> {
+fn fingerprint(settings_snapshot: &Path, history_snapshot: &Path) -> Result<String> {
+    // Hash the actual pre-import snapshots, not the live SQLite main file:
+    // in WAL mode, committed rows may still reside in the -wal sidecar.
     let mut hasher = Sha256::new();
-    for path in [settings_path, history_path] {
+    for path in [settings_snapshot, history_snapshot] {
         if path.exists() {
             hasher.update(fs::read(path).with_context(|| format!("Could not read {}", path.display()))?);
         }
@@ -180,8 +182,12 @@ pub fn import_python_data(
     }
 
     let backup_directory = create_backup(source_directory, &settings_path, &history_path)?;
-    // Fingerprint after checkpointing so a second identical run sees the same source snapshot.
-    let digest = fingerprint(&settings_path, &history_path)?;
+    // Fingerprint the exact backup snapshots. This includes committed WAL data
+    // and keeps idempotency aligned with the data that will actually be imported.
+    let digest = fingerprint(
+        &backup_directory.join("settings.json"),
+        &backup_directory.join("history.sqlite3"),
+    )?;
     let settings = load_python_settings(&settings_path)?;
 
     let history = if history_path.exists() {
