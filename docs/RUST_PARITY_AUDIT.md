@@ -1,6 +1,6 @@
 # Rust 2.x feature-parity audit
 
-Last reviewed: 2026-12-17 (latest validated candidate `b5ea639505d45ca3bc5f085612e941074f6027db`)  
+Last reviewed: 2026-12-17 (last fully validated candidate `b5ea639505d45ca3bc5f085612e941074f6027db`; current branch adds SHA-256 verification in `9eaa61ea05ac2d64b0d143ff69612228f10b37c7`, awaiting CI)  
 Reference implementation: `main` (Python)  
 Candidate: `rust-v2-rewrite` (Rust 2024, alpha)
 
@@ -8,7 +8,7 @@ This document is a migration gate, not a claim that the Rust edition is complete
 
 ## Latest candidate CI snapshot (2026-12-17)
 
-Exact candidate `b5ea639505d45ca3bc5f085612e941074f6027db` passed Rust rewrite CI on Ubuntu, Windows and macOS (run `49988624287`), general CI including Python 3.12–3.15 and Windows packaging build (run `49988624562`), and Security Audit including CodeQL and dependency vulnerability audit (run `49988624295`). The Windows installer workflow passed on earlier GUI candidate `90d611ad2eeeecd2e0b2979eed4ec88460b9c785` (run `49988554804`), not on the exact latest candidate; do not treat that as latest-head installer validation. These automated checks do not replace manual product, installer, migration, accessibility, performance or security review.
+Last fully validated candidate `b5ea639505d45ca3bc5f085612e941074f6027db` passed Rust rewrite CI on Ubuntu, Windows and macOS (run `49988624287`), general CI including Python 3.12–3.15 and Windows packaging build (run `49988624562`), and Security Audit including CodeQL and dependency vulnerability audit (run `49988624295`). Branch head `9eaa61ea05ac2d64b0d143ff69612228f10b37c7` adds CLI SHA-256 verification with streaming 1 MiB file reads, digest validation and mismatch cleanup; this new code is not yet counted as tested until CI completes for that exact head. The Windows installer workflow passed on earlier GUI candidate `90d611ad2eeeecd2e0b2979eed4ec88460b9c785` (run `49988554804`), not on the exact latest candidate; do not treat that as latest-head installer validation. These automated checks do not replace manual product, installer, migration, accessibility, performance or security review.
 
 ## Current Rust candidate
 
@@ -31,7 +31,7 @@ The CLI now exposes `--resume-queue` and `--clear-queue` when `--history-db` is 
 | Live byte progress and speed display | GUI shows single-transfer progress/speed/ETA and queue aggregate bytes, combined speed, conditional ETA and per-item status | Validate multi-worker accuracy, unknown-size handling, pause/cancel races and final-candidate tests |
 | Retry and retry-after behavior | Engine foundation implemented | Exhaustive network fault tests and UI retry state |
 | Custom request headers | Not exposed by current Rust CLI/UI | Port securely or document retirement |
-| SHA-256 verification | Not exposed by current Rust CLI/UI | Port and test, or document retirement |
+| SHA-256 verification | CLI `--expected-sha256` for a single URL; validates 64 hexadecimal characters, hashes the completed temporary file in 1 MiB chunks, and discards it on mismatch. Added in current branch head `9eaa61ea`; CI pending. | Verify exact-head tests, mismatch cleanup, resumed-download behavior and user documentation; GUI/queue-wide verification is not exposed |
 | Proxy configuration | Not exposed by current Rust CLI/UI | Port and test, or document retirement |
 | FTP / verified FTPS | Not implemented | Port with certificate validation and explicit plaintext FTP opt-in, or retire |
 | Finite unencrypted HLS | Not implemented | Port with strict playlist restrictions, or retire |
