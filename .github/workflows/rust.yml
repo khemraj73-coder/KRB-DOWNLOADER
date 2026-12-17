@@ -8,7 +8,7 @@ on:
     paths: ["rust/**", ".github/workflows/rust.yml"]
 concurrency:
   group: rust-rewrite-${{ github.event.pull_request.head.ref || github.ref_name }}-${{ github.event_name }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
