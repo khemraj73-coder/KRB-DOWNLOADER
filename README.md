@@ -4,13 +4,13 @@ Created and maintained by Khemraj Bhattarai
 
 **Paste a link, press one button, watch it fly.**
 
-A privacy-first general-purpose download manager. The repository currently implements direct HTTP/HTTPS downloads, a bounded queue, a Nepali-first desktop UI, optional FTP/verified FTPS, finite unencrypted HLS, user-initiated browser link handoff and a Windows packaging path.
+A privacy-first general-purpose download manager. The stable application on `main` is the existing Python implementation. The isolated `rust-v2-rewrite` branch contains an engineering-alpha Rust 2.x implementation focused on HTTP/HTTPS downloads, resumable transfers, queues, local history/settings and an early native desktop UI. Feature parity is incomplete; see the Rust migration audit before using the Rust branch as a replacement.
 
 > **Disclaimer:** Provided “as is”, without warranty. This software does not host, index, or provide content. Users are responsible for what they download and must respect copyright, licences, and site terms.
 
 ## Project status
 
-Pre-release development. The application is not yet v1.0 or Windows-release-ready. Automated CI must pass on the current commit, and Windows clean-VM, real-browser, accessibility, licence and security reviews remain release gates. See [progress](docs/PROGRESS.md), the [master plan](docs/MASTER_PLAN.md), the [v1.0 release checklist](docs/RELEASE_CHECKLIST.md) and the [Nepali quick start](QUICK_START.ne.md).
+The Python application on `main` remains the stable reference and rollback path. Rust 2.x is **engineering alpha**, isolated on `rust-v2-rewrite` and tracked in [PR #2](https://github.com/khemraj73-coder/KRB-DOWNLOADER/pull/2); it is not a stable replacement or release. Exact-head CI, full feature parity, migration rollback, manual Windows 10/11 installer/GUI QA, accessibility, performance, browser/protocol and security reviews are still required. See the [Rust parity audit](docs/RUST_PARITY_AUDIT.md), [Rust migration plan](docs/RUST_MIGRATION_PLAN.md), [progress](docs/PROGRESS.md), [master plan](docs/MASTER_PLAN.md), [v1.0 release checklist](docs/RELEASE_CHECKLIST.md) and [Nepali quick start](QUICK_START.ne.md).
 
 ## Install
 
@@ -51,11 +51,11 @@ build.bat
 
 ## Portable mode
 
-To keep settings and history beside a portable copy, create an empty file named `portable.flag` next to `KRB DOWNLOADER.exe`. The app will store its `data/` directory beside the executable. Use this only in a user-writable folder (such as a USB drive or your Downloads folder), not under Program Files. Without this marker, settings and history stay in the normal per-user application-data directory.
+For the Rust 2.x alpha build, create an empty file named `portable.flag` next to the executable. The Rust app selects SQLite settings/history under the adjacent `data/.krb-downloader/` directory. Use this only in a user-writable folder (such as a USB drive or your Downloads folder), not under Program Files. Without this marker, Rust settings/history use the normal per-user path. The existing Python application has its own storage behavior; do not assume this Rust marker changes Python data paths.
 
 ## Desktop features
 
-The desktop app includes a first-run disclaimer/folder setup, Nepali/English/Hindi language selection, dark/light themes, queue controls, progress graph, local history, configurable concurrency and global speed limit, local start/stop schedule, About dialog, and optional clipboard confirmation. Browser handoff is opt-in and only sends a link the user explicitly selects from a context menu.
+The existing Python desktop application on `main` includes the broader feature set documented in its Python modules. The Rust alpha desktop preview currently provides Home, Queue, Downloads, History, Statistics and Settings pages, basic language/theme preferences, concurrency/retry/bandwidth settings, a persistent download folder, portable SQLite storage, queue restore/reorder/remove, progress/speed/ETA, and pause/resume/cancel controls. Rust first-run onboarding, full translations/accessibility, native folder picker, scheduling, clipboard confirmation and browser handoff are not yet implemented. See the [Rust parity audit](docs/RUST_PARITY_AUDIT.md) for the authoritative status.
 
 ## Privacy and safety
 

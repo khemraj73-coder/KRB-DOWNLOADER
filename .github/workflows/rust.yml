@@ -1,0 +1,40 @@
+name: Rust rewrite CI
+on:
+  push:
+    branches: [rust-v2-rewrite]
+    paths: ["rust/**", "installer/**", "docs/RUST_*.md", ".github/workflows/rust.yml", ".github/workflows/windows-installer.yml", ".github/workflows/rust-release.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["rust/**", "docs/RUST_*.md", ".github/workflows/rust.yml"]
+concurrency:
+  group: rust-rewrite-${{ github.event.pull_request.head.ref || github.ref_name }}-${{ github.event_name }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> rust
+      - name: Check Rust formatting
+        working-directory: rust
+        run: cargo fmt --all -- --check
+      - name: Test
+        working-directory: rust
+        run: cargo test --locked --all-targets
+      - name: Clippy
+        working-directory: rust
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Release build
+        working-directory: rust
+        run: cargo build --locked --release

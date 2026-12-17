@@ -1,0 +1,135 @@
+name: Rust 2.0 Windows installer and release
+
+on:
+  push:
+    branches: [rust-v2-rewrite]
+    tags:
+      - "v2.*"
+    paths:
+      - "rust/**"
+      - "rust/installer/**"
+      - ".github/workflows/rust-release.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rust-release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  windows-package:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+          components: rustfmt, clippy
+
+      - name: Generate and commit dependency lockfile if missing
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "rust\Cargo.lock")) {
+            Push-Location rust
+            cargo generate-lockfile
+            if ($LASTEXITCODE -ne 0) { throw "Cargo lockfile generation failed" }
+            Pop-Location
+            git add -- rust/Cargo.lock
+            git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -m "build: commit Rust dependency lockfile"
+            if ($LASTEXITCODE -ne 0) { throw "Cargo.lock commit failed" }
+            $pushed = $false
+            for ($attempt = 1; $attempt -le 5; $attempt++) {
+              git fetch origin $env:GITHUB_REF_NAME
+              if ($LASTEXITCODE -ne 0) { throw "Failed to fetch the latest release branch" }
+              git rebase "origin/$env:GITHUB_REF_NAME"
+              if ($LASTEXITCODE -ne 0) { throw "Cargo.lock rebase failed; manual conflict resolution is required" }
+              git push origin "HEAD:$env:GITHUB_REF_NAME"
+              if ($LASTEXITCODE -eq 0) { $pushed = $true; break }
+              Start-Sleep -Seconds (2 * $attempt)
+            }
+            if (-not $pushed) { throw "Cargo.lock push failed after five retry attempts" }
+          }
+
+      - name: Format Rust sources in the CI workspace
+        working-directory: rust
+        run: cargo fmt --all
+
+      - name: Run Rust tests
+        working-directory: rust
+        run: cargo test --locked --all-targets --target x86_64-pc-windows-msvc
+
+      - name: Run Clippy
+        working-directory: rust
+        run: cargo clippy --locked --all-targets --target x86_64-pc-windows-msvc -- -D warnings
+
+      - name: Build optimized Windows binary
+        working-directory: rust
+        run: cargo build --locked --release --target x86_64-pc-windows-msvc
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --no-progress -y
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq "tag") {
+            $version = $env:GITHUB_REF_NAME.TrimStart("v")
+          } else {
+            $version = "2.0.0-alpha.1"
+          }
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" rust\installer\windows.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed with exit code $LASTEXITCODE" }
+          "KRB_DOWNLOADER_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Smoke-test Windows installation and uninstallation
+        shell: pwsh
+        run: |
+          $version = $env:KRB_DOWNLOADER_VERSION
+          $installer = "rust\dist\KRB-DOWNLOADER-Setup-$version-x64.exe"
+          $installDir = Join-Path $env:LOCALAPPDATA "KRB-DOWNLOADER-Smoke-Test"
+          $installArgs = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$installDir`""
+          $install = Start-Process -FilePath $installer -ArgumentList $installArgs -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Installer exited with $($install.ExitCode)" }
+          $app = Join-Path $installDir "krb-downloader.exe"
+          if (-not (Test-Path $app)) { throw "Installed executable was not found" }
+          & $app --version
+          if ($LASTEXITCODE -ne 0) { throw "Installed executable failed its version smoke test" }
+          $uninstaller = Join-Path $installDir "unins000.exe"
+          $uninstall = Start-Process -FilePath $uninstaller -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0) { throw "Uninstaller exited with $($uninstall.ExitCode)" }
+          if (Test-Path $installDir) { throw "Install directory remains after uninstall" }
+
+      - name: Stage portable binary and checksums
+        shell: pwsh
+        run: |
+          $version = $env:KRB_DOWNLOADER_VERSION
+          Copy-Item rust\target\x86_64-pc-windows-msvc\release\krb-downloader.exe "dist\KRB-DOWNLOADER-$version-x64.exe"
+          Copy-Item "rust\dist\KRB-DOWNLOADER-Setup-$version-x64.exe" "dist\KRB-DOWNLOADER-Setup-$version-x64.exe"
+          Get-ChildItem dist -File | Get-FileHash -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLower())  $([IO.Path]::GetFileName($_.Path))" } |
+            Set-Content dist\SHA256SUMS.txt -Encoding ascii
+
+      - name: Upload release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: krb-downloader-windows-x64
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Publish prerelease assets
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: KRB DOWNLOADER ${{ github.ref_name }}
+          tag_name: ${{ github.ref_name }}
+          prerelease: ${{ contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') }}
+          generate_release_notes: true
+          files: |
+            dist/*.exe
+            dist/SHA256SUMS.txt

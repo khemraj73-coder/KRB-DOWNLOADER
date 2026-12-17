@@ -1,0 +1,41 @@
+name: Windows installer (manual)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Installer version
+        required: true
+        default: 2.0.0-alpha.1
+
+permissions:
+  contents: read
+
+jobs:
+  windows-installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Build Rust Windows x64 binary
+        working-directory: rust
+        run: cargo build --release --target x86_64-pc-windows-msvc
+      - name: Install Inno Setup
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+      - name: Compile installer
+        shell: pwsh
+        working-directory: rust
+        env:
+          APP_VERSION: "${{ inputs.version }}"
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:APP_VERSION" "installer\windows.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KRB-DOWNLOADER-Windows-x64-Installer
+          path: rust/dist/*.exe
+          if-no-files-found: error
+          retention-days: 30
