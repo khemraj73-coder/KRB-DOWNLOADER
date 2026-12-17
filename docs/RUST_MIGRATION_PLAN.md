@@ -31,6 +31,7 @@ The current implementation is a single Rust crate under `rust/`, not the multi-c
 - [x] Bounded multi-connection HTTP downloads are implemented; [ ] complete cancellation/race testing across supported operating systems.
 - [x] Queue, concurrency limits and global bandwidth cap in the Rust engine/CLI.
 - [ ] Schedule windows and full in-window queue lifecycle controls.
+- [x] Portable desktop data mode: detect `portable.flag` beside the executable and place Rust SQLite preferences/history under the adjacent `data/.krb-downloader/` directory; cross-platform writable-path QA remains required.
 - [x] SQLite history/settings foundations and one-way Python settings/history import exposed by CLI, visible in Rust history, with pre-migration online backup, committed-WAL fixture coverage, snapshot-based idempotency, byte-for-byte source preservation checks, nested target-path support, source-file overwrite protection, secret filtering, and a regression check through the same typed settings loader used by the desktop app; [ ] restore/rollback validation and broader real-world fixtures.
 - [ ] Nepali, English and Hindi UI; dark/light themes; progress graph and accessibility.
 - [ ] FTP/FTPS certificate validation and explicit plaintext FTP opt-in.
