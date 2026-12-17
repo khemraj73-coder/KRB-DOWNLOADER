@@ -45,6 +45,17 @@ fn localized(
     }
 }
 
+fn validate_expected_sha256(value: &str) -> Result<Option<String>, &'static str> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(None);
+    }
+    if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("Enter a valid 64-character SHA-256 hexadecimal digest.");
+    }
+    Ok(Some(value.to_ascii_lowercase()))
+}
+
 fn parse_progress_line(line: &str) -> Option<(u64, Option<u64>)> {
     let value = line.trim().strip_prefix("Downloaded ")?;
     let value = value.split(" bytes").next()?;
@@ -331,14 +342,13 @@ impl DownloaderApp {
             self.status = "SHA-256 verification is available for one new download only.".to_owned();
             return;
         }
-        let expected_sha256 = self.expected_sha256.trim().to_ascii_lowercase();
-        if !expected_sha256.is_empty()
-            && (expected_sha256.len() != 64
-                || !expected_sha256.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        {
-            self.status = "Enter a valid 64-character SHA-256 hexadecimal digest.".to_owned();
-            return;
-        }
+        let expected_sha256 = match validate_expected_sha256(&self.expected_sha256) {
+            Ok(value) => value.unwrap_or_default(),
+            Err(message) => {
+                self.status = message.to_owned();
+                return;
+            }
+        };
         if !resume_saved && urls.len() > 1 && !self.output.trim().is_empty() {
             self.status = "A shared output filename cannot be used for a queue.".to_owned();
             return;
@@ -1418,6 +1428,26 @@ mod tests {
         assert_eq!(super::format_eta(42), "42s");
         assert_eq!(super::format_eta(125), "2m 5s");
         assert_eq!(super::format_eta(3_661), "1h 1m 1s");
+    }
+
+    #[test]
+    fn accepts_and_normalizes_sha256_digest() {
+        let digest = "A".repeat(64);
+        assert_eq!(
+            super::validate_expected_sha256(&digest),
+            Ok(Some("a".repeat(64)))
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_sha256_digest() {
+        assert!(super::validate_expected_sha256("abc").is_err());
+        assert!(super::validate_expected_sha256(&"g".repeat(64)).is_err());
+    }
+
+    #[test]
+    fn allows_empty_sha256_digest() {
+        assert_eq!(super::validate_expected_sha256("  "), Ok(None));
     }
 
     #[test]
