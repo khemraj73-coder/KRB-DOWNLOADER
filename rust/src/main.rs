@@ -2,6 +2,7 @@ use anyhow::{Context, Result, bail};
 use clap::Parser;
 use futures_util::StreamExt;
 use krb_downloader::{
+    legacy_import::import_python_data,
     download::{DownloadProgress, DownloadState},
     queue::DownloadQueue,
     queue_persistence::{
@@ -63,8 +64,11 @@ struct Args {
     #[arg(long, requires = "history_db", conflicts_with_all = ["url", "queue_file", "clear_queue", "gui"])]
     resume_queue: bool,
     /// Delete the saved restart-recovery queue (requires --history-db)
-    #[arg(long, requires = "history_db", conflicts_with_all = ["url", "queue_file", "resume_queue", "gui"])]
+    #[arg(long, requires = "history_db", conflicts_with_all = ["url", "queue_file", "resume_queue", "gui", "import_python_data_dir"])]
     clear_queue: bool,
+    /// Import legacy Python settings.json and history.sqlite3 from this directory (requires --history-db)
+    #[arg(long, requires = "history_db", conflicts_with_all = ["url", "queue_file", "resume_queue", "clear_queue", "gui"])]
+    import_python_data_dir: Option<PathBuf>,
     /// Override the saved concurrency preference for a new queue-file run (1..=16)
     #[arg(long, requires = "queue_file", value_parser = clap::value_parser!(u8).range(1..=16))]
     max_concurrent: Option<u8>,
@@ -476,6 +480,7 @@ fn validate_queue_destinations(urls: &[String]) -> Result<()> {
             gui: false,
             resume_queue: false,
             clear_queue: false,
+            import_python_data_dir: None,
         };
         let destination = output_path(&args, url)?;
         // Windows filesystems are normally case-insensitive. Normalize keys so
@@ -511,6 +516,22 @@ fn parse_queue_text(contents: &str) -> Result<Vec<String>> {
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
+    if let Some(source_directory) = args.import_python_data_dir.clone() {
+        let database = args.history_db.clone().context("--history-db is required")?;
+        let report = tokio::task::spawn_blocking(move || {
+            import_python_data(source_directory, database)
+        })
+        .await
+        .context("Python data import task failed")??;
+        println!("Python data migration backup: {}", report.backup_directory.display());
+        println!("Settings imported: {}", report.settings_imported);
+        println!("History entries imported: {}", report.history_imported);
+        println!("Sensitive history rows skipped: {}", report.sensitive_rows_skipped);
+        if report.already_imported {
+            println!("This exact Python data snapshot was already imported; no duplicate rows were added.");
+        }
+        return Ok(());
+    }
     if args.gui {
         krb_downloader::gui::run().map_err(|error| anyhow::anyhow!("GUI failed: {error}"))?;
         return Ok(());
@@ -618,6 +639,7 @@ async fn main() -> Result<()> {
                         gui: false,
                         resume_queue: false,
                         clear_queue: false,
+                        import_python_data_dir: None,
                     },
                     &url,
                 )?;
@@ -731,6 +753,7 @@ async fn main() -> Result<()> {
                                 gui: false,
                                 resume_queue: false,
                                 clear_queue: false,
+                                import_python_data_dir: None,
                             },
                             worker_retry_policy,
                             worker_bandwidth_limiter,
