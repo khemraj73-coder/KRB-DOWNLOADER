@@ -17,7 +17,7 @@ The current implementation is a single Rust crate under `rust/`, not the multi-c
 
 - Rust application, download engine and desktop UI: Rust 2024.
 - Desktop UI: eframe/egui; early preview, not a finished product UI.
-- Persistence: SQLite via rusqlite; a one-way Python settings/history importer is exposed through `--import-python-data-dir` (with `--history-db`), creates a consistent SQLite Online Backup snapshot without modifying the Python source files, refuses to overwrite either Python source file, strips sensitive settings, rejects credential/signed URLs, and inserts safe records into the Rust GUI history. Manual restore/rollback validation remains outstanding.
+- Persistence: SQLite via rusqlite; a one-way Python settings/history importer is exposed through `--import-python-data-dir` (with `--history-db`), creates a consistent SQLite Online Backup snapshot (including committed WAL data), WAL-aware idempotency fingerprinting, and support for target paths under new directories without modifying the Python source files, refuses to overwrite either Python source file, strips sensitive settings, rejects credential/signed URLs, and inserts safe records into the Rust GUI history. Manual restore/rollback validation remains outstanding.
 - Browser extensions, if retained, use browser-supported extension technologies and remain separate from the Rust application.
 - Future protocol adapters and authenticated browser handoff require explicit security design and tests before being claimed as implemented.
 
@@ -31,7 +31,7 @@ The current implementation is a single Rust crate under `rust/`, not the multi-c
 - [x] Bounded multi-connection HTTP downloads are implemented; [ ] complete cancellation/race testing across supported operating systems.
 - [x] Queue, concurrency limits and global bandwidth cap in the Rust engine/CLI.
 - [ ] Schedule windows and full in-window queue lifecycle controls.
-- [x] SQLite history/settings foundations and one-way Python settings/history import exposed by CLI, visible in Rust history, with pre-migration online backup, byte-for-byte source preservation checks, source-file overwrite protection and secret filtering; [ ] restore/rollback validation and broader real-world fixtures.
+- [x] SQLite history/settings foundations and one-way Python settings/history import exposed by CLI, visible in Rust history, with pre-migration online backup, committed-WAL fixture coverage, snapshot-based idempotency, byte-for-byte source preservation checks, nested target-path support, source-file overwrite protection and secret filtering; [ ] restore/rollback validation and broader real-world fixtures.
 - [ ] Nepali, English and Hindi UI; dark/light themes; progress graph and accessibility.
 - [ ] FTP/FTPS certificate validation and explicit plaintext FTP opt-in.
 - [ ] Finite unencrypted HLS only; reject DRM/encrypted/live/unsupported playlists.
@@ -56,7 +56,7 @@ The current Rust alpha provides an HTTP(S) streaming CLI, SQLite-backed transfer
 - [x] Connect opt-in SQLite history to CLI download creation, progress checkpoints, cancellation, stream failure and completion.
 - [x] Complete the Rust format, test, Clippy and release-build matrix on Linux, Windows and macOS for candidate `dbeae899d409311bf69e7f33f2fdb7cb64143119` (Rust rewrite CI run `49851546039`).
 - [x] Generate and commit `rust/Cargo.lock`; validate locked dependency resolution and reproducible builds on candidate `dbeae899d409311bf69e7f33f2fdb7cb64143119`.
-- [x] Implement one-way import of Python settings and history with a pre-import SQLite Online Backup, transactional target writes, idempotency, secret filtering, source-file overwrite protection and CLI invocation; imported downloads appear in the standard GUI history. [ ] validate restore/rollback and test against broader real-world fixtures.
+- [x] Implement one-way import of Python settings and history with a pre-import SQLite Online Backup, WAL-aware snapshot fingerprinting, transactional target writes, idempotency, secret filtering, source-file overwrite protection, nested target-path support and CLI invocation; imported downloads appear in the standard GUI history. [ ] validate restore/rollback and test against broader real-world fixtures.
 - [ ] Expose persistent settings through the CLI/desktop app and recover stale in-progress history entries after an unclean exit.
 
 Run the importer with `krb-downloader --import-python-data-dir <PYTHON_DATA_DIRECTORY> --history-db <RUST_DATABASE_PATH>`. The command prints the backup location and import counts; repeat imports of the same source snapshot do not duplicate records. The SQLite module and one-way Python importer are an initial persistence/migration layer, not completion of the full storage parity requirement. Manual backup restore/rollback, retention policy, schema migration tests across released versions, and complete lifecycle integration remain release work.
