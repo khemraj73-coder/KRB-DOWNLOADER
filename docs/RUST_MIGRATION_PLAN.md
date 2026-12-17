@@ -82,4 +82,11 @@ Only after all five gates pass should PR #2 be merged as the new default impleme
 
 ## Current validation snapshot (2026-12-17)
 
-Current branch head before this documentation refresh: `e8c3070871b58180859586b4ac2f99fea13dbb46`. Security Audit passed on that head (run `49999735339`); General CI remained in progress (run `49999735343`); Rust rewrite CI was pending with no jobs reported (run `49999735346`). The exact-head Rust format/test/Clippy/release matrix is therefore not yet validated. Recheck all workflows against the latest branch head after documentation commits; do not reuse older passing run results as evidence for a newer commit.
+Exact candidate branch head: `98e765281c29e859b9bb1841ca031ad5b483ea88`.
+
+- Security Audit passed on this exact head (run `50000741100`), including CodeQL static analysis and Python dependency vulnerability audit.
+- General CI passed on this exact head (run `50000741088`), including the Python test matrix and Windows packaging workflow.
+- Rust rewrite CI is still pending with no jobs reported (run `50000741134`). No exact-head Rust formatting, all-target tests, Clippy or Linux/Windows/macOS release-build pass is claimed.
+- Manual Windows 10/11 GUI, upgrade/data-preservation, migration restore/rollback, accessibility, performance and maintainer sign-off remain outstanding.
+
+Recheck every workflow against the latest branch head after any code or documentation commit. Do not reuse older passing run results as evidence for a newer commit.
