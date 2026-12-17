@@ -2,14 +2,14 @@
 //! Close the Python application before running this. Source files are never deleted.
 
 use anyhow::{Context, Result, bail};
-use rusqlite::{Connection, OpenFlags, params};
+use rusqlite::{Connection, OpenFlags, backup::Backup, params};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashSet,
     fs,
     path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use url::Url;
 
@@ -94,18 +94,16 @@ fn create_backup(source_dir: &Path, settings_path: &Path, history_path: &Path) -
             .context("Could not back up Python settings")?;
     }
     if history_path.exists() {
-        // A full WAL checkpoint makes the main database self-contained before copying.
-        let source = Connection::open_with_flags(history_path, OpenFlags::SQLITE_OPEN_READ_WRITE)
+        // SQLite's online backup API captures a consistent snapshot, including WAL data,
+        // without checkpointing or otherwise modifying the user's source database.
+        let source = Connection::open_with_flags(history_path, OpenFlags::SQLITE_OPEN_READ_ONLY)
             .context("Could not open Python history database for backup")?;
-        let (busy, _, _) = source.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?, row.get::<_, i64>(2)?))
-        })?;
-        if busy != 0 {
-            bail!("Python history database is busy; close the Python app and retry");
-        }
-        drop(source);
-        fs::copy(history_path, backup_dir.join("history.sqlite3"))
-            .context("Could not back up Python history database")?;
+        let mut destination = Connection::open(backup_dir.join("history.sqlite3"))
+            .context("Could not create history backup database")?;
+        let backup = Backup::new(&source, &mut destination)
+            .context("Could not initialize SQLite history backup")?;
+        backup.run_to_completion(5, Duration::from_millis(250), None)
+            .context("Could not complete SQLite history backup")?;
     }
     Ok(backup_dir)
 }
