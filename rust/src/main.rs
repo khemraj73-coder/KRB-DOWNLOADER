@@ -2001,6 +2001,23 @@ mod tests {
         assert!(parse_queue_sha256_manifest(&format!("{}\n", "g".repeat(64)), 1).is_err());
     }
 
+
+    #[test]
+    fn queue_sha256_manifest_ignores_comments_and_blank_lines_without_shifting_jobs() {
+        let first = "B".repeat(64);
+        let second = "C".repeat(64);
+        let manifest = format!("# ordered checksums\\n\\n{first}\\n  # optional item\\n-\\n{second}\\n");
+        let parsed = parse_queue_sha256_manifest(&manifest, 3).unwrap();
+        assert_eq!(parsed, vec![Some(first.to_ascii_lowercase()), None, Some(second.to_ascii_lowercase())]);
+    }
+
+    #[test]
+    fn queue_sha256_manifest_reports_the_physical_line_of_invalid_digest() {
+        let manifest = format!("# checksums\\n\\n{}\\nnot-a-digest\\n", "D".repeat(64));
+        let error = parse_queue_sha256_manifest(&manifest, 2).unwrap_err();
+        assert!(error.to_string().contains("line 4"));
+    }
+
     #[test]
     fn parses_queue_files_and_ignores_blank_lines_and_comments() {
         let urls = parse_queue_text(
