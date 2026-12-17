@@ -387,6 +387,8 @@ mod tests {
             []
         ).unwrap();
         drop(legacy);
+        let original_settings_bytes = fs::read(&settings_path).unwrap();
+        let original_history_bytes = fs::read(&history_path).unwrap();
 
         let report = import_python_data(&source, &target_path).unwrap();
         assert!(report.settings_imported);
@@ -396,6 +398,9 @@ mod tests {
         assert!(report.backup_directory.join("history.sqlite3").exists());
         assert!(settings_path.exists(), "the original Python settings file must remain untouched");
         assert!(history_path.exists(), "the original Python history database must remain untouched");
+        assert_eq!(fs::read(&settings_path).unwrap(), original_settings_bytes);
+        assert_eq!(fs::read(&history_path).unwrap(), original_history_bytes,
+            "the backup process must not checkpoint or modify the original Python database");
         let backup_db = Connection::open(report.backup_directory.join("history.sqlite3")).unwrap();
         let backed_up_rows: i64 = backup_db.query_row(
             "SELECT COUNT(*) FROM downloads", [], |row| row.get(0)
