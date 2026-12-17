@@ -76,6 +76,9 @@ struct Args {
     /// Verify the completed file against a 64-character SHA-256 hex digest (single URL only)
     #[arg(long, value_parser = validate_sha256_argument, conflicts_with_all = ["queue_file", "resume_queue", "clear_queue", "gui", "import_python_data_dir"])]
     expected_sha256: Option<String>,
+    /// Read one SHA-256 digest per queue job (64 hex chars or '-' to skip); never persisted
+    #[arg(long = "queue-sha256-file", conflicts_with = "expected_sha256")]
+    queue_sha256_file: Option<PathBuf>,
     /// Add an HTTP header as 'Name: Value' (repeatable; never persisted)
     #[arg(long = "header", conflicts_with_all = ["clear_queue", "gui", "import_python_data_dir"])]
     headers: Vec<String>,
@@ -572,6 +575,7 @@ fn validate_queue_destinations(urls: &[String]) -> Result<()> {
             clear_queue: false,
             import_python_data_dir: None,
             expected_sha256: None,
+            queue_sha256_file: None,
             headers: Vec::new(),
             proxy: None,
         };
@@ -587,6 +591,27 @@ fn validate_queue_destinations(urls: &[String]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+fn parse_queue_sha256_manifest(contents: &str, expected_jobs: usize) -> Result<Vec<Option<String>>> {
+    let mut digests = Vec::new();
+    for (index, line) in contents.lines().enumerate() {
+        let value = line.trim();
+        if value.is_empty() || value.starts_with('#') {
+            continue;
+        }
+        if value == "-" {
+            digests.push(None);
+            continue;
+        }
+        let digest = validate_sha256_argument(value)
+            .map_err(|error| anyhow::anyhow!("Invalid SHA-256 manifest entry on line {}: {error}", index + 1))?;
+        digests.push(Some(digest));
+    }
+    if digests.len() != expected_jobs {
+        bail!("SHA-256 manifest has {} entries, but the queue has {expected_jobs} jobs", digests.len());
+    }
+    Ok(digests)
 }
 
 fn parse_queue_text(contents: &str) -> Result<Vec<String>> {
@@ -685,6 +710,12 @@ async fn main() -> Result<()> {
     }
 
     if args.resume_queue || args.queue_file.is_some() {
+        if args.queue_sha256_file.is_some() && args.expected_sha256.is_some() {
+            bail!("Use either --expected-sha256 or --queue-sha256-file, not both");
+        }
+        if args.queue_sha256_file.is_some() && !(args.resume_queue || args.queue_file.is_some()) {
+            bail!("--queue-sha256-file requires --queue-file or --resume-queue");
+        }
         if args.output.is_some() {
             bail!("--output cannot be used with a queue; each job has its own destination");
         }
@@ -734,6 +765,7 @@ async fn main() -> Result<()> {
                         clear_queue: false,
                         import_python_data_dir: None,
                         expected_sha256: None,
+                        queue_sha256_file: None,
                         headers: Vec::new(),
                         proxy: None,
                     },
@@ -768,6 +800,18 @@ async fn main() -> Result<()> {
         }
         let urls: Vec<String> = jobs.iter().map(|job| job.source_url.clone()).collect();
         validate_queue_destinations(&urls)?;
+
+        let expected_digests = if let Some(manifest_path) = args.queue_sha256_file.as_ref() {
+            let contents = fs::read_to_string(manifest_path).await.with_context(|| format!("Could not read SHA-256 manifest: {}", manifest_path.display()))?;
+            parse_queue_sha256_manifest(&contents, jobs.len())?
+        } else {
+            vec![None; jobs.len()]
+        };
+        let expected_digest_by_id: HashMap<String, Option<String>> = jobs
+            .iter()
+            .zip(expected_digests)
+            .map(|(job, digest)| (job.id.clone(), digest))
+            .collect();
 
         let url_by_id: HashMap<String, String> = jobs
             .iter()
@@ -818,6 +862,7 @@ async fn main() -> Result<()> {
 
         let timeout = args.timeout;
         let worker_job_by_id = job_by_id.clone();
+        let worker_expected_digest_by_id = expected_digest_by_id.clone();
         let worker_headers_seed = args.headers.clone();
         let worker_proxy_seed = args.proxy.clone();
         let history_db = args.history_db.clone();
@@ -833,6 +878,7 @@ async fn main() -> Result<()> {
                 move |id| {
                     let url = url_by_id.get(&id).cloned();
                     let job = worker_job_by_id.get(&id).cloned();
+                    let expected_sha256 = worker_expected_digest_by_id.get(&id).cloned().flatten();
                     let history_db = history_db.clone();
                     let worker_headers = worker_headers_seed.clone();
                     let worker_proxy = worker_proxy_seed.clone();
@@ -854,7 +900,8 @@ async fn main() -> Result<()> {
                                 resume_queue: false,
                                 clear_queue: false,
                                 import_python_data_dir: None,
-                                expected_sha256: None,
+                                expected_sha256,
+                                queue_sha256_file: None,
                                 headers: worker_headers,
                                 proxy: worker_proxy,
                             },
