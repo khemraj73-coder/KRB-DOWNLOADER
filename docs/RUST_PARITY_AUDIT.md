@@ -1,6 +1,6 @@
 # Rust 2.x feature-parity audit
 
-Last reviewed: 2026-12-17 (latest candidate `bfe7c53d7c1c6129d745f9b5f8569df663173c2b`; CI verification pending)  
+Last reviewed: 2026-12-17 (candidate `c2bb1b982373c6d4d3147d9581b885f0e8ac1a15`; CI verification pending)  
 Reference implementation: `main` (Python)  
 Candidate: `rust-v2-rewrite` (Rust 2024, alpha)
 
@@ -31,8 +31,8 @@ The CLI now exposes `--resume-queue` and `--clear-queue` when `--history-db` is 
 | Finite unencrypted HLS | Not implemented | Port with strict playlist restrictions, or retire |
 | Nepali / English / Hindi interface | Persisted language selector and initial translations for core controls/history; coverage is partial | Translate and linguistically review every user-facing screen in all three languages |
 | Dark / light themes | Theme selector and persistence foundation implemented | Verify actual system-theme behavior and all UI states |
-| Download history | SQLite history foundation and recent-history panel implemented | Import Python history, backup, restore, retention and migration tests |
-| Persistent settings | Typed SQLite settings foundation implemented | Import existing Python settings and expose all supported settings in UI |
+| Download history | SQLite history foundation, recent-history panel, one-way Python history importer and pre-import backup implemented | Validate restore/rollback, broaden fixtures, integrate imported legacy records into the user-facing history view, and complete retention policy |
+| Persistent settings | Typed SQLite settings foundation and one-way sanitized Python settings import implemented | Validate restore/rollback and expose all supported settings in UI |
 | Pause / resume / cancel controls | Cooperative Cancel plus Pause/Resume for active single-stream and segmented HTTP transfers; queue admission also pauses | Verify signal, cancellation and checkpoint races on Windows, macOS and Linux; verify that segmented cancellation never leaves an unrecoverable temp file |
 | Schedule windows | Not implemented | Port schedule engine and test timezone, DST and restart behavior |
 | Global speed limit | Settings/engine foundation exists; no complete UI control | End-to-end enforcement and UI setting, or retire explicitly |
@@ -46,7 +46,7 @@ The CLI now exposes `--resume-queue` and `--clear-queue` when `--history-db` is 
 
 - [ ] Review every current Python README, changelog, command-line option, desktop screen and extension workflow against this matrix.
 - [ ] Implement and test every retained capability; document every intentionally retired capability and its user impact.
-- [ ] Import Python settings and SQLite history without storing secrets; verify backup and rollback on copies of real-format test fixtures.
+- [x] Implement one-way import of Python settings and SQLite history with backup, transactional target writes, idempotency and secret filtering. [ ] Verify restore/rollback and broaden tests against real-format fixtures.
 - [x] Commit `rust/Cargo.lock`; locked dependency resolution and reproducible builds passed on candidate `dbeae899`.
 - [x] Pass Rust format, all-target tests, Clippy with warnings denied, and release-build jobs on Windows, macOS and Linux for exact candidate `dbeae899` (Rust rewrite CI run `49851546039`). General CI and Security Audit also passed for this candidate.
 - [x] Build the Windows x64 installer, run automated install/uninstall smoke test, and generate SHA-256 checksums on candidate `dbeae899` (workflow run `49851531142`). The artifact is an unsigned alpha build; this does not replace manual QA.
