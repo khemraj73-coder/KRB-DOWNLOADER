@@ -145,6 +145,17 @@ fn unix_now() -> Result<i64> {
     Ok(i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())?)
 }
 
+/// Resolve existing files and not-yet-created database paths consistently,
+/// including relative paths and symlinked parent directories.
+fn normalized_path(path: &Path) -> Result<PathBuf> {
+    if path.exists() {
+        return Ok(fs::canonicalize(path)?);
+    }
+    let parent = path.parent().filter(|parent| !parent.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let filename = path.file_name().context("Database path must include a filename")?;
+    Ok(fs::canonicalize(parent)?.join(filename))
+}
+
 /// Import settings.json and history.sqlite3 from the Python data directory.
 /// A backup is created first; target writes are committed in one transaction.
 /// URLs with credentials, query strings or fragments are skipped. Free-form
@@ -160,6 +171,12 @@ pub fn import_python_data(
     }
     let settings_path = source_directory.join("settings.json");
     let history_path = source_directory.join("history.sqlite3");
+    let normalized_target = normalized_path(target_database)?;
+    for source_path in [&settings_path, &history_path] {
+        if source_path.exists() && normalized_path(source_path)? == normalized_target {
+            bail!("Rust target database must not overwrite a Python source file: {}", source_path.display());
+        }
+    }
     if !settings_path.exists() && !history_path.exists() {
         bail!("No Python settings or history database found in the source directory");
     }
@@ -465,6 +482,28 @@ mod tests {
 
         let _ = fs::remove_dir_all(source);
         let _ = fs::remove_dir_all(target_dir);
+    }
+
+    #[test]
+    fn refuses_to_overwrite_the_python_source_database() {
+        let source = temp_dir();
+        let history_path = source.join("history.sqlite3");
+        let legacy = Connection::open(&history_path).unwrap();
+        legacy.execute_batch(
+            "CREATE TABLE downloads (
+                id TEXT PRIMARY KEY, url TEXT NOT NULL, filename TEXT NOT NULL,
+                state TEXT NOT NULL, total_bytes INTEGER,
+                downloaded_bytes INTEGER NOT NULL, created_at TEXT NOT NULL
+            );"
+        ).unwrap();
+        drop(legacy);
+
+        let original_bytes = fs::read(&history_path).unwrap();
+        let error = import_python_data(&source, &history_path).unwrap_err();
+        assert!(error.to_string().contains("must not overwrite a Python source file"));
+        assert_eq!(fs::read(&history_path).unwrap(), original_bytes);
+
+        let _ = fs::remove_dir_all(source);
     }
 
     #[test]
