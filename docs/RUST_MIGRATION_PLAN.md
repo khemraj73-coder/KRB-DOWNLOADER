@@ -33,7 +33,7 @@ The current implementation is a single Rust crate under `rust/`, not the multi-c
 - [ ] Schedule windows and full in-window queue lifecycle controls.
 - [x] Portable desktop data mode: detect `portable.flag` beside the executable and place Rust SQLite preferences/history under the adjacent `data/.krb-downloader/` directory; cross-platform writable-path QA remains required.
 - [x] SQLite history/settings foundations and one-way Python settings/history import exposed by CLI, visible in Rust history, with pre-migration online backup, committed-WAL fixture coverage, snapshot-based idempotency, byte-for-byte source preservation checks, nested target-path support, source-file overwrite protection, secret filtering, and a regression check through the same typed settings loader used by the desktop app; [ ] restore/rollback validation and broader real-world fixtures.
-- [ ] Nepali, English and Hindi UI; dark/light themes; progress graph and accessibility.
+- [ ] Complete Nepali, English and Hindi UI coverage; dark/light theme verification, progress graph and accessibility.
 - [ ] FTP/FTPS certificate validation and explicit plaintext FTP opt-in.
 - [ ] Finite unencrypted HLS only; reject DRM/encrypted/live/unsupported playlists.
 - [ ] Authenticated loopback handoff; explicit browser user action; origin and CSRF protections.
@@ -58,7 +58,7 @@ The current Rust alpha provides an HTTP(S) streaming CLI, SQLite-backed transfer
 - [x] Complete the Rust format, test, Clippy and release-build matrix on Linux, Windows and macOS for candidate `dbeae899d409311bf69e7f33f2fdb7cb64143119` (Rust rewrite CI run `49851546039`).
 - [x] Generate and commit `rust/Cargo.lock`; validate locked dependency resolution and reproducible builds on candidate `dbeae899d409311bf69e7f33f2fdb7cb64143119`.
 - [x] Implement one-way import of Python settings and history with a pre-import SQLite Online Backup, WAL-aware snapshot fingerprinting, transactional target writes, idempotency, secret filtering, source-file overwrite protection, nested target-path support and CLI invocation; imported downloads appear in the standard GUI history. [ ] validate restore/rollback and test against broader real-world fixtures.
-- [ ] Expose persistent settings through the CLI/desktop app and recover stale in-progress history entries after an unclean exit.
+- [x] Expose core persistent settings through the desktop app, including concurrency, retry, global bandwidth cap, theme, language and default download folder. [ ] Complete settings parity and stale in-progress history recovery after an unclean exit.
 
 Run the importer with `krb-downloader --import-python-data-dir <PYTHON_DATA_DIRECTORY> --history-db <RUST_DATABASE_PATH>`. The command prints the backup location and import counts; repeat imports of the same source snapshot do not duplicate records. The SQLite module and one-way Python importer are an initial persistence/migration layer, not completion of the full storage parity requirement. Manual backup restore/rollback, retention policy, schema migration tests across released versions, and complete lifecycle integration remain release work.
 
@@ -77,3 +77,8 @@ The Python implementation remains the stable application until **all** gates bel
 5. Cutover: update root README, install scripts, packaging, CI, security/release workflows and docs to Rust; retain Python under a clearly labelled legacy/python archive or a dedicated tag until the rollback window closes. Do not remove user data or publish a stable tag until the migration and rollback have been independently checked.
 
 Only after all five gates pass should PR #2 be merged as the new default implementation and the Python entry points/build workflow be retired. The repository must not claim Python has been replaced while this checklist is incomplete.
+
+
+## Current validation snapshot (2026-12-17)
+
+Current branch head before this documentation refresh: `e8c3070871b58180859586b4ac2f99fea13dbb46`. Security Audit passed on that head (run `49999735339`); General CI remained in progress (run `49999735343`); Rust rewrite CI was pending with no jobs reported (run `49999735346`). The exact-head Rust format/test/Clippy/release matrix is therefore not yet validated. Recheck all workflows against the latest branch head after documentation commits; do not reuse older passing run results as evidence for a newer commit.
