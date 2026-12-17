@@ -18,6 +18,7 @@ use reqwest::{
     StatusCode,
     header::{ETAG, LAST_MODIFIED},
 };
+use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
     io::SeekFrom,
@@ -30,7 +31,7 @@ use std::{
 };
 use tokio::{
     fs::{self, OpenOptions},
-    io::{AsyncSeekExt, AsyncWriteExt},
+    io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
     sync::{Mutex, watch},
     time::{Instant, sleep},
 };
@@ -72,6 +73,30 @@ struct Args {
     /// Override the saved concurrency preference for a new queue-file run (1..=16)
     #[arg(long, requires = "queue_file", value_parser = clap::value_parser!(u8).range(1..=16))]
     max_concurrent: Option<u8>,
+    /// Verify the completed file against a 64-character SHA-256 hex digest (single URL only)
+    #[arg(long, value_parser = validate_sha256_argument, conflicts_with_all = ["queue_file", "resume_queue", "clear_queue", "gui", "import_python_data_dir"])]
+    expected_sha256: Option<String>,
+}
+
+fn validate_sha256_argument(value: &str) -> Result<String, String> {
+    if value.len() != 64 || !value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("SHA-256 must contain exactly 64 hexadecimal characters".to_owned());
+    }
+    Ok(value.to_ascii_lowercase())
+}
+
+async fn calculate_sha256(path: &Path) -> Result<String> {
+    let mut file = fs::File::open(path).await?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0_u8; 1024 * 1024];
+    loop {
+        let read = file.read(&mut buffer).await?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
 }
 
 fn safe_filename(value: &str) -> String {
@@ -481,6 +506,7 @@ fn validate_queue_destinations(urls: &[String]) -> Result<()> {
             resume_queue: false,
             clear_queue: false,
             import_python_data_dir: None,
+            expected_sha256: None,
         };
         let destination = output_path(&args, url)?;
         // Windows filesystems are normally case-insensitive. Normalize keys so
@@ -640,6 +666,7 @@ async fn main() -> Result<()> {
                         resume_queue: false,
                         clear_queue: false,
                         import_python_data_dir: None,
+                        expected_sha256: None,
                     },
                     &url,
                 )?;
@@ -754,6 +781,7 @@ async fn main() -> Result<()> {
                                 resume_queue: false,
                                 clear_queue: false,
                                 import_python_data_dir: None,
+                                expected_sha256: None,
                             },
                             worker_retry_policy,
                             worker_bandwidth_limiter,
@@ -1138,7 +1166,7 @@ async fn download_one(
         .user_agent(concat!("KRB-DOWNLOADER/", env!("CARGO_PKG_VERSION")))
         .build()?;
 
-    if !temporary.exists() && !sidecar.exists() {
+    if args.expected_sha256.is_none() && !temporary.exists() && !sidecar.exists() {
         match download_segmented(
             &client,
             url,
@@ -1577,6 +1605,36 @@ async fn download_one(
         return Err(error).context("Could not sync completed download");
     }
     drop(file);
+
+    if let Some(expected) = args.expected_sha256.as_deref() {
+        match calculate_sha256(&temporary).await {
+            Ok(actual) if actual == expected => {
+                eprintln!("SHA-256 verified: {actual}");
+            }
+            Ok(actual) => {
+                let _ = fs::remove_file(&temporary).await;
+                if sidecar.exists() {
+                    let _ = fs::remove_file(&sidecar).await;
+                }
+                mark_history_failed(
+                    args.history_db.as_deref(),
+                    history_entry_id,
+                    progress.received_bytes,
+                )
+                .await?;
+                bail!("SHA-256 mismatch: expected {expected}, received {actual}; incomplete file discarded");
+            }
+            Err(error) => {
+                mark_history_failed(
+                    args.history_db.as_deref(),
+                    history_entry_id,
+                    progress.received_bytes,
+                )
+                .await?;
+                return Err(error).context("Could not calculate SHA-256 for downloaded file");
+            }
+        }
+    }
 
     // Hard-link creation is atomic and fails if the destination already exists.
     if let Err(error) = fs::hard_link(&temporary, &path).await {
