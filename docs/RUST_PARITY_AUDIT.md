@@ -31,7 +31,7 @@ The CLI now exposes `--resume-queue` and `--clear-queue` when `--history-db` is 
 | Live byte progress and speed display | GUI shows single-transfer progress/speed/ETA and queue aggregate bytes, combined speed, conditional ETA and per-item status | Validate multi-worker accuracy, unknown-size handling, pause/cancel races and final-candidate tests |
 | Retry and retry-after behavior | Engine foundation implemented | Exhaustive network fault tests and UI retry state |
 | Custom request headers | Not exposed by current Rust CLI/UI | Port securely or document retirement |
-| SHA-256 verification | CLI `--expected-sha256` for a single URL; validates 64 hexadecimal characters, hashes the completed temporary file in 1 MiB chunks, and discards it on mismatch. Added in current branch head `9eaa61ea`; CI pending. | Verify exact-head tests, mismatch cleanup, resumed-download behavior and user documentation; GUI/queue-wide verification is not exposed |
+| SHA-256 verification | CLI `--expected-sha256` and GUI input for a single new download; validates 64 hexadecimal characters, hashes the completed temporary file in 1 MiB chunks, and discards it on mismatch. GUI wiring added in `02c3b13f`; exact-head CI pending. | Verify exact-head tests, mismatch cleanup, resumed-download behavior and user documentation; batch-queue verification is not exposed |
 | Proxy configuration | Not exposed by current Rust CLI/UI | Port and test, or document retirement |
 | FTP / verified FTPS | Not implemented | Port with certificate validation and explicit plaintext FTP opt-in, or retire |
 | Finite unencrypted HLS | Not implemented | Port with strict playlist restrictions, or retire |
