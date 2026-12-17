@@ -207,6 +207,17 @@ fn output_path(args: &Args, raw_url: &str) -> Result<PathBuf> {
         .and_then(|mut segments| segments.rfind(|v| !v.is_empty()))
         .map(safe_filename)
         .unwrap_or_else(|| "download".to_owned());
+    if let Some(directory) = std::env::var_os("KRB_DOWNLOADER_DOWNLOAD_DIR")
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+    {
+        std::fs::create_dir_all(&directory)
+            .with_context(|| format!("Could not create download directory {}", directory.display()))?;
+        if !directory.is_dir() {
+            bail!("Download directory path is not a directory: {}", directory.display());
+        }
+        return Ok(directory.join(name));
+    }
     Ok(PathBuf::from(name))
 }
 
