@@ -37,6 +37,8 @@ pub struct AppSettings {
     pub max_bandwidth_bytes_per_second: Option<u64>,
     /// Optional default directory for downloads; empty keeps the current directory behavior.
     pub download_directory: String,
+    /// Whether the user has acknowledged the first-run safety and alpha notice.
+    pub onboarding_completed: bool,
 }
 
 impl Default for AppSettings {
@@ -48,6 +50,7 @@ impl Default for AppSettings {
             retry_attempts: 3,
             max_bandwidth_bytes_per_second: None,
             download_directory: String::new(),
+            onboarding_completed: false,
         }
     }
 }
@@ -127,6 +130,7 @@ mod tests {
             retry_attempts: 4,
             max_bandwidth_bytes_per_second: Some(2_000_000),
             download_directory: "D:/Downloads".to_owned(),
+            onboarding_completed: true,
         };
 
         settings.save(&storage).unwrap();
@@ -143,6 +147,7 @@ mod tests {
         let json = r#"{"theme":"dark","language":"nepali","max_concurrent_downloads":4,"retry_attempts":2,"max_bandwidth_bytes_per_second":null}"#;
         let settings: AppSettings = serde_json::from_str(json).unwrap();
         assert_eq!(settings.download_directory, "");
+        assert!(!settings.onboarding_completed);
         assert_eq!(settings.theme, UiTheme::Dark);
         assert_eq!(settings.language, UiLanguage::Nepali);
     }
