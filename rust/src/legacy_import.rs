@@ -271,7 +271,45 @@ pub fn import_python_data(
                  VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
                 params![id, origin, path, filename, category, state, total, downloaded.max(0), created, completed],
             )?;
-            history_imported += transaction.changes() as usize;
+            let inserted = transaction.changes() as usize;
+            history_imported += inserted;
+            if inserted > 0 {
+                // Make imported entries visible in the same history table used by the GUI.
+                let normalized_status = match state.as_str() {
+                    "queued" => "queued",
+                    "downloading" | "paused" => "cancelled",
+                    "completed" => "completed",
+                    "failed" | "error" => "failed",
+                    "cancelled" | "canceled" => "cancelled",
+                    _ => "failed",
+                };
+                let total_bytes = total.filter(|value| *value >= 0);
+                let downloaded_bytes = downloaded.max(0);
+                let downloaded_bytes = total_bytes
+                    .map(|value| downloaded_bytes.min(value))
+                    .unwrap_or(downloaded_bytes);
+                let created_unix = unix_now()?;
+                let finished_unix = if matches!(normalized_status, "completed" | "failed" | "cancelled") {
+                    Some(created_unix)
+                } else {
+                    None
+                };
+                transaction.execute(
+                    "INSERT INTO download_history
+                     (source_origin,source_path,destination,total_bytes,downloaded_bytes,status,created_at,finished_at)
+                     VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+                    params![
+                        origin,
+                        path,
+                        filename,
+                        total_bytes,
+                        downloaded_bytes,
+                        normalized_status,
+                        created_unix,
+                        finished_unix
+                    ],
+                )?;
+            }
         }
     }
 
@@ -372,6 +410,14 @@ mod tests {
         let target = Connection::open(&target_path).unwrap();
         let count: i64 = target.query_row("SELECT COUNT(*) FROM legacy_download_history", [], |row| row.get(0)).unwrap();
         assert_eq!(count, 1);
+        let visible_count: i64 = target.query_row(
+            "SELECT COUNT(*) FROM download_history", [], |row| row.get(0)
+        ).unwrap();
+        assert_eq!(visible_count, 1);
+        let visible_status: String = target.query_row(
+            "SELECT status FROM download_history LIMIT 1", [], |row| row.get(0)
+        ).unwrap();
+        assert_eq!(visible_status, "completed");
 
         let _ = fs::remove_dir_all(source);
         let _ = fs::remove_dir_all(target_dir);
