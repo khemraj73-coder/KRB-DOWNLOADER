@@ -17,7 +17,7 @@ The current implementation is a single Rust crate under `rust/`, not the multi-c
 
 - Rust application, download engine and desktop UI: Rust 2024.
 - Desktop UI: eframe/egui; early preview, not a finished product UI.
-- Persistence: SQLite via rusqlite; a one-way Python settings/history importer is exposed through `--import-python-data-dir` (with `--history-db`), creates a consistent SQLite Online Backup snapshot (including committed WAL data), WAL-aware idempotency fingerprinting, and support for target paths under new directories without modifying the Python source files, refuses to overwrite either Python source file, strips sensitive settings, rejects credential/signed URLs, and inserts safe records into the Rust GUI history. Manual restore/rollback validation remains outstanding.
+- Persistence: SQLite via rusqlite; a one-way Python settings/history importer is exposed through `--import-python-data-dir` (with `--history-db`), creates a consistent SQLite Online Backup snapshot (including committed WAL data), imports from those exact immutable snapshots, uses WAL-aware idempotency fingerprinting, and supports target paths under new directories without modifying the Python source files, refuses to overwrite either Python source file, strips sensitive settings, rejects credential/signed URLs, and inserts safe records into the Rust GUI history. Manual restore/rollback validation remains outstanding.
 - Browser extensions, if retained, use browser-supported extension technologies and remain separate from the Rust application.
 - Future protocol adapters and authenticated browser handoff require explicit security design and tests before being claimed as implemented.
 
