@@ -1,6 +1,6 @@
 # Rust 2.x feature-parity audit
 
-Last reviewed: 2026-12-17 (candidate `881ee4ad17788aaa5b3a103dee61b947e8d9f6fc`; CI verification pending)  
+Last reviewed: 2026-12-17 (candidate `2340de398607388b610a1687f156df10224f917b`; Rust CI, general CI and security audit passed)  
 Reference implementation: `main` (Python)  
 Candidate: `rust-v2-rewrite` (Rust 2024, alpha)
 
@@ -8,7 +8,7 @@ This document is a migration gate, not a claim that the Rust edition is complete
 
 ## Latest candidate CI snapshot (2026-12-17)
 
-The current branch includes the initial Python-to-Rust importer and a compatibility fix/test for older history schemas that lack optional columns. Candidate `881ee4ad17788aaa5b3a103dee61b947e8d9f6fc` has not yet been verified by a completed CI run. Earlier CI results below apply only to their named historical candidates and must not be treated as validation of this commit.
+The current branch includes the initial Python-to-Rust importer and a compatibility fix/test for older history schemas that lack optional columns. Candidate `2340de398607388b610a1687f156df10224f917b` passed the Rust rewrite CI matrix: formatting, all-target tests, Clippy with warnings denied, and optimized release builds on Ubuntu, Windows and macOS (run `49985718339`). General CI passed (run `49985718384`) and Security Audit passed (run `49985718508`). These are automated checks only; they do not replace manual product, installer, migration, accessibility, performance or security review. The earlier run `49985387555` was cancelled and is not counted as a pass.
 
 ## Current Rust candidate
 
@@ -52,7 +52,7 @@ The CLI now exposes `--resume-queue` and `--clear-queue` when `--history-db` is 
 - [ ] Implement and test every retained capability; document every intentionally retired capability and its user impact.
 - [x] Implement one-way import of Python settings and SQLite history with backup, transactional target writes, idempotency and secret filtering. [ ] Verify restore/rollback and broaden tests against real-format fixtures.
 - [x] Commit `rust/Cargo.lock`; locked dependency resolution and reproducible builds passed on candidate `dbeae899`.
-- [x] Pass Rust format, all-target tests, Clippy with warnings denied, and release-build jobs on Windows, macOS and Linux for exact candidate `dbeae899` (Rust rewrite CI run `49851546039`). General CI and Security Audit also passed for this candidate.
+- [x] Pass Rust format, all-target tests, Clippy with warnings denied, and release-build jobs on Windows, macOS and Linux for exact candidate `2340de398607388b610a1687f156df10224f917b` (Rust rewrite CI run `49985718339`). General CI (run `49985718384`) and Security Audit (run `49985718508`) also passed for this candidate.
 - [x] Build the Windows x64 installer, run automated install/uninstall smoke test, and generate SHA-256 checksums on candidate `dbeae899` (workflow run `49851531142`). The artifact is an unsigned alpha build; this does not replace manual QA.
 - [ ] Complete manual Windows 10/11 GUI smoke tests, upgrade/data-preservation checks, keyboard/accessibility/HiDPI review and maintainer sign-off.
 - [ ] Complete browser extension E2E and protocol interoperability tests if those capabilities are retained.
