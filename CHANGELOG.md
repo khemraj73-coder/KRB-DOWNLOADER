@@ -1,6 +1,7 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-20
+- Verified the full local suite on Windows with Python 3.12: `python -m pytest -q` passed 165 tests, `python -m ruff check .` passed, and the licence-notice and documentation link/version checks passed. Version metadata bumped to 0.2.0 across the application, citation metadata and browser-extension manifests.
 - Verified the contributor/release documentation and checksum-enabled CI on run 536: Python 3.12–3.15 checks and Windows executable/installer/checksum artifact build all passed.
 - Verified the checksum-enabled tag release workflow on run 535; release artifacts now include the installer and `SHA256SUMS.txt`.
 - Added concurrent queue stress coverage for the global active-download limit and parallel pause/resume/cancel lifecycles; Python 3.12–3.15 CI and Windows packaging passed (run 533).

@@ -6,7 +6,8 @@ Do not publish a v1.0 tag or announce Windows distribution until every required 
 - [x] GitHub Actions Node.js 24-compatible action versions and Inno Setup x64-compatible architecture identifier are configured; latest-head CI validation is tracked below.
 - [x] CI run 560 passed on commit `0def974` across Python 3.12–3.15 and the Windows build job, including pytest, Ruff, dependency-notice and documentation checks, executable build, Inno Setup installer compilation and checksum generation.
 - [x] Security audit run 2 passed on commit `dae939a`: CodeQL security-extended analysis and `pip-audit` dependency vulnerability audit both succeeded.
-- [ ] CI run 561 for commit `dae939a` must finish successfully before treating that commit as the validated release candidate; at checklist update time the Windows job was still running.
+- [x] CI run 561 for commit `dae939a` completed successfully (all five jobs, including the Windows build).
+- [x] CI run 563 and Security audit run 4 both completed successfully on commit `6051ea7` (current `main` before the 0.2.0 release-prep commit).
 - [x] Browser extension permission-scope tests are included in the automated pytest suite; real browser pairing remains a manual gate.
 - [ ] Review CodeQL findings and retain reviewer disposition; a successful workflow is not a substitute for triage or independent penetration testing.
 - [ ] Verify the published installer SHA-256 against `SHA256SUMS.txt` and confirm accurate version metadata. CI/release workflows now generate this checksum file automatically.

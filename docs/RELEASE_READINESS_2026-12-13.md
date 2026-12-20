@@ -10,7 +10,8 @@ This snapshot records GitHub automation evidence checked on 2026-12-13. It is no
 - Security workflow: [Security audit](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/workflows/security.yml)
 - CI run 560: [completed successfully](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49027999494) on commit `0def97462c613aaf9612923d13ecf472d8c592d0`.
 - Security run 2: [completed successfully](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49028003282) on commit `dae939a34e9e818a5e32c6b0d921a8f25666d59c`.
-- CI run 561: [validation of the security-review commit](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49028003444); at the time of this snapshot the Python 3.12–3.15 jobs had passed and the Windows build job was still running.
+- CI run 561: [completed successfully](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49028003444) on commit `dae939a34e9e818a5e32c6b0d921a8f25666d59c` (all five jobs, including the Windows build).
+- CI run 563: [completed successfully](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49028334713) on commit `6051ea72e46c4bac0233e170fa20ef687660f13f`; Security audit run 4 also [completed successfully](https://github.com/khemraj73-coder/KRB-DOWNLOADER/actions/runs/49028334724) on the same commit.
 - No v1.0 release or tag is authorized by this snapshot.
 
 ## What automation currently proves

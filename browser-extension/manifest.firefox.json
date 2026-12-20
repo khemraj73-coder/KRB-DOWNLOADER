@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "KRB DOWNLOADER — Link Handoff",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Send a user-selected direct file link to the local KRB DOWNLOADER app.",
   "permissions": [
     "contextMenus",
