@@ -284,7 +284,11 @@ mod tests {
         assert!(args.windows(2).any(|pair| pair == ["-c:v", "mpeg4"]));
         assert!(args.windows(2).any(|pair| pair == ["-c:a", "aac"]));
         assert!(args.windows(2).any(|pair| pair == ["-q:v", "5"]));
-        assert!(!args.iter().any(|value| value == "-crf" || value == "-preset"));
+        assert!(
+            !args
+                .iter()
+                .any(|value| value == "-crf" || value == "-preset")
+        );
     }
 
     #[test]
