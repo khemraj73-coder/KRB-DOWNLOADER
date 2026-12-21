@@ -18,6 +18,10 @@ path = "src/bin/hls.rs"
 name = "krb-downloader-ftp"
 path = "src/bin/ftp.rs"
 
+[[bin]]
+name = "krb-downloader-media"
+path = "src/bin/media.rs"
+
 [dependencies]
 anyhow = "1"
 eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "x11"] }
