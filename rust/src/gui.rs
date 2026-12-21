@@ -471,8 +471,8 @@ impl DownloaderApp {
             self.status = "A shared output filename cannot be used for a queue.".to_owned();
             return;
         }
-        if self.running {
-            self.status = "A download is already running.".to_owned();
+        if self.running || self.media_running {
+            self.status = "Another download or media task is already running.".to_owned();
             return;
         }
 
