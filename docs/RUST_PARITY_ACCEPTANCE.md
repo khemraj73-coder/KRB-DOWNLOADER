@@ -50,13 +50,30 @@ This contract is additive to `RUST_PARITY_AUDIT.md`. A feature is not considered
 - [ ] Complete dependency/license/privacy/security review and maintainer sign-off.
 - [ ] Only after all required gates pass: publish a clearly marked migration release, retain a Python rollback tag/archive through the agreed rollback window, then switch the default release path to Rust.
 
-## Current known blockers at contract creation
+## Current verified status (2026-12-21)
 
-- The latest inspected Rust candidate is PR #2, branch `rust-v2-rewrite`, head `5307b799d3829f8db9a0e9836c0ec9ce4e297f01`.
-- The exact-head Rust CI fails at `cargo fmt --all -- --check` on Linux and Windows, so tests and Clippy are skipped.
-- The Windows installer workflow fails during Rust tests, so packaging and installer smoke tests are skipped.
-- FTP/FTPS, finite unencrypted HLS, schedule windows, clipboard confirmation, and browser handoff are still not implemented in the Rust candidate.
-- Complete localization, accessibility review, cross-platform crash/restart validation, and manual Windows 10/11 QA remain open.
-- Python `main` remains the stable fallback and must not be removed during this work.
+Latest inspected candidate: PR #2, branch `rust-v2-rewrite`, exact head
+`74bc144909e1c16b726cb0fcc1f44ee9215ba0ae`.
 
-Update this document whenever the implementation changes. Never mark a gate complete based only on code presence or a previous commit's CI result.
+### Verified on this exact candidate
+
+- Rust Rewrite CI passed on Ubuntu, Windows and macOS: formatting, tests, Clippy with warnings denied, and optimized release build.
+- Windows x64 release workflow passed: Rust tests, Clippy, optimized binary, pinned FFmpeg archive SHA-256 verification, FFmpeg MPEG-4/AAC encode/decode smoke test, Inno Setup installer build, install/uninstall smoke test, portable executable/checksum staging and artifact upload.
+- Security audit passed, including CodeQL and Python dependency audit.
+- Existing Python CI passed across its configured Python versions and Windows build job.
+- Windows artifact `krb-downloader-windows-x64` was uploaded by workflow run `50849718200` (about 66.7 MiB; artifact retention is temporary).
+- PR #2 remains open and Draft. Python `main` remains the stable fallback.
+
+### Remaining blockers — do not cut over
+
+- Manual Windows 10/11 testing on a real device or clean VM: GUI launch, first-run, upgrade, portable mode, Unicode/spaced paths, folder picker, data preservation, restart recovery, uninstall and retained user data.
+- Test the packaged FFmpeg through the actual GUI on Windows, including DLL loading, output validation, cancellation, overwrite protection and failure recovery. The CI smoke test proves the bundled codecs can encode/decode a generated MP4; it does not prove the complete GUI workflow.
+- FTP/FTPS and HLS are currently standalone CLI previews, not fully integrated into the desktop queue, persistent history, progress, cancellation, retry and secure credential flow.
+- Media conversion is a separate GUI task, not yet a first-class queue job with shared progress, pause/cancel, retry and history.
+- Schedule windows and timezone/DST-safe scheduling, clipboard confirmation and browser extension handoff remain incomplete.
+- Complete Nepali, English and Hindi localization across every screen, validation, dialog and notification; accessibility and keyboard-navigation review remain incomplete.
+- Finish feature-by-feature Python inventory and parity tests, queue crash/restart tests, protocol integration fixtures, real Python database/settings migration fixtures, performance comparison, and dependency/licence/privacy review.
+- Release signing is not configured. Do not describe unsigned artifacts as signed.
+- Do not merge or publish a stable Rust release until every required acceptance item above has evidence and maintainer approval.
+
+Keep Python `main` unchanged as the stable release and rollback implementation. This document must be updated only from evidence on the exact candidate head; code presence or a prior commit's green checks are not sufficient.
