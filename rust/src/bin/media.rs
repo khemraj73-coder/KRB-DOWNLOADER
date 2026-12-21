@@ -44,7 +44,11 @@ impl AudioCodec {
 }
 
 #[derive(Debug, Parser)]
-#[command(name = "krb-downloader-media", version, about = "KRB DOWNLOADER media tools powered by FFmpeg")]
+#[command(
+    name = "krb-downloader-media",
+    version,
+    about = "KRB DOWNLOADER media tools powered by FFmpeg"
+)]
 struct Args {
     /// Print the detected FFmpeg executable and version, then exit.
     #[arg(long)]

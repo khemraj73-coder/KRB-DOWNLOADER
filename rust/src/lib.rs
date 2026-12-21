@@ -1,8 +1,8 @@
 //! Reusable core types for the KRB DOWNLOADER Rust edition.
 
 pub mod download;
-pub mod ftp;
 pub mod ffmpeg;
+pub mod ftp;
 pub mod gui;
 pub mod hls;
 pub mod legacy_import;

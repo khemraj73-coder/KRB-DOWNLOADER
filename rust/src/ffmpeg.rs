@@ -55,7 +55,13 @@ fn executable_candidates() -> Vec<PathBuf> {
         #[cfg(not(windows))]
         let binary = "ffmpeg";
         candidates.push(directory.join(binary));
-        candidates.push(directory.join("tools").join("ffmpeg").join("bin").join(binary));
+        candidates.push(
+            directory
+                .join("tools")
+                .join("ffmpeg")
+                .join("bin")
+                .join(binary),
+        );
         candidates.push(directory.join("ffmpeg").join("bin").join(binary));
     }
     #[cfg(windows)]
@@ -70,7 +76,10 @@ pub fn discover_ffmpeg() -> Result<FfmpegInstallation> {
     let mut errors = Vec::new();
     for candidate in executable_candidates() {
         let mut command = Command::new(&candidate);
-        command.arg("-version").stdout(Stdio::piped()).stderr(Stdio::null());
+        command
+            .arg("-version")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
         match command.output() {
             Ok(output) if output.status.success() => {
                 let first_line = String::from_utf8_lossy(&output.stdout)
@@ -100,7 +109,10 @@ pub fn discover_ffmpeg() -> Result<FfmpegInstallation> {
 
 fn validate_options(options: &ConvertOptions) -> Result<()> {
     if !options.input.is_file() {
-        bail!("Input media file does not exist: {}", options.input.display());
+        bail!(
+            "Input media file does not exist: {}",
+            options.input.display()
+        );
     }
     if options.output.as_os_str().is_empty() {
         bail!("Output path is required");
@@ -114,8 +126,15 @@ fn validate_options(options: &ConvertOptions) -> Result<()> {
     const VIDEO: &[&str] = &["copy", "libx264", "libx265", "libvpx-vp9"];
     const AUDIO: &[&str] = &["copy", "aac", "libmp3lame", "libopus", "flac"];
     const PRESETS: &[&str] = &[
-        "ultrafast", "superfast", "veryfast", "faster", "fast", "medium",
-        "slow", "slower", "veryslow",
+        "ultrafast",
+        "superfast",
+        "veryfast",
+        "faster",
+        "fast",
+        "medium",
+        "slow",
+        "slower",
+        "veryslow",
     ];
     if !VIDEO.contains(&options.video_codec.as_str()) {
         bail!("Unsupported video codec selection");
@@ -136,7 +155,11 @@ fn build_arguments(options: &ConvertOptions) -> Vec<String> {
     let mut args = vec![
         "-hide_banner".to_owned(),
         "-nostdin".to_owned(),
-        if options.overwrite { "-y".to_owned() } else { "-n".to_owned() },
+        if options.overwrite {
+            "-y".to_owned()
+        } else {
+            "-n".to_owned()
+        },
         "-i".to_owned(),
         options.input.to_string_lossy().into_owned(),
         "-c:v".to_owned(),
@@ -178,7 +201,12 @@ where
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit())
         .spawn()
-        .with_context(|| format!("Could not start FFmpeg at {}", installation.executable.display()))?;
+        .with_context(|| {
+            format!(
+                "Could not start FFmpeg at {}",
+                installation.executable.display()
+            )
+        })?;
 
     if let Some(stdout) = child.stdout.take() {
         for line in BufReader::new(stdout).lines() {
@@ -204,7 +232,9 @@ where
 
 /// Return a human-readable path hint for the bundled executable location.
 pub fn bundled_directory(executable: &Path) -> Option<PathBuf> {
-    executable.parent().map(|parent| parent.join("tools").join("ffmpeg").join("bin"))
+    executable
+        .parent()
+        .map(|parent| parent.join("tools").join("ffmpeg").join("bin"))
 }
 
 #[cfg(test)]
@@ -227,8 +257,14 @@ mod tests {
             ..ConvertOptions::default()
         };
         let args = build_arguments(&options);
-        assert!(args.iter().any(|value| value == "C:/My Videos/input file.mp4"));
-        assert!(args.iter().any(|value| value == "C:/My Videos/output file.mkv"));
+        assert!(
+            args.iter()
+                .any(|value| value == "C:/My Videos/input file.mp4")
+        );
+        assert!(
+            args.iter()
+                .any(|value| value == "C:/My Videos/output file.mkv")
+        );
         assert!(args.windows(2).any(|pair| pair == ["-progress", "pipe:1"]));
     }
 
