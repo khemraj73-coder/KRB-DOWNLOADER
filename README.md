@@ -49,6 +49,19 @@ build.bat
 ```
 
 
+## FFmpeg media tools (Rust alpha)
+
+The Rust branch includes an optional FFmpeg media tool for conversion and remuxing. FFmpeg can be detected from `KRB_FFMPEG_PATH`, beside the app, under `tools/ffmpeg/bin`, or on `PATH`. It is not silently downloaded or bundled until a specific build and its redistribution licence/notices are reviewed. See [FFmpeg setup and usage](docs/FFMPEG.md).
+
+Check availability and convert a file from the `rust` directory:
+
+```powershell
+cargo run --release --bin krb-downloader-media -- --check
+cargo run --release --bin krb-downloader-media -- -i "input.mov" -o "output.mp4"
+```
+
+The media CLI supports H.264/H.265/VP9 or stream-copy video and AAC/MP3/Opus/FLAC or stream-copy audio. GUI queue integration and bundled installer packaging remain pending.
+
 ## Portable mode
 
 For the Rust 2.x alpha build, create an empty file named `portable.flag` next to the executable. The Rust app selects SQLite settings/history under the adjacent `data/.krb-downloader/` directory. Use this only in a user-writable folder (such as a USB drive or your Downloads folder), not under Program Files. Without this marker, Rust settings/history use the normal per-user path. The existing Python application has its own storage behavior; do not assume this Rust marker changes Python data paths.
