@@ -11,10 +11,10 @@ use std::{
     path::{Path, PathBuf},
     time::Duration,
 };
+use suppaftp::types::FileType;
 use suppaftp::{
     FtpError, FtpStream, ImplFtpStream, NativeTlsConnector, NativeTlsFtpStream, TlsStream,
 };
-use suppaftp::types::FileType;
 use url::Url;
 
 const MAX_URL_LENGTH: usize = 8192;
