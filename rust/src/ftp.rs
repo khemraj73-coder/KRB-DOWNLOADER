@@ -33,10 +33,7 @@ struct FtpTarget {
 
 /// Parse an FTP URL while rejecting command-injection characters and ambiguous URL parts.
 fn parse_target(raw: &str, allow_plaintext: bool) -> Result<FtpTarget> {
-    if raw.is_empty()
-        || raw.len() > MAX_URL_LENGTH
-        || raw.chars().any(|c| c.is_control())
-    {
+    if raw.is_empty() || raw.len() > MAX_URL_LENGTH || raw.chars().any(|c| c.is_control()) {
         bail!("FTP URL is empty, too long, or contains control characters");
     }
 
@@ -81,8 +78,16 @@ fn parse_target(raw: &str, allow_plaintext: bool) -> Result<FtpTarget> {
     Ok(FtpTarget {
         host,
         port,
-        username: if username.is_empty() { "anonymous".to_owned() } else { username },
-        password: if password.is_empty() { "anonymous@".to_owned() } else { password },
+        username: if username.is_empty() {
+            "anonymous".to_owned()
+        } else {
+            username
+        },
+        password: if password.is_empty() {
+            "anonymous@".to_owned()
+        } else {
+            password
+        },
         remote_path,
         secure,
     })
@@ -93,7 +98,11 @@ fn decode_component(value: &str, label: &str) -> Result<String> {
         .decode_utf8()
         .with_context(|| format!("FTP {label} is not valid UTF-8"))?
         .into_owned();
-    let limit = if label == "username" { MAX_USERNAME_LENGTH } else { MAX_PASSWORD_LENGTH };
+    let limit = if label == "username" {
+        MAX_USERNAME_LENGTH
+    } else {
+        MAX_PASSWORD_LENGTH
+    };
     if decoded.len() > limit || decoded.chars().any(|c| c.is_control()) {
         bail!("FTP {label} exceeds the safe length limit or contains control characters");
     }
@@ -101,7 +110,10 @@ fn decode_component(value: &str, label: &str) -> Result<String> {
 }
 
 fn temporary_path(destination: &Path) -> Result<PathBuf> {
-    let name = destination.file_name().context("Output path has no filename")?.to_string_lossy();
+    let name = destination
+        .file_name()
+        .context("Output path has no filename")?
+        .to_string_lossy();
     Ok(destination.with_file_name(format!(".{name}.{}.ftp-part", std::process::id())))
 }
 
@@ -110,7 +122,9 @@ fn receive_file<T: TlsStream>(
     remote_path: &str,
     output: &mut File,
 ) -> Result<()> {
-    client.transfer_type(FileType::Binary).context("Could not select binary FTP transfer mode")?;
+    client
+        .transfer_type(FileType::Binary)
+        .context("Could not select binary FTP transfer mode")?;
     client
         .retr(remote_path, |reader| {
             io::copy(reader, output)
@@ -135,7 +149,10 @@ pub fn download(
     if destination.exists() {
         bail!("Destination already exists; refusing to overwrite it");
     }
-    let parent = destination.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let parent = destination
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     fs::create_dir_all(parent).context("Could not create destination directory")?;
     let part = temporary_path(&destination)?;
     let result = (|| -> Result<()> {
@@ -149,37 +166,57 @@ pub fn download(
         if target.secure {
             let connector = suppaftp::native_tls::TlsConnector::new()
                 .context("Could not create a system-verified TLS connector")?;
-            let ftp = NativeTlsFtpStream::connect(address).context("Could not connect to FTPS server")?;
+            let ftp =
+                NativeTlsFtpStream::connect(address).context("Could not connect to FTPS server")?;
             let mut ftp = ftp
                 .into_secure(NativeTlsConnector::from(connector), &target.host)
                 .context("FTPS TLS negotiation or certificate verification failed")?;
-            ftp.get_ref().set_read_timeout(Some(timeout)).context("Could not set FTPS read timeout")?;
-            ftp.get_ref().set_write_timeout(Some(timeout)).context("Could not set FTPS write timeout")?;
-            ftp.login(&target.username, &target.password).context("FTPS authentication failed")?;
+            ftp.get_ref()
+                .set_read_timeout(Some(timeout))
+                .context("Could not set FTPS read timeout")?;
+            ftp.get_ref()
+                .set_write_timeout(Some(timeout))
+                .context("Could not set FTPS write timeout")?;
+            ftp.login(&target.username, &target.password)
+                .context("FTPS authentication failed")?;
             expected_size = ftp.size(&target.remote_path).ok();
             receive_file(&mut ftp, &target.remote_path, &mut output)?;
             let _ = ftp.quit();
         } else {
             let mut ftp = FtpStream::connect(address).context("Could not connect to FTP server")?;
-            ftp.get_ref().set_read_timeout(Some(timeout)).context("Could not set FTP read timeout")?;
-            ftp.get_ref().set_write_timeout(Some(timeout)).context("Could not set FTP write timeout")?;
-            ftp.login(&target.username, &target.password).context("FTP authentication failed")?;
+            ftp.get_ref()
+                .set_read_timeout(Some(timeout))
+                .context("Could not set FTP read timeout")?;
+            ftp.get_ref()
+                .set_write_timeout(Some(timeout))
+                .context("Could not set FTP write timeout")?;
+            ftp.login(&target.username, &target.password)
+                .context("FTP authentication failed")?;
             expected_size = ftp.size(&target.remote_path).ok();
             receive_file(&mut ftp, &target.remote_path, &mut output)?;
             let _ = ftp.quit();
         }
 
-        output.sync_all().context("Could not sync downloaded FTP file")?;
-        let actual_size = output.metadata().context("Could not inspect FTP output")?.len();
+        output
+            .sync_all()
+            .context("Could not sync downloaded FTP file")?;
+        let actual_size = output
+            .metadata()
+            .context("Could not inspect FTP output")?
+            .len();
         if let Some(expected) = expected_size {
             if actual_size != expected as u64 {
-                bail!("FTP transfer size mismatch: expected {expected} bytes, received {actual_size}");
+                bail!(
+                    "FTP transfer size mismatch: expected {expected} bytes, received {actual_size}"
+                );
             }
         }
         drop(output);
-        fs::hard_link(&part, &destination)
-            .context("Could not publish FTP download without overwriting an existing destination")?;
-        fs::remove_file(&part).context("Downloaded file published, but temporary file cleanup failed")?;
+        fs::hard_link(&part, &destination).context(
+            "Could not publish FTP download without overwriting an existing destination",
+        )?;
+        fs::remove_file(&part)
+            .context("Downloaded file published, but temporary file cleanup failed")?;
         Ok(())
     })();
 
@@ -202,7 +239,8 @@ mod tests {
 
     #[test]
     fn accepts_explicit_ftps_and_decodes_remote_path() {
-        let target = parse_target("ftps://user:pass@example.test/dir/my%20file.zip", false).unwrap();
+        let target =
+            parse_target("ftps://user:pass@example.test/dir/my%20file.zip", false).unwrap();
         assert!(target.secure);
         assert_eq!(target.username, "user");
         assert_eq!(target.password, "pass");
@@ -226,6 +264,12 @@ mod tests {
     #[test]
     fn rejects_unsupported_schemes_and_oversized_urls() {
         assert!(parse_target("https://example.test/file", false).is_err());
-        assert!(parse_target(&format!("ftps://example.test/{}", "x".repeat(MAX_URL_LENGTH)), false).is_err());
+        assert!(
+            parse_target(
+                &format!("ftps://example.test/{}", "x".repeat(MAX_URL_LENGTH)),
+                false
+            )
+            .is_err()
+        );
     }
 }

@@ -3,7 +3,10 @@ use clap::Parser;
 use std::{path::PathBuf, time::Duration};
 
 #[derive(Debug, Parser)]
-#[command(name = "krb-downloader-ftp", about = "FTP / explicit FTPS download preview")]
+#[command(
+    name = "krb-downloader-ftp",
+    about = "FTP / explicit FTPS download preview"
+)]
 struct Args {
     /// ftp:// or ftps:// URL identifying one file
     url: String,
