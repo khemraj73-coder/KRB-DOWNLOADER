@@ -748,7 +748,7 @@ impl DownloaderApp {
             ui.spinner();
         }
         ui.weak("FFmpeg is optional. Put a licensed ffmpeg.exe in tools/ffmpeg/bin beside the application, or add it to PATH / set KRB_FFMPEG_PATH.");
-        ui.weak("This first GUI integration uses the safe default H.264/AAC profile. Advanced codec controls and cancellation are still pending.");
+        ui.weak("This first GUI integration uses MPEG-4 Part 2 + AAC for compatibility with the bundled LGPL build. Advanced codec controls and cancellation are still pending.");
     }
 
     fn show_settings_page(&mut self, ui: &mut egui::Ui) {
