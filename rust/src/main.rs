@@ -2107,8 +2107,7 @@ mod tests {
     fn queue_sha256_manifest_ignores_comments_and_blank_lines_without_shifting_jobs() {
         let first = "B".repeat(64);
         let second = "C".repeat(64);
-        let manifest =
-            format!("# ordered checksums\n\n{first}\n  # optional item\n-\n{second}\n");
+        let manifest = format!("# ordered checksums\n\n{first}\n  # optional item\n-\n{second}\n");
         let parsed = parse_queue_sha256_manifest(&manifest, 3).unwrap();
         assert_eq!(
             parsed,
