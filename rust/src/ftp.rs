@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 use suppaftp::{
-    FileType, FtpError, ImplFtpStream, NativeTlsConnector, NativeTlsFtpStream, TlsStream,
+    FileType, FtpError, FtpStream, ImplFtpStream, NativeTlsConnector, NativeTlsFtpStream, TlsStream,
 };
 use url::Url;
 
