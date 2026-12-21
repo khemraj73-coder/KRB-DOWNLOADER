@@ -1,6 +1,6 @@
 # Rust 2.x feature-parity audit
 
-Last reviewed: 2026-12-17 (includes first-run onboarding implementation; CI must be checked against the latest PR head)  
+Last reviewed: 2026-12-21 (FTP/FTPS CLI preview added; CI compiler fixes applied, latest checks pending)  
 Reference implementation: `main` (Python)  
 Candidate: `rust-v2-rewrite` (Rust 2024, alpha)
 
