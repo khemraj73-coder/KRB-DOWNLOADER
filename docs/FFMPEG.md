@@ -31,3 +31,18 @@ Before bundling FFmpeg in a Windows installer, choose and pin a trusted Windows 
 ## Current scope
 
 This module provides FFmpeg discovery, version validation, safe codec/preset selection, conversion/remux command construction and progress-record forwarding in a standalone CLI. GUI queue integration, cancellation, persistent media-job history, and automatic installer bundling remain follow-up work.
+
+
+## Desktop GUI
+
+The Rust desktop preview includes a **Media tools** page. Enter an input and output path, then choose **Convert to MP4 (H.264 + AAC)**. Conversion runs on a background thread and reports progress/status without blocking the interface. The initial GUI profile uses safe defaults; advanced codec selection and a dedicated conversion-cancel control are not implemented yet.
+
+## Windows installer bundling
+
+The Windows installer conditionally packages all files under `rust/tools/ffmpeg/bin/` into `{app}/tools/ffmpeg/bin` when `ffmpeg.exe` is present. It also includes a `LICENSE` or `LICENSE.txt` notice. The release workflow can stage a supplied, redistributable Windows build by setting the repository Actions variable `KRB_FFMPEG_BUNDLE_DIR` to the runner-visible directory containing:
+
+- `bin/ffmpeg.exe`
+- all required runtime DLLs (if the selected build is shared)
+- `LICENSE` or `LICENSE.txt` with the exact distribution's licence text
+
+Use a build whose codec configuration and redistribution terms have been reviewed. The workflow runs `ffmpeg.exe -version` before packaging and refuses a supplied bundle without a licence notice. If no bundle is supplied, the installer is intentionally built without FFmpeg rather than downloading an unreviewed executable. This repository does not yet include third-party FFmpeg binaries.
