@@ -747,7 +747,7 @@ impl DownloaderApp {
         if self.media_running {
             ui.spinner();
         }
-        ui.weak("FFmpeg is optional. Put a licensed ffmpeg.exe in tools/ffmpeg/bin beside the application, or add it to PATH / set KRB_FFMPEG_PATH.");
+        ui.weak("The installer bundles FFmpeg. For portable builds, place ffmpeg.exe and its required DLLs in tools/ffmpeg/bin, or add FFmpeg to PATH / set KRB_FFMPEG_PATH.");
         ui.weak("This first GUI integration uses MPEG-4 Part 2 + AAC for compatibility with the bundled LGPL build. Advanced codec controls and cancellation are still pending.");
     }
 
