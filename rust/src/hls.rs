@@ -66,15 +66,13 @@ pub fn parse_media_playlist(text: &str, final_playlist_url: &str) -> Result<Vec<
             bail!("HLS master playlists are not supported; provide a media playlist URL");
         }
         if line.starts_with("#EXT-X-KEY:") {
-            let method = line
-                .split_once(':')
-                .and_then(|(_, attrs)| {
-                    attrs.split(',').find_map(|part| {
-                        let (key, value) = part.trim().split_once('=')?;
-                        key.eq_ignore_ascii_case("METHOD")
-                            .then(|| value.trim().trim_matches('"').to_ascii_uppercase())
-                    })
-                });
+            let method = line.split_once(':').and_then(|(_, attrs)| {
+                attrs.split(',').find_map(|part| {
+                    let (key, value) = part.trim().split_once('=')?;
+                    key.eq_ignore_ascii_case("METHOD")
+                        .then(|| value.trim().trim_matches('"').to_ascii_uppercase())
+                })
+            });
             if method.as_deref() != Some("NONE") {
                 bail!("Encrypted HLS playlists are not supported");
             }
@@ -235,9 +233,8 @@ pub async fn download_hls(
     // initial existence check; unlike rename it never overwrites that file.
     if let Err(error) = fs::hard_link(&temporary, destination).await {
         let _ = fs::remove_file(&temporary).await;
-        return Err(error).context(
-            "Could not safely finalize HLS output without overwriting an existing file",
-        );
+        return Err(error)
+            .context("Could not safely finalize HLS output without overwriting an existing file");
     }
     let _ = fs::remove_file(&temporary).await;
 
@@ -309,10 +306,13 @@ mod tests {
     fn accepts_utf8_bom_and_rejects_initialization_maps() {
         let playlist = "\u{feff}#EXTM3U\n#EXTINF:5,\na.ts\n#EXT-X-ENDLIST";
         assert_eq!(parse_media_playlist(playlist, BASE).unwrap().len(), 1);
-        assert!(parse_media_playlist(
-            "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\nseg.m4s\n#EXT-X-ENDLIST",
-            BASE
-        ).is_err());
+        assert!(
+            parse_media_playlist(
+                "#EXTM3U\n#EXT-X-MAP:URI=\"init.mp4\"\nseg.m4s\n#EXT-X-ENDLIST",
+                BASE
+            )
+            .is_err()
+        );
     }
 
     #[test]
