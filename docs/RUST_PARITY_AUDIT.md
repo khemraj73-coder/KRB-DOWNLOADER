@@ -66,3 +66,13 @@ The CLI now exposes `--resume-queue` and `--clear-queue` when `--history-db` is 
 ## Safety rule
 
 A passing Rust unit-test matrix proves only that the tested Rust code passed those tests. It does not prove product parity, installer readiness, data migration, GUI usability or a safe Python replacement. Do not delete or overwrite the Python implementation based only on CI success.
+
+## Verified follow-up — 2026-12-21
+
+- Rust formatting drift was confirmed as the immediate reason the matrix stopped before tests and Clippy. A branch-scoped formatting workflow was added at `.github/workflows/rustfmt-autofix.yml`; its first run completed successfully and formatted the Rust workspace.
+- The formatter produced commit `c92d4247b06ae9a9ff86e798b13f32ee8fd9d097`. CI runs created for that commit were marked `action_required` by GitHub and did not execute jobs; this is not a passing test result.
+- A separate CI run on the pre-formatting commit `2179588c488fad2bb8a40c85e99968e0c4b46cbb8` remains the only run available to validate compilation/tests after the formatting correction; check its final conclusion before promoting the branch.
+- Python reference modules `src/krb_downloader/protocols/ftp.py` and `hls.py` were inspected. They implement explicit FTPS with certificate verification and a restricted unencrypted finite HLS media-playlist path. Equivalent Rust protocol implementations and parity tests are still required; do not mark either feature complete based on the Python implementation.
+- The Python locale catalog contains more keys and complete workflow copy than the Rust GUI's current hard-coded localized strings. Locale parity and language-switch QA remain open.
+- The Rust GUI includes settings fields for scheduled start/stop windows, clipboard monitoring and browser handoff controls, but each must be exercised end-to-end against the Python behavior before being accepted as parity.
+- Windows installer workflow execution, artifact inspection, clean install/upgrade/uninstall, and manual Windows 10/11 testing remain release gates. A workflow definition or queued run is not evidence of a tested installer.
