@@ -123,7 +123,7 @@ fn validate_options(options: &ConvertOptions) -> Result<()> {
     if options.output.exists() && !options.overwrite {
         bail!("Output already exists; choose another name or pass --overwrite");
     }
-    const VIDEO: &[&str] = &["copy", "libx264", "libx265", "libvpx-vp9"];
+    const VIDEO: &[&str] = &["copy", "mpeg4", "libx264", "libx265", "libvpx-vp9"];
     const AUDIO: &[&str] = &["copy", "aac", "libmp3lame", "libopus", "flac"];
     const PRESETS: &[&str] = &[
         "ultrafast",
@@ -167,7 +167,10 @@ fn build_arguments(options: &ConvertOptions) -> Vec<String> {
         "-c:a".to_owned(),
         options.audio_codec.clone(),
     ];
-    if options.video_codec != "copy" {
+    if options.video_codec == "mpeg4" {
+        // MPEG-4 Part 2 is available in LGPL-only FFmpeg builds without GPL codecs.
+        args.extend(["-q:v".to_owned(), "5".to_owned()]);
+    } else if options.video_codec != "copy" {
         args.extend([
             "-crf".to_owned(),
             options.crf.to_string(),
