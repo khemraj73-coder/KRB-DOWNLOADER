@@ -62,11 +62,21 @@ pub fn parse_media_playlist(text: &str, final_playlist_url: &str) -> Result<Vec<
         {
             bail!("HLS master playlists are not supported; provide a media playlist URL");
         }
-        if line.starts_with("#EXT-X-KEY") || line.starts_with("#EXT-X-SESSION-KEY") {
-            if !line.contains("METHOD=NONE") {
+        if line.starts_with("#EXT-X-KEY:") {
+            let method = line.split_once(':').map(|(_, attrs)| {
+                attrs.split(',').find_map(|part| {
+                    let (key, value) = part.trim().split_once('=')?;
+                    key.eq_ignore_ascii_case("METHOD")
+                        .then(|| value.trim().trim_matches('"').to_ascii_uppercase())
+                })
+            }).flatten();
+            if method.as_deref() != Some("NONE") {
                 bail!("Encrypted HLS playlists are not supported");
             }
             continue;
+        }
+        if line.starts_with("#EXT-X-SESSION-KEY") {
+            bail!("Encrypted HLS playlists are not supported");
         }
         if line.starts_with("#EXT-X-BYTERANGE")
             || line.starts_with("#EXT-X-PART")
@@ -74,6 +84,9 @@ pub fn parse_media_playlist(text: &str, final_playlist_url: &str) -> Result<Vec<
             || line.starts_with("#EXT-X-SERVER-CONTROL")
             || line.starts_with("#EXT-X-SKIP")
             || line.starts_with("#EXT-X-RENDITION-REPORT")
+            || line.starts_with("#EXT-X-PART-INF")
+            || line.starts_with("#EXT-X-DEFINE")
+            || line.starts_with("#EXT-X-MAP:")
         {
             bail!("HLS byte-range and low-latency playlist features are not supported");
         }
