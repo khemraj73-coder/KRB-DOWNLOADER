@@ -30,6 +30,8 @@ enum UiEvent {
     Log(String),
     Progress { received: u64, total: Option<u64> },
     Finished(String),
+    MediaProgress(String),
+    MediaFinished(String),
 }
 
 fn localized(
@@ -189,6 +191,10 @@ pub fn run() -> eframe::Result<()> {
 struct DownloaderApp {
     url: String,
     output: String,
+    media_input: String,
+    media_output: String,
+    media_running: bool,
+    media_status: String,
     expected_sha256: String,
     custom_headers: String,
     proxy_url: String,
@@ -245,6 +251,10 @@ impl Default for DownloaderApp {
         let mut app = Self {
             url: String::new(),
             output: String::new(),
+            media_input: String::new(),
+            media_output: String::new(),
+            media_running: false,
+            media_status: "FFmpeg not checked yet".to_owned(),
             expected_sha256: String::new(),
             custom_headers: String::new(),
             proxy_url: String::new(),
@@ -654,6 +664,71 @@ impl DownloaderApp {
             };
             let _ = sender.send(UiEvent::Finished(message));
         });
+    }
+
+    fn start_media_conversion(&mut self) {
+        if self.media_running || self.running {
+            self.media_status = "Wait for the active task to finish.".to_owned();
+            return;
+        }
+        let input = PathBuf::from(self.media_input.trim());
+        let output = PathBuf::from(self.media_output.trim());
+        if input.as_os_str().is_empty() || output.as_os_str().is_empty() {
+            self.media_status = "Select both an input and output file.".to_owned();
+            return;
+        }
+        let sender = self.sender.clone();
+        self.media_running = true;
+        self.media_status = "Starting FFmpeg…".to_owned();
+        thread::spawn(move || {
+            let result = (|| -> anyhow::Result<()> {
+                let installation = crate::ffmpeg::discover_ffmpeg()?;
+                let options = crate::ffmpeg::ConvertOptions {
+                    input,
+                    output,
+                    ..Default::default()
+                };
+                crate::ffmpeg::convert_media(&installation, &options, |record| {
+                    if record.starts_with("out_time=") || record == "progress=end" {
+                        let _ = sender.send(UiEvent::MediaProgress(record.to_owned()));
+                    }
+                })?;
+                Ok(())
+            })();
+            let message = match result {
+                Ok(()) => "Media conversion completed successfully.".to_owned(),
+                Err(error) => format!("Media conversion failed: {error:#}"),
+            };
+            let _ = sender.send(UiEvent::MediaFinished(message));
+        });
+    }
+
+    fn show_media_page(&mut self, ui: &mut egui::Ui) {
+        ui.heading(localized(self.language, "Media tools", "मिडिया उपकरण", "मीडिया टूल्स"));
+        ui.label(localized(self.language, "Convert or remux local media using FFmpeg. Processing runs in the background.", "FFmpeg प्रयोग गरेर स्थानीय मिडिया रूपान्तरण वा Remux गर्नुहोस्।", "FFmpeg से स्थानीय मीडिया कन्वर्ट या Remux करें।"));
+        ui.add_space(10.0);
+        ui.group(|ui| {
+            ui.label("Input file");
+            ui.text_edit_singleline(&mut self.media_input);
+            ui.label("Output file");
+            ui.text_edit_singleline(&mut self.media_output);
+            ui.horizontal(|ui| {
+                if ui.add_enabled(!self.media_running && !self.running, egui::Button::new("Convert to MP4 (H.264 + AAC)" )).clicked() {
+                    self.start_media_conversion();
+                }
+                if ui.button("Check FFmpeg").clicked() {
+                    self.media_status = match crate::ffmpeg::discover_ffmpeg() {
+                        Ok(found) => format!("{} · {}", found.version, found.executable.display()),
+                        Err(error) => format!("FFmpeg unavailable: {error:#}"),
+                    };
+                }
+            });
+        });
+        ui.add_space(8.0);
+        ui.label(&self.media_status);
+        if self.media_running { ui.spinner(); }
+        ui.weak("FFmpeg is optional. Put a licensed ffmpeg.exe in tools/ffmpeg/bin beside the application, or add it to PATH / set KRB_FFMPEG_PATH.");
+        ui.weak("This first GUI integration uses the safe default H.264/AAC profile. Advanced codec controls and cancellation are still pending.");
     }
 
     fn show_settings_page(&mut self, ui: &mut egui::Ui) {
@@ -1287,6 +1362,14 @@ impl DownloaderApp {
                             .then_some((remaining as f64 / self.speed_bytes_per_sec).ceil() as u64)
                     });
                 }
+                UiEvent::MediaProgress(record) => {
+                    self.media_status = format!("Processing · {record}");
+                }
+                UiEvent::MediaFinished(message) => {
+                    self.media_running = false;
+                    self.media_status = message.clone();
+                    self.push_log(message);
+                }
                 UiEvent::Finished(message) => {
                     if self.queue_mode {
                         // Capture the final persisted states before stopping live polling.
@@ -1332,6 +1415,7 @@ impl eframe::App for DownloaderApp {
                     localized(self.language, "↓  Downloads", "↓  डाउनलोडहरू", "↓  डाउनलोड"),
                     localized(self.language, "◷  History", "◷  इतिहास", "◷  इतिहास"),
                     localized(self.language, "▤  Statistics", "▤  तथ्याङ्क", "▤  आंकड़े"),
+                    localized(self.language, "🎞  Media tools", "🎞  मिडिया", "🎞  मीडिया"),
                     localized(self.language, "⚙  Settings", "⚙  सेटिङहरू", "⚙  सेटिंग्स"),
                 ]
                 .iter()
@@ -1380,7 +1464,8 @@ impl eframe::App for DownloaderApp {
                 2 => self.show_downloads_page(ui),
                 3 => self.show_history_page(ui),
                 4 => self.show_statistics_page(ui),
-                5 => self.show_settings_page(ui),
+                5 => self.show_media_page(ui),
+                6 => self.show_settings_page(ui),
                 _ => {
             ui.add_space(8.0);
             ui.heading(localized(self.language, "New download", "नयाँ डाउनलोड", "नया डाउनलोड"));
