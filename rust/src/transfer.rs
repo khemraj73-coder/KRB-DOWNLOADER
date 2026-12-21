@@ -59,7 +59,10 @@ impl RemoteSource {
         {
             bail!("Transfer URL must have a host and cannot contain credentials or a fragment");
         }
+        let is_hls_playlist = url.path().to_ascii_lowercase().ends_with(".m3u8");
         let kind = match url.scheme() {
+            "http" if is_hls_playlist => TransferKind::Hls,
+            "https" if is_hls_playlist => TransferKind::Hls,
             "http" => TransferKind::Http,
             "https" => TransferKind::Https,
             "ftp" => TransferKind::Ftp,
@@ -160,6 +163,7 @@ mod tests {
         }
 
         let signed = RemoteSource::parse("https://example.com/video.m3u8?token=secret").unwrap();
+        assert_eq!(signed.kind(), TransferKind::Hls);
         assert!(!signed.safe_label().contains("secret"));
         assert!(!format!("{signed:?}").contains("secret"));
     }
