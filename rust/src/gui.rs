@@ -63,7 +63,7 @@ fn choose_download_directory() -> Option<PathBuf> {
     let mut display_name = [0u16; 260];
     let info = BROWSEINFOW {
         hwndOwner: std::ptr::null_mut(),
-        pidlRoot: std::ptr::null(),
+        pidlRoot: std::ptr::null_mut(),
         pszDisplayName: display_name.as_mut_ptr(),
         lpszTitle: title.as_ptr(),
         ulFlags: BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE,
