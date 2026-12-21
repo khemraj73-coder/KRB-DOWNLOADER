@@ -273,7 +273,10 @@ mod tests {
                     let count = stream.read(&mut chunk).await.unwrap();
                     assert!(count > 0, "client closed before sending HTTP headers");
                     request.extend_from_slice(&chunk[..count]);
-                    assert!(request.len() <= 16 * 1024, "HTTP request headers are too large");
+                    assert!(
+                        request.len() <= 16 * 1024,
+                        "HTTP request headers are too large"
+                    );
                     if request.windows(4).any(|window| window == b"\r\n\r\n") {
                         break;
                     }
