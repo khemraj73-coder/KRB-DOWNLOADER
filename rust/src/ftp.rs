@@ -12,8 +12,9 @@ use std::{
     time::Duration,
 };
 use suppaftp::{
-    FileType, FtpError, FtpStream, ImplFtpStream, NativeTlsConnector, NativeTlsFtpStream, TlsStream,
+    FtpError, FtpStream, ImplFtpStream, NativeTlsConnector, NativeTlsFtpStream, TlsStream,
 };
+use suppaftp::types::FileType;
 use url::Url;
 
 const MAX_URL_LENGTH: usize = 8192;
