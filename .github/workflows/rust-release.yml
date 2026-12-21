@@ -99,6 +99,18 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $encoders -notmatch "mpeg4" -or $encoders -notmatch "aac") {
             throw "Bundled LGPL FFmpeg is missing the required MPEG-4 Part 2 or AAC encoder."
           }
+          # Exercise the exact bundled LGPL codecs, not only their encoder registration.
+          $smokeOutput = Join-Path $env:RUNNER_TEMP "krb-ffmpeg-smoke.mp4"
+          if (Test-Path $smokeOutput) { Remove-Item $smokeOutput -Force }
+          & $ffmpegExe -hide_banner -loglevel error -f lavfi -i "color=c=black:s=320x240:d=1" -f lavfi -i "sine=frequency=1000:duration=1" -c:v mpeg4 -q:v 5 -c:a aac -shortest $smokeOutput
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $smokeOutput)) {
+            throw "Bundled FFmpeg could not encode the MPEG-4/AAC smoke-test clip."
+          }
+          & $ffmpegExe -hide_banner -loglevel error -i $smokeOutput -f null NUL
+          if ($LASTEXITCODE -ne 0) {
+            throw "Bundled FFmpeg could not decode its generated MP4 smoke-test clip."
+          }
+          "Bundled FFmpeg MPEG-4/AAC encode and decode smoke test passed." | Out-File $env:GITHUB_STEP_SUMMARY -Append
           $ffprobe = Get-ChildItem -Path $extract -Filter "ffprobe.exe" -File -Recurse | Select-Object -First 1
           if ($ffprobe) { Copy-Item $ffprobe.FullName $stageBin }
           $docDir = Join-Path "rust\tools\ffmpeg" "doc"
