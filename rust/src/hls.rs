@@ -256,10 +256,8 @@ mod tests {
 
     fn test_destination(label: &str) -> (PathBuf, PathBuf) {
         let id = NEXT_TEST_ID.fetch_add(1, Ordering::Relaxed);
-        let directory = std::env::temp_dir().join(format!(
-            "krb-hls-{label}-{}-{id}",
-            std::process::id()
-        ));
+        let directory =
+            std::env::temp_dir().join(format!("krb-hls-{label}-{}-{id}", std::process::id()));
         (directory.join("video.ts"), directory)
     }
 
@@ -321,9 +319,11 @@ mod tests {
         let (destination, directory) = test_destination("failure");
         fs::create_dir_all(&directory).await.unwrap();
 
-        assert!(download_hls(&format!("{base}/list.m3u8"), &destination, 5)
-            .await
-            .is_err());
+        assert!(
+            download_hls(&format!("{base}/list.m3u8"), &destination, 5)
+                .await
+                .is_err()
+        );
         assert!(!fs::try_exists(&destination).await.unwrap());
         let mut entries = fs::read_dir(&directory).await.unwrap();
         assert!(entries.next_entry().await.unwrap().is_none());
