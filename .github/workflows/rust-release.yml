@@ -70,27 +70,59 @@ jobs:
         working-directory: rust
         run: cargo build --locked --release --target x86_64-pc-windows-msvc
 
-      - name: Stage optional licensed FFmpeg bundle
+      - name: Download, verify and stage pinned LGPL FFmpeg
         shell: pwsh
         run: |
-          $source = $env:KRB_FFMPEG_BUNDLE_DIR
-          if ([string]::IsNullOrWhiteSpace($source)) {
-            $source = "rust\\tools\\ffmpeg"
+          $ErrorActionPreference = "Stop"
+          $tag = "autobuild-2026-12-20-12-53"
+          $archiveName = "ffmpeg-N-130365-g34cdb7c1ee-win64-lgpl-shared.zip"
+          $url = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/$tag/$archiveName"
+          $expectedSha256 = "4f87336e950866bdbd254bb8e1e4c0e93963d50e5703e377eb293a8bba926e0e"
+          $archive = Join-Path $env:RUNNER_TEMP $archiveName
+          $extract = Join-Path $env:RUNNER_TEMP "krb-ffmpeg"
+          Invoke-WebRequest -Uri $url -OutFile $archive
+          $actualSha256 = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+          if ($actualSha256 -ne $expectedSha256) {
+            throw "FFmpeg SHA-256 mismatch: expected $expectedSha256, got $actualSha256"
           }
-          if (Test-Path (Join-Path $source "bin\\ffmpeg.exe")) {
-            $license = @("LICENSE", "LICENSE.txt", "COPYING.LGPLv3", "COPYING.LGPLv2.1") | Where-Object { Test-Path (Join-Path $source $_) } | Select-Object -First 1
-            if (-not $license) { throw "FFmpeg bundle found but no licence notice file was supplied; refusing redistribution." }
-            New-Item -ItemType Directory -Force -Path "rust\\tools\\ffmpeg" | Out-Null
-            if ((Resolve-Path $source).Path -ne (Resolve-Path "rust\\tools\\ffmpeg").Path) {
-              Copy-Item (Join-Path $source "*") "rust\\tools\\ffmpeg" -Recurse -Force
-            }
-            & "rust\\tools\\ffmpeg\\bin\\ffmpeg.exe" -version
-            if ($LASTEXITCODE -ne 0) { throw "Bundled FFmpeg failed its version check." }
-            "FFmpeg bundle staged from $source (licence notice: $license)." | Out-File $env:GITHUB_STEP_SUMMARY -Append
-          } else {
-            "No FFmpeg bundle supplied. Installer will be built without FFmpeg; provide KRB_FFMPEG_BUNDLE_DIR with a redistributable Windows build and licence notice to enable bundling." | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+          $ffmpeg = Get-ChildItem -Path $extract -Filter "ffmpeg.exe" -File -Recurse | Select-Object -First 1
+          if (-not $ffmpeg) { throw "Pinned FFmpeg archive does not contain ffmpeg.exe" }
+          $sourceBin = $ffmpeg.Directory.FullName
+          $stageBin = "rust\\tools\\ffmpeg\\bin"
+          New-Item -ItemType Directory -Force -Path $stageBin | Out-Null
+          Copy-Item (Join-Path $sourceBin "*") $stageBin -Recurse -Force
+          $ffmpegExe = Join-Path $stageBin "ffmpeg.exe"
+          & $ffmpegExe -version
+          if ($LASTEXITCODE -ne 0) { throw "Bundled FFmpeg version check failed" }
+          $encoders = & $ffmpegExe -hide_banner -encoders 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0 -or $encoders -notmatch "\\bmpeg4\\b" -or $encoders -notmatch "\\baac\\b") {
+            throw "Bundled LGPL FFmpeg is missing the required MPEG-4 Part 2 or AAC encoder."
           }
+          $ffprobe = Get-ChildItem -Path $extract -Filter "ffprobe.exe" -File -Recurse | Select-Object -First 1
+          if ($ffprobe) { Copy-Item $ffprobe.FullName $stageBin }
+          $docDir = Join-Path "rust\\tools\\ffmpeg" "doc"
+          New-Item -ItemType Directory -Force -Path $docDir | Out-Null
+          Get-ChildItem -Path $extract -Directory -Recurse | Where-Object { $_.Name -eq "doc" } | ForEach-Object {
+            Copy-Item (Join-Path $_.FullName "*") $docDir -Recurse -Force -ErrorAction SilentlyContinue
+          }
+          @"
+          KRB DOWNLOADER - THIRD-PARTY FFmpeg NOTICE
 
+          Component: FFmpeg Windows x86_64, LGPL shared build
+          Upstream build project: https://github.com/FFmpeg-Builds/FFmpeg-Builds
+          Immutable build release: $tag
+          Archive: $archiveName
+          Archive SHA-256: $expectedSha256
+          FFmpeg revision: N-130365-g34cdb7c1ee
+          FFmpeg source: https://github.com/FFmpeg/FFmpeg/commit/g34cdb7c1ee
+          Build release/source scripts: https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/$tag
+          Licence: GNU Lesser General Public License, version 2.1 or later (verify exact notices in the included doc folder).
+          Licence text: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
+
+          The FFmpeg executable and its accompanying shared libraries are distributed as separate processes/files and are not modified by this workflow. The original upstream documentation and notices, when present in the archive, are copied into this folder. Source and build provenance are identified above; review the upstream corresponding-source materials and all enabled third-party component licences before public redistribution.
+          "@ | Set-Content -Path "rust\\tools\\ffmpeg\\LICENSE.txt" -Encoding UTF8
+          "Pinned FFmpeg archive verified (SHA-256 $expectedSha256); binaries and upstream docs staged." | Out-File $env:GITHUB_STEP_SUMMARY -Append
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup --no-progress -y
