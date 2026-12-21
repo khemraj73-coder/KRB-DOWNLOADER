@@ -46,3 +46,12 @@ The Windows installer conditionally packages all files under `rust/tools/ffmpeg/
 - `LICENSE` or `LICENSE.txt` with the exact distribution's licence text
 
 Use a build whose codec configuration and redistribution terms have been reviewed. The workflow runs `ffmpeg.exe -version` before packaging and refuses a supplied bundle without a licence notice. If no bundle is supplied, the installer is intentionally built without FFmpeg rather than downloading an unreviewed executable. This repository does not yet include third-party FFmpeg binaries.
+
+
+## Reproducible Windows FFmpeg bundle
+
+The Windows release workflow now downloads a pinned BtbN FFmpeg LGPL shared archive (release `autobuild-2026-12-20-12-53`) and verifies its SHA-256 before extraction. The pinned archive is `ffmpeg-N-130365-g34cdb7c1ee-win64-lgpl-shared.zip`, SHA-256 `4f87336e950866bdbd254bb8e1e4c0e93963d50e5703e377eb293a8bba926e0e`. It stages the executable and adjacent DLLs, runs `ffmpeg -version`, and verifies MPEG-4 Part 2 and AAC encoders before the installer is built.
+
+The GUI uses MPEG-4 Part 2 + AAC for this LGPL profile. H.264 encoding through libx264/libx265 is not promised by the LGPL-only bundle because those libraries are GPL-only in the BtbN build variants. Users may still configure a separately licensed external FFmpeg build with the desired codecs.
+
+The installer includes the staged `bin` files and a third-party notice with the exact release, checksum, FFmpeg revision and upstream source references. The workflow copies upstream `doc` files when present. This provenance notice is not a substitute for a final licence review: verify all component notices and corresponding-source obligations before public distribution.
