@@ -460,16 +460,22 @@ pub fn import_python_data(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    static NEXT_TEMP_DIR_ID: AtomicU64 = AtomicU64::new(0);
 
     fn temp_dir() -> PathBuf {
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path =
-            std::env::temp_dir().join(format!("krb-legacy-import-{}-{nonce}", std::process::id()));
-        fs::create_dir_all(&path).unwrap();
+        let sequence = NEXT_TEMP_DIR_ID.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!(
+            "krb-legacy-import-{}-{nonce}-{sequence}",
+            std::process::id()
+        ));
+        fs::create_dir(&path).unwrap();
         path
     }
 
