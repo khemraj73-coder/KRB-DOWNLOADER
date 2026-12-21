@@ -704,8 +704,18 @@ impl DownloaderApp {
     }
 
     fn show_media_page(&mut self, ui: &mut egui::Ui) {
-        ui.heading(localized(self.language, "Media tools", "मिडिया उपकरण", "मीडिया टूल्स"));
-        ui.label(localized(self.language, "Convert or remux local media using FFmpeg. Processing runs in the background.", "FFmpeg प्रयोग गरेर स्थानीय मिडिया रूपान्तरण वा Remux गर्नुहोस्।", "FFmpeg से स्थानीय मीडिया कन्वर्ट या Remux करें।"));
+        ui.heading(localized(
+            self.language,
+            "Media tools",
+            "मिडिया उपकरण",
+            "मीडिया टूल्स",
+        ));
+        ui.label(localized(
+            self.language,
+            "Convert or remux local media using FFmpeg. Processing runs in the background.",
+            "FFmpeg प्रयोग गरेर स्थानीय मिडिया रूपान्तरण वा Remux गर्नुहोस्।",
+            "FFmpeg से स्थानीय मीडिया कन्वर्ट या Remux करें।",
+        ));
         ui.add_space(10.0);
         ui.group(|ui| {
             ui.label("Input file");
@@ -713,7 +723,13 @@ impl DownloaderApp {
             ui.label("Output file");
             ui.text_edit_singleline(&mut self.media_output);
             ui.horizontal(|ui| {
-                if ui.add_enabled(!self.media_running && !self.running, egui::Button::new("Convert to MP4 (H.264 + AAC)" )).clicked() {
+                if ui
+                    .add_enabled(
+                        !self.media_running && !self.running,
+                        egui::Button::new("Convert to MP4 (H.264 + AAC)"),
+                    )
+                    .clicked()
+                {
                     self.start_media_conversion();
                 }
                 if ui.button("Check FFmpeg").clicked() {
@@ -726,7 +742,9 @@ impl DownloaderApp {
         });
         ui.add_space(8.0);
         ui.label(&self.media_status);
-        if self.media_running { ui.spinner(); }
+        if self.media_running {
+            ui.spinner();
+        }
         ui.weak("FFmpeg is optional. Put a licensed ffmpeg.exe in tools/ffmpeg/bin beside the application, or add it to PATH / set KRB_FFMPEG_PATH.");
         ui.weak("This first GUI integration uses the safe default H.264/AAC profile. Advanced codec controls and cancellation are still pending.");
     }
