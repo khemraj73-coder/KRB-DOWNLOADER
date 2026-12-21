@@ -32,6 +32,15 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
 
 [Files]
 Source: "..\target\x86_64-pc-windows-msvc\release\krb-downloader.exe"; DestDir: "{app}"; Flags: ignoreversion
+#if FileExists("..\tools\ffmpeg\bin\ffmpeg.exe")
+Source: "..\tools\ffmpeg\bin\*"; DestDir: "{app}\tools\ffmpeg\bin"; Flags: ignoreversion recursesubdirs createallsubdirs
+#if FileExists("..\tools\ffmpeg\LICENSE")
+Source: "..\tools\ffmpeg\LICENSE"; DestDir: "{app}\tools\ffmpeg"; Flags: ignoreversion
+#endif
+#if FileExists("..\tools\ffmpeg\LICENSE.txt")
+Source: "..\tools\ffmpeg\LICENSE.txt"; DestDir: "{app}\tools\ffmpeg"; Flags: ignoreversion
+#endif
+#endif
 
 [Icons]
 Name: "{group}\KRB DOWNLOADER"; Filename: "{app}\krb-downloader.exe"; Parameters: "--gui"
