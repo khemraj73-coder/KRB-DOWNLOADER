@@ -136,7 +136,7 @@ fn build_arguments(options: &ConvertOptions) -> Vec<String> {
     let mut args = vec![
         "-hide_banner".to_owned(),
         "-nostdin".to_owned(),
-        "-y".to_owned(),
+        if options.overwrite { "-y".to_owned() } else { "-n".to_owned() },
         "-i".to_owned(),
         options.input.to_string_lossy().into_owned(),
         "-c:v".to_owned(),
