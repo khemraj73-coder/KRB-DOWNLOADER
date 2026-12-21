@@ -56,7 +56,10 @@ fn choose_download_directory() -> Option<PathBuf> {
         },
     };
 
-    let title: Vec<u16> = "Select download folder".encode_utf16().chain(Some(0)).collect();
+    let title: Vec<u16> = "Select download folder"
+        .encode_utf16()
+        .chain(Some(0))
+        .collect();
     let mut display_name = [0u16; 260];
     let info = BROWSEINFOW {
         hwndOwner: std::ptr::null_mut(),
@@ -81,7 +84,10 @@ fn choose_download_directory() -> Option<PathBuf> {
         return None;
     }
 
-    let length = path.iter().position(|unit| *unit == 0).unwrap_or(path.len());
+    let length = path
+        .iter()
+        .position(|unit| *unit == 0)
+        .unwrap_or(path.len());
     (length > 0).then(|| PathBuf::from(String::from_utf16_lossy(&path[..length])))
 }
 
@@ -105,7 +111,6 @@ fn parse_progress_line(line: &str) -> Option<(u64, Option<u64>)> {
     };
     Some((received, total))
 }
-
 
 fn format_bytes_per_second(value: f64) -> String {
     let units = ["B/s", "KB/s", "MB/s", "GB/s"];
@@ -133,10 +138,12 @@ fn format_eta(seconds: u64) -> String {
 
 fn portable_history_db_path(executable: &Path) -> Option<PathBuf> {
     let directory = executable.parent()?;
-    directory
-        .join("portable.flag")
-        .is_file()
-        .then(|| directory.join("data").join(".krb-downloader").join("history.sqlite3"))
+    directory.join("portable.flag").is_file().then(|| {
+        directory
+            .join("data")
+            .join(".krb-downloader")
+            .join("history.sqlite3")
+    })
 }
 
 fn default_history_db_path() -> PathBuf {
@@ -411,9 +418,7 @@ impl DownloaderApp {
             self.status = "Enter URLs or restore a saved queue.".to_owned();
             return;
         }
-        if !self.expected_sha256.trim().is_empty()
-            && (resume_saved || urls.len() != 1)
-        {
+        if !self.expected_sha256.trim().is_empty() && (resume_saved || urls.len() != 1) {
             self.status = "SHA-256 verification is available for one new download only.".to_owned();
             return;
         }
@@ -424,7 +429,8 @@ impl DownloaderApp {
                 return;
             }
         };
-        let custom_headers: Vec<String> = self.custom_headers
+        let custom_headers: Vec<String> = self
+            .custom_headers
             .lines()
             .map(str::trim)
             .filter(|line| !line.is_empty())
@@ -908,9 +914,17 @@ impl DownloaderApp {
         }
         if self.running || self.progress_received > 0 {
             ui.horizontal(|ui| {
-                ui.label(format!("Speed: {}", format_bytes_per_second(self.speed_bytes_per_sec)));
+                ui.label(format!(
+                    "Speed: {}",
+                    format_bytes_per_second(self.speed_bytes_per_sec)
+                ));
                 ui.separator();
-                ui.label(format!("ETA: {}", self.eta_seconds.map(format_eta).unwrap_or_else(|| "Calculating…".to_owned())));
+                ui.label(format!(
+                    "ETA: {}",
+                    self.eta_seconds
+                        .map(format_eta)
+                        .unwrap_or_else(|| "Calculating…".to_owned())
+                ));
             });
         }
         self.show_queue_metrics(ui);
@@ -1093,12 +1107,17 @@ impl DownloaderApp {
         if !self.running || !self.queue_mode || self.queue_total_items == 0 {
             return;
         }
-        if self.queue_last_refresh.is_some_and(|last| last.elapsed() < Duration::from_millis(500)) {
+        if self
+            .queue_last_refresh
+            .is_some_and(|last| last.elapsed() < Duration::from_millis(500))
+        {
             return;
         }
         self.queue_last_refresh = Some(Instant::now());
 
-        let entries = match Storage::open(&self.history_db).and_then(|storage| storage.list_history(10_000)) {
+        let entries = match Storage::open(&self.history_db)
+            .and_then(|storage| storage.list_history(10_000))
+        {
             Ok(entries) => entries,
             Err(error) => {
                 self.push_log(format!("Queue metrics unavailable: {error:#}"));
@@ -1182,14 +1201,19 @@ impl DownloaderApp {
         ));
         if self.queue_known_total_items == self.queue_total_items {
             let fraction = if self.queue_total_bytes > 0 {
-                (self.queue_received_bytes as f64 / self.queue_total_bytes as f64).clamp(0.0, 1.0) as f32
+                (self.queue_received_bytes as f64 / self.queue_total_bytes as f64).clamp(0.0, 1.0)
+                    as f32
             } else {
                 0.0
             };
-            ui.add(egui::ProgressBar::new(fraction).show_percentage().text(format!(
-                "{} / {} bytes",
-                self.queue_received_bytes, self.queue_total_bytes
-            )));
+            ui.add(
+                egui::ProgressBar::new(fraction)
+                    .show_percentage()
+                    .text(format!(
+                        "{} / {} bytes",
+                        self.queue_received_bytes, self.queue_total_bytes
+                    )),
+            );
         } else {
             ui.label(format!(
                 "Transferred {} bytes · known file sizes: {}/{}",
@@ -1197,11 +1221,16 @@ impl DownloaderApp {
             ));
         }
         ui.horizontal(|ui| {
-            ui.label(format!("Combined speed: {}", format_bytes_per_second(self.queue_speed_bytes_per_sec)));
+            ui.label(format!(
+                "Combined speed: {}",
+                format_bytes_per_second(self.queue_speed_bytes_per_sec)
+            ));
             ui.separator();
             ui.label(format!(
                 "Queue ETA: {}",
-                self.queue_eta_seconds.map(format_eta).unwrap_or_else(|| "Waiting for all file sizes".to_owned())
+                self.queue_eta_seconds
+                    .map(format_eta)
+                    .unwrap_or_else(|| "Waiting for all file sizes".to_owned())
             ));
         });
         ui.collapsing("Queue item status", |ui| {
@@ -1218,11 +1247,16 @@ impl DownloaderApp {
                 ui.small(format!(
                     "{} / {} bytes",
                     entry.downloaded_bytes,
-                    entry.total_bytes.map_or_else(|| "?".to_owned(), |size| size.to_string())
+                    entry
+                        .total_bytes
+                        .map_or_else(|| "?".to_owned(), |size| size.to_string())
                 ));
             }
             if self.queue_entries.len() > 8 {
-                ui.weak(format!("Showing 8 of {} queue items.", self.queue_entries.len()));
+                ui.weak(format!(
+                    "Showing 8 of {} queue items.",
+                    self.queue_entries.len()
+                ));
             }
         });
     }
@@ -1629,10 +1663,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let directory = std::env::temp_dir().join(format!(
-            "krb-portable-mode-{}-{unique}",
-            std::process::id()
-        ));
+        let directory =
+            std::env::temp_dir().join(format!("krb-portable-mode-{}-{unique}", std::process::id()));
         std::fs::create_dir_all(&directory).unwrap();
         let executable = directory.join("KRB DOWNLOADER.exe");
 
@@ -1640,7 +1672,12 @@ mod tests {
         std::fs::write(directory.join("portable.flag"), b"").unwrap();
         assert_eq!(
             super::portable_history_db_path(&executable),
-            Some(directory.join("data").join(".krb-downloader").join("history.sqlite3"))
+            Some(
+                directory
+                    .join("data")
+                    .join(".krb-downloader")
+                    .join("history.sqlite3")
+            )
         );
 
         std::fs::remove_dir_all(directory).unwrap();
@@ -1661,7 +1698,6 @@ mod tests {
             Some((2048, None))
         );
     }
-
 
     #[test]
     fn formats_speed_in_binary_units() {

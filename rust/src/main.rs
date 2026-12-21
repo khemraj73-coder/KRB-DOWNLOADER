@@ -2,8 +2,8 @@ use anyhow::{Context, Result, bail};
 use clap::Parser;
 use futures_util::StreamExt;
 use krb_downloader::{
-    legacy_import::import_python_data,
     download::{DownloadProgress, DownloadState},
+    legacy_import::import_python_data,
     queue::DownloadQueue,
     queue_persistence::{
         PersistedDownloadJob, clear_restorable_queue, restore_restorable_queue,
@@ -99,8 +99,13 @@ fn parse_custom_headers(values: &[String]) -> Result<reqwest::header::HeaderMap>
     use std::str::FromStr;
 
     const RESERVED: &[&str] = &[
-        "host", "range", "if-range", "content-length", "transfer-encoding",
-        "connection", "proxy-authorization",
+        "host",
+        "range",
+        "if-range",
+        "content-length",
+        "transfer-encoding",
+        "connection",
+        "proxy-authorization",
     ];
     let mut headers = HeaderMap::new();
     for value in values {
@@ -108,11 +113,15 @@ fn parse_custom_headers(values: &[String]) -> Result<reqwest::header::HeaderMap>
             .split_once(':')
             .context("Custom headers must use the format 'Name: Value'")?;
         let name = raw_name.trim();
-        if name.is_empty() || RESERVED.iter().any(|reserved| name.eq_ignore_ascii_case(reserved)) {
+        if name.is_empty()
+            || RESERVED
+                .iter()
+                .any(|reserved| name.eq_ignore_ascii_case(reserved))
+        {
             bail!("Custom header name is empty or reserved");
         }
-        let name = HeaderName::from_bytes(name.as_bytes())
-            .context("Custom header name is invalid")?;
+        let name =
+            HeaderName::from_bytes(name.as_bytes()).context("Custom header name is invalid")?;
         let value = HeaderValue::from_str(raw_value.trim())
             .context("Custom header value is invalid or contains forbidden characters")?;
         headers.insert(name, value);
@@ -137,7 +146,9 @@ fn validate_proxy_url(raw: &str) -> Result<url::Url> {
 fn same_origin(left: &url::Url, right: &url::Url) -> bool {
     left.scheme() == right.scheme()
         && left.host_str().is_some_and(|host| {
-            right.host_str().is_some_and(|other| host.eq_ignore_ascii_case(other))
+            right
+                .host_str()
+                .is_some_and(|other| host.eq_ignore_ascii_case(other))
         })
         && left.port_or_known_default() == right.port_or_known_default()
 }
@@ -162,7 +173,9 @@ async fn verify_sha256(temporary: &Path, sidecar: &Path, expected: &str) -> Resu
     if actual != expected {
         let _ = fs::remove_file(temporary).await;
         let _ = fs::remove_file(sidecar).await;
-        bail!("SHA-256 mismatch: expected {expected}, received {actual}; incomplete file discarded");
+        bail!(
+            "SHA-256 mismatch: expected {expected}, received {actual}; incomplete file discarded"
+        );
     }
     Ok(actual)
 }
@@ -212,12 +225,22 @@ fn output_path(args: &Args, raw_url: &str) -> Result<PathBuf> {
         .map(PathBuf::from)
     {
         if !directory.is_absolute() {
-            bail!("Download directory must be an absolute path: {}", directory.display());
+            bail!(
+                "Download directory must be an absolute path: {}",
+                directory.display()
+            );
         }
-        std::fs::create_dir_all(&directory)
-            .with_context(|| format!("Could not create download directory {}", directory.display()))?;
+        std::fs::create_dir_all(&directory).with_context(|| {
+            format!(
+                "Could not create download directory {}",
+                directory.display()
+            )
+        })?;
         if !directory.is_dir() {
-            bail!("Download directory path is not a directory: {}", directory.display());
+            bail!(
+                "Download directory path is not a directory: {}",
+                directory.display()
+            );
         }
         return Ok(directory.join(name));
     }
@@ -607,7 +630,10 @@ fn validate_queue_destinations(urls: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn parse_queue_sha256_manifest(contents: &str, expected_jobs: usize) -> Result<Vec<Option<String>>> {
+fn parse_queue_sha256_manifest(
+    contents: &str,
+    expected_jobs: usize,
+) -> Result<Vec<Option<String>>> {
     let mut digests = Vec::new();
     for (index, line) in contents.lines().enumerate() {
         let value = line.trim();
@@ -618,12 +644,19 @@ fn parse_queue_sha256_manifest(contents: &str, expected_jobs: usize) -> Result<V
             digests.push(None);
             continue;
         }
-        let digest = validate_sha256_argument(value)
-            .map_err(|error| anyhow::anyhow!("Invalid SHA-256 manifest entry on line {}: {error}", index + 1))?;
+        let digest = validate_sha256_argument(value).map_err(|error| {
+            anyhow::anyhow!(
+                "Invalid SHA-256 manifest entry on line {}: {error}",
+                index + 1
+            )
+        })?;
         digests.push(Some(digest));
     }
     if digests.len() != expected_jobs {
-        bail!("SHA-256 manifest has {} entries, but the queue has {expected_jobs} jobs", digests.len());
+        bail!(
+            "SHA-256 manifest has {} entries, but the queue has {expected_jobs} jobs",
+            digests.len()
+        );
     }
     Ok(digests)
 }
@@ -652,18 +685,28 @@ async fn main() -> Result<()> {
         bail!("--queue-sha256-file requires --queue-file or --resume-queue");
     }
     if let Some(source_directory) = args.import_python_data_dir.clone() {
-        let database = args.history_db.clone().context("--history-db is required")?;
-        let report = tokio::task::spawn_blocking(move || {
-            import_python_data(source_directory, database)
-        })
-        .await
-        .context("Python data import task failed")??;
-        println!("Python data migration backup: {}", report.backup_directory.display());
+        let database = args
+            .history_db
+            .clone()
+            .context("--history-db is required")?;
+        let report =
+            tokio::task::spawn_blocking(move || import_python_data(source_directory, database))
+                .await
+                .context("Python data import task failed")??;
+        println!(
+            "Python data migration backup: {}",
+            report.backup_directory.display()
+        );
         println!("Settings imported: {}", report.settings_imported);
         println!("History entries imported: {}", report.history_imported);
-        println!("Sensitive history rows skipped: {}", report.sensitive_rows_skipped);
+        println!(
+            "Sensitive history rows skipped: {}",
+            report.sensitive_rows_skipped
+        );
         if report.already_imported {
-            println!("This exact Python data snapshot was already imported; no duplicate rows were added.");
+            println!(
+                "This exact Python data snapshot was already imported; no duplicate rows were added."
+            );
         }
         return Ok(());
     }
@@ -816,7 +859,12 @@ async fn main() -> Result<()> {
         validate_queue_destinations(&urls)?;
 
         let expected_digests = if let Some(manifest_path) = args.queue_sha256_file.as_ref() {
-            let contents = fs::read_to_string(manifest_path).await.with_context(|| format!("Could not read SHA-256 manifest: {}", manifest_path.display()))?;
+            let contents = fs::read_to_string(manifest_path).await.with_context(|| {
+                format!(
+                    "Could not read SHA-256 manifest: {}",
+                    manifest_path.display()
+                )
+            })?;
             parse_queue_sha256_manifest(&contents, jobs.len())?
         } else {
             vec![None; jobs.len()]
@@ -1296,7 +1344,10 @@ async fn download_one(
             {
                 attempt.error("HTTPS-to-HTTP redirect blocked")
             } else if has_custom_headers
-                && attempt.previous().last().is_some_and(|previous| !same_origin(previous, attempt.url()))
+                && attempt
+                    .previous()
+                    .last()
+                    .is_some_and(|previous| !same_origin(previous, attempt.url()))
             {
                 // Arbitrary user headers may contain credentials. Never forward them
                 // to another origin, even when their names are not recognizable.
@@ -1858,7 +1909,8 @@ mod tests {
         let headers = super::parse_custom_headers(&[
             "X-Client: krb".to_owned(),
             "Authorization: Bearer example".to_owned(),
-        ]).unwrap();
+        ])
+        .unwrap();
         assert_eq!(headers.get("x-client").unwrap(), "krb");
         assert_eq!(headers.get("authorization").unwrap(), "Bearer example");
         assert!(super::parse_custom_headers(&["Range: bytes=0-10".to_owned()]).is_err());
@@ -2051,14 +2103,21 @@ mod tests {
         assert!(parse_queue_sha256_manifest(&format!("{}\n", "g".repeat(64)), 1).is_err());
     }
 
-
     #[test]
     fn queue_sha256_manifest_ignores_comments_and_blank_lines_without_shifting_jobs() {
         let first = "B".repeat(64);
         let second = "C".repeat(64);
-        let manifest = format!("# ordered checksums\\n\\n{first}\\n  # optional item\\n-\\n{second}\\n");
+        let manifest =
+            format!("# ordered checksums\\n\\n{first}\\n  # optional item\\n-\\n{second}\\n");
         let parsed = parse_queue_sha256_manifest(&manifest, 3).unwrap();
-        assert_eq!(parsed, vec![Some(first.to_ascii_lowercase()), None, Some(second.to_ascii_lowercase())]);
+        assert_eq!(
+            parsed,
+            vec![
+                Some(first.to_ascii_lowercase()),
+                None,
+                Some(second.to_ascii_lowercase())
+            ]
+        );
     }
 
     #[test]

@@ -15,9 +15,14 @@ const BODY: &[u8] = b"header-proxy-test";
 fn downloader_command() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_krb-downloader"));
     for key in [
-        "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
-        "http_proxy", "https_proxy", "all_proxy",
-        "NO_PROXY", "no_proxy",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+        "NO_PROXY",
+        "no_proxy",
     ] {
         command.env_remove(key);
     }
@@ -68,7 +73,11 @@ fn cli_sends_custom_headers_to_the_requested_origin() {
         for _ in 0..2 {
             let (mut stream, _) = listener.accept().unwrap();
             let request = read_request(&mut stream);
-            assert!(request.to_ascii_lowercase().contains("authorization: bearer test-token"));
+            assert!(
+                request
+                    .to_ascii_lowercase()
+                    .contains("authorization: bearer test-token")
+            );
             assert!(request.to_ascii_lowercase().contains("x-client: krb"));
             respond_for_request(stream, &request);
         }
@@ -88,7 +97,11 @@ fn cli_sends_custom_headers_to_the_requested_origin() {
         .unwrap();
     server.join().unwrap();
 
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(fs::read(&destination).unwrap(), BODY);
     fs::remove_dir_all(directory).unwrap();
 }
@@ -142,7 +155,9 @@ fn cli_routes_http_download_through_configured_proxy() {
             let (mut stream, _) = proxy.accept().unwrap();
             let request = read_request(&mut stream);
             let method = if index == 0 { "HEAD" } else { "GET" };
-            assert!(request.starts_with(&format!("{method} http://example.invalid/asset.bin HTTP/")));
+            assert!(
+                request.starts_with(&format!("{method} http://example.invalid/asset.bin HTTP/"))
+            );
             respond_for_request(stream, &request);
         }
     });
@@ -159,11 +174,14 @@ fn cli_routes_http_download_through_configured_proxy() {
         .unwrap();
     server.join().unwrap();
 
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(fs::read(&destination).unwrap(), BODY);
     fs::remove_dir_all(directory).unwrap();
 }
-
 
 #[test]
 fn queue_cli_applies_custom_headers_to_each_worker_request() {
@@ -191,7 +209,11 @@ fn queue_cli_applies_custom_headers_to_each_worker_request() {
         .unwrap();
     server.join().unwrap();
 
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     fs::remove_dir_all(directory).unwrap();
 }
 
@@ -204,7 +226,9 @@ fn queue_cli_routes_worker_requests_through_configured_proxy() {
             let (mut stream, _) = proxy.accept().unwrap();
             let request = read_request(&mut stream);
             let method = if index == 0 { "HEAD" } else { "GET" };
-            assert!(request.starts_with(&format!("{method} http://example.invalid/queued.bin HTTP/")));
+            assert!(
+                request.starts_with(&format!("{method} http://example.invalid/queued.bin HTTP/"))
+            );
             respond_for_request(stream, &request);
         }
     });
@@ -222,6 +246,10 @@ fn queue_cli_routes_worker_requests_through_configured_proxy() {
         .unwrap();
     server.join().unwrap();
 
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     fs::remove_dir_all(directory).unwrap();
 }
