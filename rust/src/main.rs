@@ -96,7 +96,6 @@ fn validate_sha256_argument(value: &str) -> Result<String, String> {
 
 fn parse_custom_headers(values: &[String]) -> Result<reqwest::header::HeaderMap> {
     use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
-    use std::str::FromStr;
 
     const RESERVED: &[&str] = &[
         "host",
