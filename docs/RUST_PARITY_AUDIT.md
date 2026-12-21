@@ -76,3 +76,12 @@ A passing Rust unit-test matrix proves only that the tested Rust code passed tho
 - The Python locale catalog contains more keys and complete workflow copy than the Rust GUI's current hard-coded localized strings. Locale parity and language-switch QA remain open.
 - The Rust GUI includes settings fields for scheduled start/stop windows, clipboard monitoring and browser handoff controls, but each must be exercised end-to-end against the Python behavior before being accepted as parity.
 - Windows installer workflow execution, artifact inspection, clean install/upgrade/uninstall, and manual Windows 10/11 testing remain release gates. A workflow definition or queued run is not evidence of a tested installer.
+
+
+## Verified follow-up — CI repair attempt (2026-12-21, later update)
+
+- The Windows Rust build failure was traced to the missing `Win32_UI_Shell_Common` feature in the `windows-sys` dependency. The feature was enabled in `rust/Cargo.toml` (commit `2941975bc55b525f0de39c9c12fcbe45502e20c1`). This is a targeted compile fix; it is not yet verified by a completed Windows build.
+- Two checksum-manifest tests used literal backslash-n sequences instead of actual newline escapes. The fixtures were corrected in commit `739f4a09044c85e234ef3608ed6a3f56ab8c1768` and rustfmt normalized the final line layout in commit `310259ad6174867658513338e721f2cad03a87a3`.
+- GitHub Actions runs for the corrected head `739f4a09044c85e234ef3608ed6a3f56ab8c1768` were queued/pending without jobs at the time of this update. Follow-up runs created by the formatting bot on `310259ad6174867658513338e721f2cad03a87a3` were marked `action_required` with no jobs. Maintainer approval/re-run is required before claiming the corrected build and tests passed.
+- The previous executed cross-platform test run on `5a3528dffcedace842d8c497c8a9c7e1f193fbb4` failed: Windows compilation lacked the Shell Common feature; macOS and Ubuntu had 2 failing checksum-manifest tests. These failures are addressed in later commits above but await fresh executed CI evidence.
+- FTP/explicit FTPS, HLS download integration, scheduler, clipboard confirmation, browser handoff, full Nepali/English/Hindi localization, signed release and manual Windows 10/11 QA remain incomplete. Python remains the stable reference and must not be removed until every retained feature passes parity and release gates.
