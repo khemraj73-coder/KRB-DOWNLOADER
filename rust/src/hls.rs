@@ -1,0 +1,226 @@
+//! Finite, unencrypted HLS media-playlist downloader.
+//!
+//! Deliberately rejects live/master/encrypted/low-latency playlists. This mirrors
+//! the supported safe subset of the Python edition; it does not bypass DRM or
+//! fetch media from websites that do not expose a direct playlist URL.
+use anyhow::{bail, Context, Result};
+use futures_util::StreamExt;
+use reqwest::{redirect::Policy, Client};
+use std::path::{Path, PathBuf};
+use tokio::{fs, io::AsyncWriteExt};
+use url::Url;
+
+const MAX_PLAYLIST_BYTES: usize = 5 * 1024 * 1024;
+const MAX_SEGMENTS: usize = 10_000;
+const MAX_OUTPUT_BYTES: u64 = 20 * 1024 * 1024 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HlsDownloadReport {
+    pub destination: PathBuf,
+    pub segments: usize,
+    pub bytes_written: u64,
+}
+
+fn checked_http_url(raw: &str, https_parent: bool) -> Result<Url> {
+    if raw.len() > 8192 || raw.chars().any(|c| c.is_control()) {
+        bail!("HLS URL is invalid or too long");
+    }
+    let parsed = Url::parse(raw).context("Invalid HLS URL")?;
+    if !matches!(parsed.scheme(), "http" | "https")
+        || parsed.host_str().is_none()
+        || !parsed.username().is_empty()
+        || parsed.password().is_some()
+        || parsed.fragment().is_some()
+    {
+        bail!("HLS URLs must be credential-free HTTP or HTTPS URLs");
+    }
+    if https_parent && parsed.scheme() != "https" {
+        bail!("HTTPS playlists cannot reference insecure HTTP segments");
+    }
+    Ok(parsed)
+}
+
+/// Parse a finite, unencrypted HLS media playlist into absolute segment URLs.
+pub fn parse_media_playlist(text: &str, final_playlist_url: &str) -> Result<Vec<Url>> {
+    let base = checked_http_url(final_playlist_url, false)?;
+    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    if lines.next() != Some("#EXTM3U") {
+        bail!("The response is not an HLS media playlist");
+    }
+
+    let mut segments = Vec::new();
+    let mut has_end_list = false;
+    for line in lines {
+        if line == "#EXT-X-ENDLIST" {
+            has_end_list = true;
+            continue;
+        }
+        if line.starts_with("#EXT-X-STREAM-INF")
+            || line.starts_with("#EXT-X-I-FRAME-STREAM-INF")
+            || line.starts_with("#EXT-X-MEDIA:")
+        {
+            bail!("HLS master playlists are not supported; provide a media playlist URL");
+        }
+        if line.starts_with("#EXT-X-KEY") || line.starts_with("#EXT-X-SESSION-KEY") {
+            if !line.contains("METHOD=NONE") {
+                bail!("Encrypted HLS playlists are not supported");
+            }
+            continue;
+        }
+        if line.starts_with("#EXT-X-BYTERANGE")
+            || line.starts_with("#EXT-X-PART")
+            || line.starts_with("#EXT-X-PRELOAD-HINT")
+            || line.starts_with("#EXT-X-SERVER-CONTROL")
+            || line.starts_with("#EXT-X-SKIP")
+            || line.starts_with("#EXT-X-RENDITION-REPORT")
+        {
+            bail!("HLS byte-range and low-latency playlist features are not supported");
+        }
+        if line.starts_with('#') {
+            continue;
+        }
+        let joined = base.join(line).context("Invalid HLS segment reference")?;
+        let segment = checked_http_url(joined.as_str(), base.scheme() == "https")?;
+        segments.push(segment);
+        if segments.len() > MAX_SEGMENTS {
+            bail!("HLS playlist exceeds the {MAX_SEGMENTS}-segment safety limit");
+        }
+    }
+    if !has_end_list {
+        bail!("Live HLS playlists are not supported; a finite playlist must include #EXT-X-ENDLIST");
+    }
+    if segments.is_empty() {
+        bail!("HLS playlist contains no media segments");
+    }
+    Ok(segments)
+}
+
+fn hls_client(timeout_seconds: u64) -> Result<Client> {
+    Ok(Client::builder()
+        .timeout(std::time::Duration::from_secs(timeout_seconds.clamp(1, 600)))
+        .redirect(Policy::custom(|attempt| {
+            if attempt.previous().iter().any(|u| u.scheme() == "https")
+                && attempt.url().scheme() != "https"
+            {
+                attempt.error("HTTPS-to-HTTP redirect blocked")
+            } else if attempt.previous().len() >= 10 {
+                attempt.stop()
+            } else {
+                attempt.follow()
+            }
+        }))
+        .user_agent(concat!("KRB-DOWNLOADER/", env!("CARGO_PKG_VERSION")))
+        .build()?)
+}
+
+/// Download a finite media playlist sequentially into one concatenated output file.
+/// Existing destinations are never overwritten; failed transfers remove their
+/// temporary output so users do not mistake a partial file for a completed video.
+pub async fn download_hls(
+    playlist_url: &str,
+    destination: &Path,
+    timeout_seconds: u64,
+) -> Result<HlsDownloadReport> {
+    checked_http_url(playlist_url, false)?;
+    if fs::try_exists(destination).await? {
+        bail!("HLS destination already exists: {}", destination.display());
+    }
+    let parent = destination.parent().filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    if !parent.is_dir() {
+        bail!("HLS destination directory does not exist: {}", parent.display());
+    }
+
+    let client = hls_client(timeout_seconds)?;
+    let playlist_response = client.get(playlist_url).send().await
+        .context("HLS playlist request failed")?.error_for_status()
+        .context("HLS playlist returned an HTTP error")?;
+    let final_url = playlist_response.url().clone();
+    let raw = playlist_response.bytes().await.context("Could not read HLS playlist")?;
+    if raw.len() > MAX_PLAYLIST_BYTES {
+        bail!("HLS playlist exceeds the 5 MiB safety limit");
+    }
+    let text = std::str::from_utf8(&raw).context("HLS playlist must be UTF-8")?;
+    let segments = parse_media_playlist(text, final_url.as_str())?;
+
+    let mut temporary = destination.as_os_str().to_os_string();
+    temporary.push(".krb-hls-part");
+    let temporary = PathBuf::from(temporary);
+    let mut output = fs::OpenOptions::new().write(true).create_new(true)
+        .open(&temporary).await
+        .with_context(|| format!("Could not create temporary HLS output: {}", temporary.display()))?;
+    let mut bytes_written = 0_u64;
+
+    let transfer = async {
+        for (index, segment) in segments.iter().enumerate() {
+            let response = client.get(segment.clone()).send().await
+                .with_context(|| format!("HLS segment {} request failed", index + 1))?
+                .error_for_status()
+                .with_context(|| format!("HLS segment {} returned an HTTP error", index + 1))?;
+            let mut stream = response.bytes_stream();
+            while let Some(chunk) = stream.next().await {
+                let chunk = chunk.context("HLS segment stream failed")?;
+                bytes_written = bytes_written.checked_add(chunk.len() as u64)
+                    .context("HLS output size overflow")?;
+                if bytes_written > MAX_OUTPUT_BYTES {
+                    bail!("HLS output exceeds the 20 GiB safety limit");
+                }
+                output.write_all(&chunk).await.context("Could not write HLS output")?;
+            }
+        }
+        output.flush().await?;
+        output.sync_all().await?;
+        Result::<()>::Ok(())
+    }.await;
+
+    drop(output);
+    if let Err(error) = transfer {
+        let _ = fs::remove_file(&temporary).await;
+        return Err(error);
+    }
+    fs::rename(&temporary, destination).await
+        .context("Could not atomically finalize HLS output")?;
+
+    Ok(HlsDownloadReport {
+        destination: destination.to_path_buf(),
+        segments: segments.len(),
+        bytes_written,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BASE: &str = "https://media.example.test/path/list.m3u8";
+
+    #[test]
+    fn parses_finite_media_playlist_and_resolves_relative_segments() {
+        let playlist = "#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:5.0,\na.ts\n#EXTINF:4.0,\nparts/b.ts\n#EXT-X-ENDLIST\n";
+        let urls = parse_media_playlist(playlist, BASE).unwrap();
+        assert_eq!(urls.len(), 2);
+        assert_eq!(urls[0].as_str(), "https://media.example.test/path/a.ts");
+        assert_eq!(urls[1].as_str(), "https://media.example.test/path/parts/b.ts");
+    }
+
+    #[test]
+    fn rejects_live_master_encrypted_and_insecure_playlists() {
+        assert!(parse_media_playlist("#EXTM3U\n#EXTINF:5,\na.ts\n", BASE).is_err());
+        assert!(parse_media_playlist("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nvariant.m3u8\n#EXT-X-ENDLIST", BASE).is_err());
+        assert!(parse_media_playlist("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key\"\na.ts\n#EXT-X-ENDLIST", BASE).is_err());
+        assert!(parse_media_playlist("#EXTM3U\nhttp://media.example.test/a.ts\n#EXT-X-ENDLIST", BASE).is_err());
+    }
+
+    #[test]
+    fn rejects_credentials_fragments_and_empty_playlists() {
+        assert!(parse_media_playlist("#EXTM3U\na.ts\n#EXT-X-ENDLIST", "https://user:pass@example.test/list.m3u8").is_err());
+        assert!(parse_media_playlist("#EXTM3U\n#EXT-X-ENDLIST", BASE).is_err());
+        assert!(parse_media_playlist("#EXTM3U\na.ts#fragment\n#EXT-X-ENDLIST", BASE).is_err());
+    }
+
+    #[test]
+    fn rejects_byte_ranges_and_low_latency_extensions() {
+        assert!(parse_media_playlist("#EXTM3U\n#EXT-X-BYTERANGE:100@0\na.ts\n#EXT-X-ENDLIST", BASE).is_err());
+        assert!(parse_media_playlist("#EXTM3U\n#EXT-X-PART:DURATION=1,URI=\"part.m4s\"\n#EXT-X-ENDLIST", BASE).is_err());
+    }
+}
