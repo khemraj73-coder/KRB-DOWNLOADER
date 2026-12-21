@@ -267,9 +267,18 @@ mod tests {
         tokio::spawn(async move {
             for (expected_path, response) in responses {
                 let (mut stream, _) = listener.accept().await.unwrap();
-                let mut request = [0_u8; 4096];
-                let count = stream.read(&mut request).await.unwrap();
-                let request = String::from_utf8_lossy(&request[..count]);
+                let mut request = Vec::new();
+                loop {
+                    let mut chunk = [0_u8; 1024];
+                    let count = stream.read(&mut chunk).await.unwrap();
+                    assert!(count > 0, "client closed before sending HTTP headers");
+                    request.extend_from_slice(&chunk[..count]);
+                    assert!(request.len() <= 16 * 1024, "HTTP request headers are too large");
+                    if request.windows(4).any(|window| window == b"\\r\\n\\r\\n") {
+                        break;
+                    }
+                }
+                let request = String::from_utf8_lossy(&request);
                 assert!(request.starts_with(&format!("GET {expected_path} HTTP/1.")));
                 stream.write_all(response.as_bytes()).await.unwrap();
                 stream.shutdown().await.unwrap();
