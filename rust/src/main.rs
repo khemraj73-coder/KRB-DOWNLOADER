@@ -2108,7 +2108,7 @@ mod tests {
         let first = "B".repeat(64);
         let second = "C".repeat(64);
         let manifest =
-            format!("# ordered checksums\\n\\n{first}\\n  # optional item\\n-\\n{second}\\n");
+            format!("# ordered checksums\n\n{first}\n  # optional item\n-\n{second}\n");
         let parsed = parse_queue_sha256_manifest(&manifest, 3).unwrap();
         assert_eq!(
             parsed,
@@ -2122,7 +2122,7 @@ mod tests {
 
     #[test]
     fn queue_sha256_manifest_reports_the_physical_line_of_invalid_digest() {
-        let manifest = format!("# checksums\\n\\n{}\\nnot-a-digest\\n", "D".repeat(64));
+        let manifest = format!("# checksums\n\n{}\nnot-a-digest\n", "D".repeat(64));
         let error = parse_queue_sha256_manifest(&manifest, 2).unwrap_err();
         assert!(error.to_string().contains("line 4"));
     }
