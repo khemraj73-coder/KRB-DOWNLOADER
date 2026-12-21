@@ -159,7 +159,10 @@ mod tests {
         for (raw, expected) in cases {
             let source = RemoteSource::parse(raw).unwrap();
             assert_eq!(source.kind(), expected);
-            assert_eq!(source.requires_plaintext_opt_in(), expected == TransferKind::Ftp);
+            assert_eq!(
+                source.requires_plaintext_opt_in(),
+                expected == TransferKind::Ftp
+            );
         }
 
         let signed = RemoteSource::parse("https://example.com/video.m3u8?token=secret").unwrap();
