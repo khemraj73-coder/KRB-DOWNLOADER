@@ -60,7 +60,7 @@ cargo run --release --bin krb-downloader-media -- --check
 cargo run --release --bin krb-downloader-media -- -i "input.mov" -o "output.mp4"
 ```
 
-The media CLI supports H.264/H.265/VP9 or stream-copy video and AAC/MP3/Opus/FLAC or stream-copy audio. GUI queue integration and bundled installer packaging remain pending.
+The media CLI supports H.264/H.265/VP9 or stream-copy video and AAC/MP3/Opus/FLAC or stream-copy audio. The Rust desktop UI now has a Media Tools page for background H.264/AAC conversion and FFmpeg detection. The Windows installer can include a licensed bundle when `KRB_FFMPEG_BUNDLE_DIR` points to a Windows FFmpeg distribution containing `bin/ffmpeg.exe` and a licence notice. Without that supplied bundle, the installer remains usable but FFmpeg is an optional external dependency.
 
 ## Portable mode
 
