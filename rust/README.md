@@ -101,6 +101,24 @@ krb-downloader "https://example.test/archive.zip" --output archive.zip --history
 
 The CLI creates the parent directory and database on first use. It records the queued download, periodically updates byte progress at durable resume checkpoints, and records a terminal status. History reads/writes use Tokio's blocking thread pool so SQLite work does not block the async runtime. The database stores only URL origin and path; credentials, query parameters and fragments are omitted. The storage API also exposes safe retention pruning: callers may remove completed, failed, and cancelled entries whose finish time is at or before a cutoff timestamp (falling back to creation time when no finish time exists), while queued and downloading records are preserved. The current alpha exposes history persistence through the CLI flag and Rust storage API; a user-facing history browser, retention controls, import/export and settings UI are not yet implemented.
 
+## Finite HLS media playlist (CLI preview)
+
+A separate HLS command is available for direct, finite, unencrypted media playlists:
+
+```sh
+cargo run --release --bin krb-downloader-hls -- \
+  "https://media.example.test/video/index.m3u8" \
+  --output "video.ts"
+```
+
+The Rust HLS module resolves relative segment URLs, streams segments sequentially,
+limits playlist size to 5 MiB, caps playlists at 10,000 segments and output at 20 GiB,
+blocks HTTPS-to-HTTP redirects/downgrades, and never overwrites an existing output.
+It rejects live playlists, master playlists, encryption/DRM, byte ranges, initialization
+maps, and low-latency extensions. It currently produces a concatenated transport-stream
+style output; it is not yet integrated into the desktop queue, history, pause/resume,
+or per-segment progress UI. The standalone CLI and parser tests must pass CI before use.
+
 ## Native desktop preview
 
 A first native desktop preview is available through the `--gui` flag:
