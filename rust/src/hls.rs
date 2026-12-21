@@ -282,14 +282,14 @@ mod tests {
 
     fn http_response(status: &str, body: &str) -> String {
         format!(
-            "HTTP/1.1 {status}\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\nContent-Type: application/octet-stream\\r\\n\\r\\n{body}",
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\nContent-Type: application/octet-stream\r\n\r\n{body}",
             body.len()
         )
     }
 
     #[tokio::test]
     async fn downloads_playlist_and_segments_from_local_http_server() {
-        let playlist = "#EXTM3U\\n#EXTINF:5,\\none.ts\\n#EXTINF:5,\\ntwo.ts\\n#EXT-X-ENDLIST\\n";
+        let playlist = "#EXTM3U\n#EXTINF:5,\none.ts\n#EXTINF:5,\ntwo.ts\n#EXT-X-ENDLIST\n";
         let base = serve_responses(vec![
             ("/list.m3u8", http_response("200 OK", playlist)),
             ("/one.ts", http_response("200 OK", "first-")),
@@ -311,7 +311,7 @@ mod tests {
 
     #[tokio::test]
     async fn failed_segment_does_not_publish_partial_output() {
-        let playlist = "#EXTM3U\\n#EXTINF:5,\\none.ts\\n#EXTINF:5,\\ntwo.ts\\n#EXT-X-ENDLIST\\n";
+        let playlist = "#EXTM3U\n#EXTINF:5,\none.ts\n#EXTINF:5,\ntwo.ts\n#EXT-X-ENDLIST\n";
         let base = serve_responses(vec![
             ("/list.m3u8", http_response("200 OK", playlist)),
             ("/one.ts", http_response("200 OK", "partial")),
