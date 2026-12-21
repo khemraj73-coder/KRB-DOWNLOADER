@@ -101,6 +101,25 @@ krb-downloader "https://example.test/archive.zip" --output archive.zip --history
 
 The CLI creates the parent directory and database on first use. It records the queued download, periodically updates byte progress at durable resume checkpoints, and records a terminal status. History reads/writes use Tokio's blocking thread pool so SQLite work does not block the async runtime. The database stores only URL origin and path; credentials, query parameters and fragments are omitted. The storage API also exposes safe retention pruning: callers may remove completed, failed, and cancelled entries whose finish time is at or before a cutoff timestamp (falling back to creation time when no finish time exists), while queued and downloading records are preserved. The current alpha exposes history persistence through the CLI flag and Rust storage API; a user-facing history browser, retention controls, import/export and settings UI are not yet implemented.
 
+
+## FTP / explicit FTPS (CLI preview)
+
+A standalone FTP transfer command is available for one remote file:
+
+```sh
+# Secure explicit FTPS (recommended)
+cargo run --release --bin krb-downloader-ftp -- \
+  "ftps://username:password@ftp.example.test/path/archive.zip" \
+  --output "archive.zip"
+
+# Plain FTP is blocked unless deliberately enabled:
+cargo run --release --bin krb-downloader-ftp -- \
+  "ftp://ftp.example.test/pub/archive.zip" \
+  --output "archive.zip" --allow-plaintext
+```
+
+The FTP module streams binary data to a temporary file, checks the server-reported size when available, and publishes with a no-overwrite hard-link operation. Explicit FTPS uses the operating system's native TLS verifier; certificate validation is not disabled. Plain FTP requires the explicit `--allow-plaintext` flag because both credentials and content are unencrypted. The command currently runs as a standalone blocking worker and is not yet integrated into the desktop queue, history, pause/resume, scheduler, or browser handoff. Avoid putting passwords in shell history or process arguments; credential UI/secure storage remains to be implemented.
+
 ## Finite HLS media playlist (CLI preview)
 
 A separate HLS command is available for direct, finite, unencrypted media playlists:
