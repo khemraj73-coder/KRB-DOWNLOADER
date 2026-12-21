@@ -4,7 +4,10 @@ use krb_downloader::hls::download_hls;
 use std::path::PathBuf;
 
 #[derive(Debug, Parser)]
-#[command(name = "krb-downloader-hls", about = "Download a finite, unencrypted HLS media playlist")]
+#[command(
+    name = "krb-downloader-hls",
+    about = "Download a finite, unencrypted HLS media playlist"
+)]
 struct Args {
     /// Direct HTTP(S) media-playlist URL (.m3u8)
     playlist_url: String,

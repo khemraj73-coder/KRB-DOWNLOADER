@@ -3,9 +3,9 @@
 //! Deliberately rejects live/master/encrypted/low-latency playlists. This mirrors
 //! the supported safe subset of the Python edition; it does not bypass DRM or
 //! fetch media from websites that do not expose a direct playlist URL.
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use futures_util::StreamExt;
-use reqwest::{redirect::Policy, Client};
+use reqwest::{Client, redirect::Policy};
 use std::path::{Path, PathBuf};
 use tokio::{fs, io::AsyncWriteExt};
 use url::Url;
@@ -44,7 +44,10 @@ fn checked_http_url(raw: &str, https_parent: bool) -> Result<Url> {
 pub fn parse_media_playlist(text: &str, final_playlist_url: &str) -> Result<Vec<Url>> {
     let base = checked_http_url(final_playlist_url, false)?;
     let normalized = text.strip_prefix("\u{feff}").unwrap_or(text);
-    let mut lines = normalized.lines().map(str::trim).filter(|line| !line.is_empty());
+    let mut lines = normalized
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty());
     if lines.next() != Some("#EXTM3U") {
         bail!("The response is not an HLS media playlist");
     }
@@ -63,13 +66,16 @@ pub fn parse_media_playlist(text: &str, final_playlist_url: &str) -> Result<Vec<
             bail!("HLS master playlists are not supported; provide a media playlist URL");
         }
         if line.starts_with("#EXT-X-KEY:") {
-            let method = line.split_once(':').map(|(_, attrs)| {
-                attrs.split(',').find_map(|part| {
-                    let (key, value) = part.trim().split_once('=')?;
-                    key.eq_ignore_ascii_case("METHOD")
-                        .then(|| value.trim().trim_matches('"').to_ascii_uppercase())
+            let method = line
+                .split_once(':')
+                .map(|(_, attrs)| {
+                    attrs.split(',').find_map(|part| {
+                        let (key, value) = part.trim().split_once('=')?;
+                        key.eq_ignore_ascii_case("METHOD")
+                            .then(|| value.trim().trim_matches('"').to_ascii_uppercase())
+                    })
                 })
-            }).flatten();
+                .flatten();
             if method.as_deref() != Some("NONE") {
                 bail!("Encrypted HLS playlists are not supported");
             }
@@ -101,7 +107,9 @@ pub fn parse_media_playlist(text: &str, final_playlist_url: &str) -> Result<Vec<
         }
     }
     if !has_end_list {
-        bail!("Live HLS playlists are not supported; a finite playlist must include #EXT-X-ENDLIST");
+        bail!(
+            "Live HLS playlists are not supported; a finite playlist must include #EXT-X-ENDLIST"
+        );
     }
     if segments.is_empty() {
         bail!("HLS playlist contains no media segments");
@@ -111,7 +119,9 @@ pub fn parse_media_playlist(text: &str, final_playlist_url: &str) -> Result<Vec<
 
 fn hls_client(timeout_seconds: u64) -> Result<Client> {
     Ok(Client::builder()
-        .timeout(std::time::Duration::from_secs(timeout_seconds.clamp(1, 600)))
+        .timeout(std::time::Duration::from_secs(
+            timeout_seconds.clamp(1, 600),
+        ))
         .redirect(Policy::custom(|attempt| {
             if attempt.previous().iter().any(|u| u.scheme() == "https")
                 && attempt.url().scheme() != "https"
@@ -139,15 +149,24 @@ pub async fn download_hls(
     if fs::try_exists(destination).await? {
         bail!("HLS destination already exists: {}", destination.display());
     }
-    let parent = destination.parent().filter(|p| !p.as_os_str().is_empty())
+    let parent = destination
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     if !parent.is_dir() {
-        bail!("HLS destination directory does not exist: {}", parent.display());
+        bail!(
+            "HLS destination directory does not exist: {}",
+            parent.display()
+        );
     }
 
     let client = hls_client(timeout_seconds)?;
-    let playlist_response = client.get(playlist_url).send().await
-        .context("HLS playlist request failed")?.error_for_status()
+    let playlist_response = client
+        .get(playlist_url)
+        .send()
+        .await
+        .context("HLS playlist request failed")?
+        .error_for_status()
         .context("HLS playlist returned an HTTP error")?;
     let final_url = playlist_response.url().clone();
     let mut playlist_stream = playlist_response.bytes_stream();
@@ -165,32 +184,48 @@ pub async fn download_hls(
     let mut temporary = destination.as_os_str().to_os_string();
     temporary.push(".krb-hls-part");
     let temporary = PathBuf::from(temporary);
-    let mut output = fs::OpenOptions::new().write(true).create_new(true)
-        .open(&temporary).await
-        .with_context(|| format!("Could not create temporary HLS output: {}", temporary.display()))?;
+    let mut output = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
+        .await
+        .with_context(|| {
+            format!(
+                "Could not create temporary HLS output: {}",
+                temporary.display()
+            )
+        })?;
     let mut bytes_written = 0_u64;
 
     let transfer = async {
         for (index, segment) in segments.iter().enumerate() {
-            let response = client.get(segment.clone()).send().await
+            let response = client
+                .get(segment.clone())
+                .send()
+                .await
                 .with_context(|| format!("HLS segment {} request failed", index + 1))?
                 .error_for_status()
                 .with_context(|| format!("HLS segment {} returned an HTTP error", index + 1))?;
             let mut stream = response.bytes_stream();
             while let Some(chunk) = stream.next().await {
                 let chunk = chunk.context("HLS segment stream failed")?;
-                bytes_written = bytes_written.checked_add(chunk.len() as u64)
+                bytes_written = bytes_written
+                    .checked_add(chunk.len() as u64)
                     .context("HLS output size overflow")?;
                 if bytes_written > MAX_OUTPUT_BYTES {
                     bail!("HLS output exceeds the 20 GiB safety limit");
                 }
-                output.write_all(&chunk).await.context("Could not write HLS output")?;
+                output
+                    .write_all(&chunk)
+                    .await
+                    .context("Could not write HLS output")?;
             }
         }
         output.flush().await?;
         output.sync_all().await?;
         Result::<()>::Ok(())
-    }.await;
+    }
+    .await;
 
     drop(output);
     if let Err(error) = transfer {
@@ -199,9 +234,11 @@ pub async fn download_hls(
     }
     // hard_link fails if another process created the destination after our
     // initial existence check; unlike rename it never overwrites that file.
-    fs::hard_link(&temporary, destination).await
+    fs::hard_link(&temporary, destination)
+        .await
         .context("Could not safely finalize HLS output without overwriting an existing file")?;
-    fs::remove_file(&temporary).await
+    fs::remove_file(&temporary)
+        .await
         .context("HLS output was finalized but its temporary link could not be removed")?;
 
     Ok(HlsDownloadReport {
@@ -223,27 +260,66 @@ mod tests {
         let urls = parse_media_playlist(playlist, BASE).unwrap();
         assert_eq!(urls.len(), 2);
         assert_eq!(urls[0].as_str(), "https://media.example.test/path/a.ts");
-        assert_eq!(urls[1].as_str(), "https://media.example.test/path/parts/b.ts");
+        assert_eq!(
+            urls[1].as_str(),
+            "https://media.example.test/path/parts/b.ts"
+        );
     }
 
     #[test]
     fn rejects_live_master_encrypted_and_insecure_playlists() {
         assert!(parse_media_playlist("#EXTM3U\n#EXTINF:5,\na.ts\n", BASE).is_err());
-        assert!(parse_media_playlist("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nvariant.m3u8\n#EXT-X-ENDLIST", BASE).is_err());
-        assert!(parse_media_playlist("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key\"\na.ts\n#EXT-X-ENDLIST", BASE).is_err());
-        assert!(parse_media_playlist("#EXTM3U\nhttp://media.example.test/a.ts\n#EXT-X-ENDLIST", BASE).is_err());
+        assert!(
+            parse_media_playlist(
+                "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000\nvariant.m3u8\n#EXT-X-ENDLIST",
+                BASE
+            )
+            .is_err()
+        );
+        assert!(
+            parse_media_playlist(
+                "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key\"\na.ts\n#EXT-X-ENDLIST",
+                BASE
+            )
+            .is_err()
+        );
+        assert!(
+            parse_media_playlist(
+                "#EXTM3U\nhttp://media.example.test/a.ts\n#EXT-X-ENDLIST",
+                BASE
+            )
+            .is_err()
+        );
     }
 
     #[test]
     fn rejects_credentials_fragments_and_empty_playlists() {
-        assert!(parse_media_playlist("#EXTM3U\na.ts\n#EXT-X-ENDLIST", "https://user:pass@example.test/list.m3u8").is_err());
+        assert!(
+            parse_media_playlist(
+                "#EXTM3U\na.ts\n#EXT-X-ENDLIST",
+                "https://user:pass@example.test/list.m3u8"
+            )
+            .is_err()
+        );
         assert!(parse_media_playlist("#EXTM3U\n#EXT-X-ENDLIST", BASE).is_err());
         assert!(parse_media_playlist("#EXTM3U\na.ts#fragment\n#EXT-X-ENDLIST", BASE).is_err());
     }
 
     #[test]
     fn rejects_byte_ranges_and_low_latency_extensions() {
-        assert!(parse_media_playlist("#EXTM3U\n#EXT-X-BYTERANGE:100@0\na.ts\n#EXT-X-ENDLIST", BASE).is_err());
-        assert!(parse_media_playlist("#EXTM3U\n#EXT-X-PART:DURATION=1,URI=\"part.m4s\"\n#EXT-X-ENDLIST", BASE).is_err());
+        assert!(
+            parse_media_playlist(
+                "#EXTM3U\n#EXT-X-BYTERANGE:100@0\na.ts\n#EXT-X-ENDLIST",
+                BASE
+            )
+            .is_err()
+        );
+        assert!(
+            parse_media_playlist(
+                "#EXTM3U\n#EXT-X-PART:DURATION=1,URI=\"part.m4s\"\n#EXT-X-ENDLIST",
+                BASE
+            )
+            .is_err()
+        );
     }
 }
