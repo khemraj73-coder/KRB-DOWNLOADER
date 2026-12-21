@@ -70,6 +70,27 @@ jobs:
         working-directory: rust
         run: cargo build --locked --release --target x86_64-pc-windows-msvc
 
+      - name: Stage optional licensed FFmpeg bundle
+        shell: pwsh
+        run: |
+          $source = $env:KRB_FFMPEG_BUNDLE_DIR
+          if ([string]::IsNullOrWhiteSpace($source)) {
+            $source = "rust\\tools\\ffmpeg"
+          }
+          if (Test-Path (Join-Path $source "bin\\ffmpeg.exe")) {
+            $license = @("LICENSE", "LICENSE.txt", "COPYING.LGPLv3", "COPYING.LGPLv2.1") | Where-Object { Test-Path (Join-Path $source $_) } | Select-Object -First 1
+            if (-not $license) { throw "FFmpeg bundle found but no licence notice file was supplied; refusing redistribution." }
+            New-Item -ItemType Directory -Force -Path "rust\\tools\\ffmpeg" | Out-Null
+            if ((Resolve-Path $source).Path -ne (Resolve-Path "rust\\tools\\ffmpeg").Path) {
+              Copy-Item (Join-Path $source "*") "rust\\tools\\ffmpeg" -Recurse -Force
+            }
+            & "rust\\tools\\ffmpeg\\bin\\ffmpeg.exe" -version
+            if ($LASTEXITCODE -ne 0) { throw "Bundled FFmpeg failed its version check." }
+            "FFmpeg bundle staged from $source (licence notice: $license)." | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          } else {
+            "No FFmpeg bundle supplied. Installer will be built without FFmpeg; provide KRB_FFMPEG_BUNDLE_DIR with a redistributable Windows build and licence notice to enable bundling." | Out-File $env:GITHUB_STEP_SUMMARY -Append
+          }
+
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup --no-progress -y
