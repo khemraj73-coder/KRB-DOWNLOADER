@@ -89,7 +89,7 @@ jobs:
           $ffmpeg = Get-ChildItem -Path $extract -Filter "ffmpeg.exe" -File -Recurse | Select-Object -First 1
           if (-not $ffmpeg) { throw "Pinned FFmpeg archive does not contain ffmpeg.exe" }
           $sourceBin = $ffmpeg.Directory.FullName
-          $stageBin = "rust\\tools\\ffmpeg\\bin"
+          $stageBin = "rust\tools\ffmpeg\bin"
           New-Item -ItemType Directory -Force -Path $stageBin | Out-Null
           Copy-Item (Join-Path $sourceBin "*") $stageBin -Recurse -Force
           $ffmpegExe = Join-Path $stageBin "ffmpeg.exe"
@@ -101,10 +101,13 @@ jobs:
           }
           $ffprobe = Get-ChildItem -Path $extract -Filter "ffprobe.exe" -File -Recurse | Select-Object -First 1
           if ($ffprobe) { Copy-Item $ffprobe.FullName $stageBin }
-          $docDir = Join-Path "rust\\tools\\ffmpeg" "doc"
+          $docDir = Join-Path "rust\tools\ffmpeg" "doc"
           New-Item -ItemType Directory -Force -Path $docDir | Out-Null
           Get-ChildItem -Path $extract -Directory -Recurse | Where-Object { $_.Name -eq "doc" } | ForEach-Object {
             Copy-Item (Join-Path $_.FullName "*") $docDir -Recurse -Force -ErrorAction SilentlyContinue
+          }
+          if (-not (Get-ChildItem -Path $docDir -File -Recurse | Select-Object -First 1)) {
+            "Upstream FFmpeg documentation and licence references: https://github.com/FFmpeg/FFmpeg" | Set-Content (Join-Path $docDir "README.txt") -Encoding UTF8
           }
           @"
           KRB DOWNLOADER - THIRD-PARTY FFmpeg NOTICE
@@ -121,7 +124,7 @@ jobs:
           Licence text: https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
 
           The FFmpeg executable and its accompanying shared libraries are distributed as separate processes/files and are not modified by this workflow. The original upstream documentation and notices, when present in the archive, are copied into this folder. Source and build provenance are identified above; review the upstream corresponding-source materials and all enabled third-party component licences before public redistribution.
-          "@ | Set-Content -Path "rust\\tools\\ffmpeg\\LICENSE.txt" -Encoding UTF8
+          "@ | Set-Content -Path "rust\tools\ffmpeg\LICENSE.txt" -Encoding UTF8
           "Pinned FFmpeg archive verified (SHA-256 $expectedSha256); binaries and upstream docs staged." | Out-File $env:GITHUB_STEP_SUMMARY -Append
       - name: Install Inno Setup
         shell: pwsh
