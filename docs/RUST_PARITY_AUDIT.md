@@ -1,10 +1,27 @@
 # Rust 2.x feature-parity audit
 
-Last reviewed: 2026-12-21 (FTP/FTPS CLI preview added; CI compiler fixes applied, latest checks pending)  
+Last reviewed: 2026-12-21 (current-head CI and Windows packaging rechecked)  
 Reference implementation: `main` (Python)  
 Candidate: `rust-v2-rewrite` (Rust 2024, alpha)
 
 This document is a migration gate, not a claim that the Rust edition is complete. The Python application remains the stable implementation until every required row is either implemented and tested in Rust or explicitly retired with a documented migration decision.
+
+## Current candidate status — 2026-12-21
+
+Exact candidate head: `3537eb0c01febea064cf5b50c404c3ff0d497281` (PR #2, draft; Python `main` remains stable).
+
+Verified on this exact head at the latest check:
+- General CI: passed (run `50835633565`).
+- Security audit: passed (run `50835633547`; duplicate security run `50835612688` also passed).
+- Rust formatting autofix: passed (run `50835612420`).
+- Ubuntu Rust matrix: formatting, tests, Clippy and release build all passed (job `156895080518`, run `50835612573`).
+- macOS Rust matrix: formatting and tests passed; Clippy was still running at the latest check (job `156895081374`).
+- Windows Rust matrix: formatting, tests, Clippy and release build passed (job `156895081435`).
+- Windows packaging (run `50835612486`): Windows tests and Clippy passed; optimized Windows binary build was still running. Inno Setup, installer smoke test, portable binary/checksum staging and artifact upload had not yet completed.
+
+The latest candidate fixes removed an unused Rust import flagged by Clippy and made legacy-import test temporary directories unique across parallel test processes. These changes have passed Windows and Ubuntu tests; macOS tests also passed on the current candidate. Do not call the installer complete until the exact-head packaging workflow reports success and its artifacts are available. Manual Windows 10/11 QA, signing, and product parity gates remain open.
+
+Earlier installer success recorded elsewhere in this audit refers to older candidate commits only and is not evidence that the current head has a releasable installer.
 
 ## Latest candidate CI snapshot (2026-12-17)
 
