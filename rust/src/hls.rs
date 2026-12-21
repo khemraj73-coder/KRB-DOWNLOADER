@@ -248,8 +248,87 @@ pub async fn download_hls(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     const BASE: &str = "https://media.example.test/path/list.m3u8";
+    static NEXT_TEST_ID: AtomicU64 = AtomicU64::new(0);
+
+    fn test_destination(label: &str) -> (PathBuf, PathBuf) {
+        let id = NEXT_TEST_ID.fetch_add(1, Ordering::Relaxed);
+        let directory = std::env::temp_dir().join(format!(
+            "krb-hls-{label}-{}-{id}",
+            std::process::id()
+        ));
+        (directory.join("video.ts"), directory)
+    }
+
+    async fn serve_responses(responses: Vec<(&'static str, String)>) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            for (expected_path, response) in responses {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = [0_u8; 4096];
+                let count = stream.read(&mut request).await.unwrap();
+                let request = String::from_utf8_lossy(&request[..count]);
+                assert!(request.starts_with(&format!("GET {expected_path} HTTP/1.")));
+                stream.write_all(response.as_bytes()).await.unwrap();
+                stream.shutdown().await.unwrap();
+            }
+        });
+        format!("http://{address}")
+    }
+
+    fn http_response(status: &str, body: &str) -> String {
+        format!(
+            "HTTP/1.1 {status}\\r\\nContent-Length: {}\\r\\nConnection: close\\r\\nContent-Type: application/octet-stream\\r\\n\\r\\n{body}",
+            body.len()
+        )
+    }
+
+    #[tokio::test]
+    async fn downloads_playlist_and_segments_from_local_http_server() {
+        let playlist = "#EXTM3U\\n#EXTINF:5,\\none.ts\\n#EXTINF:5,\\ntwo.ts\\n#EXT-X-ENDLIST\\n";
+        let base = serve_responses(vec![
+            ("/list.m3u8", http_response("200 OK", playlist)),
+            ("/one.ts", http_response("200 OK", "first-")),
+            ("/two.ts", http_response("200 OK", "second")),
+        ])
+        .await;
+        let (destination, directory) = test_destination("success");
+        fs::create_dir_all(&directory).await.unwrap();
+
+        let report = download_hls(&format!("{base}/list.m3u8"), &destination, 5)
+            .await
+            .unwrap();
+
+        assert_eq!(report.segments, 2);
+        assert_eq!(report.bytes_written, 12);
+        assert_eq!(fs::read(&destination).await.unwrap(), b"first-second");
+        fs::remove_dir_all(directory).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn failed_segment_does_not_publish_partial_output() {
+        let playlist = "#EXTM3U\\n#EXTINF:5,\\none.ts\\n#EXTINF:5,\\ntwo.ts\\n#EXT-X-ENDLIST\\n";
+        let base = serve_responses(vec![
+            ("/list.m3u8", http_response("200 OK", playlist)),
+            ("/one.ts", http_response("200 OK", "partial")),
+            ("/two.ts", http_response("404 Not Found", "missing")),
+        ])
+        .await;
+        let (destination, directory) = test_destination("failure");
+        fs::create_dir_all(&directory).await.unwrap();
+
+        assert!(download_hls(&format!("{base}/list.m3u8"), &destination, 5)
+            .await
+            .is_err());
+        assert!(!fs::try_exists(&destination).await.unwrap());
+        let mut entries = fs::read_dir(&directory).await.unwrap();
+        assert!(entries.next_entry().await.unwrap().is_none());
+        fs::remove_dir_all(directory).await.unwrap();
+    }
 
     #[test]
     fn parses_finite_media_playlist_and_resolves_relative_segments() {
