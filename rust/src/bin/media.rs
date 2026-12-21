@@ -56,10 +56,10 @@ struct Args {
     #[arg(short, long, required_unless_present = "check")]
     output: Option<PathBuf>,
     /// Video codec.
-    #[arg(long, value_enum, default_value_t = VideoCodec::H264)]
+    #[arg(long, value_enum, default_value = "h264")]
     video_codec: VideoCodec,
     /// Audio codec.
-    #[arg(long, value_enum, default_value_t = AudioCodec::Aac)]
+    #[arg(long, value_enum, default_value = "aac")]
     audio_codec: AudioCodec,
     /// Constant-rate-factor quality value (0..=51; lower is higher quality).
     #[arg(long, default_value_t = 23, value_parser = clap::value_parser!(u8).range(0..=51))]
