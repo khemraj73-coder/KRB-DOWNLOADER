@@ -8,18 +8,15 @@ use std::{
 };
 
 const BODY: &[u8] = b"hello";
-const SHA256_HELLO: &str =
-    "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
+const SHA256_HELLO: &str = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
 
 fn test_directory(label: &str) -> std::path::PathBuf {
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let path = std::env::temp_dir().join(format!(
-        "krb-sha256-{label}-{}-{nonce}",
-        std::process::id()
-    ));
+    let path =
+        std::env::temp_dir().join(format!("krb-sha256-{label}-{}-{nonce}", std::process::id()));
     fs::create_dir_all(&path).unwrap();
     path
 }
@@ -37,9 +34,14 @@ fn read_request(stream: &mut TcpStream) -> String {
 fn downloader_command() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_krb-downloader"));
     for key in [
-        "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY",
-        "http_proxy", "https_proxy", "all_proxy",
-        "NO_PROXY", "no_proxy",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+        "NO_PROXY",
+        "no_proxy",
     ] {
         command.env_remove(key);
     }
@@ -141,7 +143,11 @@ fn queue_cli_verifies_each_item_against_sha256_manifest() {
         .unwrap();
     server.join().unwrap();
 
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     assert_eq!(fs::read(directory.join("asset.bin")).unwrap(), BODY);
     fs::remove_dir_all(directory).unwrap();
 }
