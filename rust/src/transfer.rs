@@ -47,7 +47,12 @@ impl RemoteSource {
             bail!("Transfer URL is empty, too long, or contains control characters");
         }
         let url = Url::parse(raw).context("Invalid transfer URL")?;
+        let authority_has_userinfo = raw
+            .split_once("://")
+            .and_then(|(_, remainder)| remainder.split(['/', '?', '#']).next())
+            .is_some_and(|authority| authority.contains('@'));
         if url.host_str().is_none()
+            || authority_has_userinfo
             || !url.username().is_empty()
             || url.password().is_some()
             || url.fragment().is_some()
@@ -163,6 +168,7 @@ mod tests {
     fn rejects_embedded_credentials_and_unsupported_schemes() {
         assert!(RemoteSource::parse("ftp://user:password@example.com/file.zip").is_err());
         assert!(RemoteSource::parse("ftps://user@example.com/file.zip").is_err());
+        assert!(RemoteSource::parse("https://@example.com/file.zip").is_err());
         assert!(RemoteSource::parse("file:///tmp/video.mp4").is_err());
         assert!(RemoteSource::parse("https://example.com/file#fragment").is_err());
     }
@@ -173,7 +179,7 @@ mod tests {
         assert!(RemoteSource::parse("ftps://example.com/file.zip?token=x").is_err());
         let source = RemoteSource::parse("https://example.com/file.zip").unwrap();
         assert!(TransferJob::new(" ", source.clone(), "/tmp/file.zip").is_err());
-        assert!(TransferJob::new("job-1", source.clone(), "/tmp/").is_err());
+        assert!(TransferJob::new("job-1", source.clone(), "/").is_err());
         let job = TransferJob::new("job-1", source, "/tmp/file.zip").unwrap();
         assert_eq!(job.kind, TransferKind::Https);
         assert_eq!(job.id, "job-1");
