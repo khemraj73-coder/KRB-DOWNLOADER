@@ -43,7 +43,8 @@ fn checked_http_url(raw: &str, https_parent: bool) -> Result<Url> {
 /// Parse a finite, unencrypted HLS media playlist into absolute segment URLs.
 pub fn parse_media_playlist(text: &str, final_playlist_url: &str) -> Result<Vec<Url>> {
     let base = checked_http_url(final_playlist_url, false)?;
-    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    let normalized = text.strip_prefix("\u{feff}").unwrap_or(text);
+    let mut lines = normalized.lines().map(str::trim).filter(|line| !line.is_empty());
     if lines.next() != Some("#EXTM3U") {
         bail!("The response is not an HLS media playlist");
     }
@@ -136,9 +137,14 @@ pub async fn download_hls(
         .context("HLS playlist request failed")?.error_for_status()
         .context("HLS playlist returned an HTTP error")?;
     let final_url = playlist_response.url().clone();
-    let raw = playlist_response.bytes().await.context("Could not read HLS playlist")?;
-    if raw.len() > MAX_PLAYLIST_BYTES {
-        bail!("HLS playlist exceeds the 5 MiB safety limit");
+    let mut playlist_stream = playlist_response.bytes_stream();
+    let mut raw = Vec::new();
+    while let Some(chunk) = playlist_stream.next().await {
+        let chunk = chunk.context("Could not read HLS playlist")?;
+        if raw.len().saturating_add(chunk.len()) > MAX_PLAYLIST_BYTES {
+            bail!("HLS playlist exceeds the 5 MiB safety limit");
+        }
+        raw.extend_from_slice(&chunk);
     }
     let text = std::str::from_utf8(&raw).context("HLS playlist must be UTF-8")?;
     let segments = parse_media_playlist(text, final_url.as_str())?;
@@ -178,8 +184,12 @@ pub async fn download_hls(
         let _ = fs::remove_file(&temporary).await;
         return Err(error);
     }
-    fs::rename(&temporary, destination).await
-        .context("Could not atomically finalize HLS output")?;
+    // hard_link fails if another process created the destination after our
+    // initial existence check; unlike rename it never overwrites that file.
+    fs::hard_link(&temporary, destination).await
+        .context("Could not safely finalize HLS output without overwriting an existing file")?;
+    fs::remove_file(&temporary).await
+        .context("HLS output was finalized but its temporary link could not be removed")?;
 
     Ok(HlsDownloadReport {
         destination: destination.to_path_buf(),
