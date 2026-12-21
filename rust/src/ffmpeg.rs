@@ -272,6 +272,22 @@ mod tests {
     }
 
     #[test]
+    fn mpeg4_profile_uses_options_supported_by_lgpl_builds() {
+        let options = ConvertOptions {
+            input: PathBuf::from("input.mov"),
+            output: PathBuf::from("output.mp4"),
+            video_codec: "mpeg4".to_owned(),
+            audio_codec: "aac".to_owned(),
+            ..ConvertOptions::default()
+        };
+        let args = build_arguments(&options);
+        assert!(args.windows(2).any(|pair| pair == ["-c:v", "mpeg4"]));
+        assert!(args.windows(2).any(|pair| pair == ["-c:a", "aac"]));
+        assert!(args.windows(2).any(|pair| pair == ["-q:v", "5"]));
+        assert!(!args.iter().any(|value| value == "-crf" || value == "-preset"));
+    }
+
+    #[test]
     fn rejects_invalid_codec_crf_and_preset_values() {
         let options = ConvertOptions {
             video_codec: "arbitrary-shell-value".to_owned(),
