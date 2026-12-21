@@ -96,7 +96,7 @@ jobs:
           & $ffmpegExe -version
           if ($LASTEXITCODE -ne 0) { throw "Bundled FFmpeg version check failed" }
           $encoders = & $ffmpegExe -hide_banner -encoders 2>&1 | Out-String
-          if ($LASTEXITCODE -ne 0 -or $encoders -notmatch "\\bmpeg4\\b" -or $encoders -notmatch "\\baac\\b") {
+          if ($LASTEXITCODE -ne 0 -or $encoders -notmatch "mpeg4" -or $encoders -notmatch "aac") {
             throw "Bundled LGPL FFmpeg is missing the required MPEG-4 Part 2 or AAC encoder."
           }
           $ffprobe = Get-ChildItem -Path $extract -Filter "ffprobe.exe" -File -Recurse | Select-Object -First 1
