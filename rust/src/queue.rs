@@ -359,7 +359,7 @@ impl DownloadQueue {
                     });
                 }
                 Err(error) => {
-                    let message = error.to_string();
+                    let message = format!("{error:#}");
                     let transition = self.fail(&id);
                     outcomes.push(QueueOutcome {
                         id,
