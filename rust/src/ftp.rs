@@ -138,13 +138,12 @@ pub fn download(
     let parent = destination.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     fs::create_dir_all(parent).context("Could not create destination directory")?;
     let part = temporary_path(&destination)?;
-    let mut output = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&part)
-        .context("Could not safely create FTP temporary output file")?;
-
     let result = (|| -> Result<()> {
+        let mut output = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&part)
+            .context("Could not safely create FTP temporary output file")?;
         let address = (target.host.as_str(), target.port);
         let expected_size;
         if target.secure {
