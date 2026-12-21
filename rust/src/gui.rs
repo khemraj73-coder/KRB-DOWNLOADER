@@ -686,6 +686,8 @@ impl DownloaderApp {
                 let options = crate::ffmpeg::ConvertOptions {
                     input,
                     output,
+                    video_codec: "mpeg4".to_owned(),
+                    audio_codec: "aac".to_owned(),
                     ..Default::default()
                 };
                 crate::ffmpeg::convert_media(&installation, &options, |record| {
@@ -726,7 +728,7 @@ impl DownloaderApp {
                 if ui
                     .add_enabled(
                         !self.media_running && !self.running,
-                        egui::Button::new("Convert to MP4 (H.264 + AAC)"),
+                        egui::Button::new("Convert to MP4 (MPEG-4 + AAC)"),
                     )
                     .clicked()
                 {
