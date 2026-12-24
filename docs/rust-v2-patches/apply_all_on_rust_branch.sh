@@ -38,6 +38,7 @@ PATCHES=(
   "$SCRIPT_DIR/03-milestone1-engine-and-parity.patch"
   "$SCRIPT_DIR/04-milestone2-protocols-and-media.patch"
   "$SCRIPT_DIR/05-milestone3-power-tools-ux-reliability.patch"
+  "$SCRIPT_DIR/06-integration-bins-benchmarks-and-fuzz.patch"
 )
 DENY_SRC="$SCRIPT_DIR/cargo-deny.toml"
 DENY_DST="rust/deny.toml"
@@ -53,7 +54,7 @@ echo "  NOTE: Review and merge verified MSRV <= 1.85.1 crates from $(basename "$
 
 if [[ "$MODE" == "dry-run" ]]; then
   echo ""
-  echo "Dry-run check succeeded for all 5 patches (Milestones 0-3). Re-run with --apply to apply onto '$CURRENT_BRANCH'."
+  echo "Dry-run check succeeded for all 6 patches (Milestones 0-3 + integration/benchmarks/fuzz). Re-run with --apply to apply onto '$CURRENT_BRANCH'."
   exit 0
 fi
 

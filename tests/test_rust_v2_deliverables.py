@@ -80,6 +80,7 @@ def test_milestones_1_to_3_patches_and_verified_ofl_font_present() -> None:
         "03-milestone1-engine-and-parity.patch",
         "04-milestone2-protocols-and-media.patch",
         "05-milestone3-power-tools-ux-reliability.patch",
+        "06-integration-bins-benchmarks-and-fuzz.patch",
     ]
     for name in expected_patches:
         patch_file = PATCH_DIR / name
