@@ -662,6 +662,15 @@ def verify_applied_rust_tree(rust_root: Path) -> list[str]:
     rel_src = (rust_root / "src/reliability.rs").read_text(encoding="utf-8")
     if "verify_strict" not in rel_src:
         errors.append("reliability.rs must perform real Ed25519 verify_strict verification")
+    imp_cli = rust_root / "src/bin/krb-import-python.rs"
+    if imp_cli.is_file() and "--help" not in imp_cli.read_text(encoding="utf-8"):
+        errors.append("src/bin/krb-import-python.rs must support --help for 5-binary CLI smoke tests")
+    bench_src = (rust_root / "src/benchmarks.rs").read_text(encoding="utf-8")
+    if "measure_single_stream_resume_overhead" not in bench_src or "detect_cpu_model" not in bench_src:
+        errors.append("src/benchmarks.rs must measure single-stream resume overhead and emit cpu_model")
+    gui_src = (rust_root / "src/gui.rs").read_text(encoding="utf-8")
+    if "self.refresh_queue_metrics();\n        crate::fonts::install_devanagari_fonts(context);" in gui_src:
+        errors.append("gui.rs must not call install_devanagari_fonts on every frame inside update()")
     iss_path = rust_root / "installer/windows.iss"
     if iss_path.is_file():
         iss_text = iss_path.read_text(encoding="utf-8")
@@ -717,6 +726,8 @@ def verify_patch_directory(patch_dir: Path) -> list[str]:
                 errors.append("Patch 08 workflow must never run `git push`")
             if "permissions:" not in added_text or "contents: read" not in added_text:
                 errors.append("Patch 08 workflow missing least-privilege permissions: contents: read")
+            if "HTTP_PROXY:" not in added_text or "--manifest-path fuzz/Cargo.toml" not in added_text:
+                errors.append("Patch 08 workflow must isolate CI proxy env vars for loopback tests and pass --manifest-path fuzz/Cargo.toml")
             uses_refs = [
                 line.split("uses:", 1)[1].strip().split()[0]
                 for line in added_lines

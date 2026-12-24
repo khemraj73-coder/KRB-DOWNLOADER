@@ -119,3 +119,26 @@ def test_mismatched_machines_emit_explicit_warning_and_cli_roundtrip(tmp_path: P
     assert len(data["warnings"]) == 1
     assert "Machine mismatch" in data["warnings"][0]
     assert "Rust MISS" in out_md.read_text(encoding="utf-8")
+
+
+def test_os_family_normalization_prevents_false_linux_mismatch_and_flags_cpu_mismatch() -> None:
+    rs_same_linux = {
+        "machine": {"os": "linux", "cpu_model": "Intel Xeon", "arch": "x86_64"},
+        "resume_overhead": {
+            "single_stream_resume": {"extra_overhead_bytes": 4096},
+            "segmented_8x_resume": {"extra_overhead_bytes": 0},
+        },
+    }
+    res = cmp.build_comparison(SAMPLE_PY, rs_same_linux)
+    assert res["warnings"] == []
+    by_metric = {row["metric"]: row for row in res["rows"]}
+    single_res = by_metric["Resume overhead — single-stream 8 MiB resumed from 2 MiB (extra bytes)"]
+    assert single_res["status"] == "Rust MISS"
+    assert "4096 extra bytes" in single_res["rust_vs_python"]
+
+    rs_diff_cpu = {
+        "machine": {"os": "linux", "cpu_model": "AMD EPYC", "arch": "x86_64"},
+    }
+    res_diff = cmp.build_comparison(SAMPLE_PY, rs_diff_cpu)
+    assert len(res_diff["warnings"]) == 1
+    assert "Machine mismatch" in res_diff["warnings"][0]

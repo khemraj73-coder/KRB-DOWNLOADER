@@ -164,7 +164,7 @@ index 8f90137..4e24307 100644
  Source: "..\tools\ffmpeg\LICENSE.txt"; DestDir: "{app}\tools\ffmpeg"; Flags: ignoreversion
  Source: "..\tools\ffmpeg\doc\*"; DestDir: "{app}\tools\ffmpeg\doc"; Flags: ignoreversion recursesubdirs createallsubdirs
 diff --git a/rust/src/benchmarks.rs b/rust/src/benchmarks.rs
-index fa15a35..eb6398e 100644
+index fa15a35..b89f4ab 100644
 --- a/rust/src/benchmarks.rs
 +++ b/rust/src/benchmarks.rs
 @@ -1,35 +1,57 @@
@@ -174,7 +174,7 @@ index fa15a35..eb6398e 100644
 -//! `cargo test --release --test benchmark_harness -- --nocapture`,
 -//! prints measured timings for direct side-by-side comparison with `docs/BENCHMARKS.md`.
 +//! `cargo test --locked --release --test benchmark_harness -- --nocapture`,
-+//! prints measured timings and emits `RUST_BENCH_JSON={...}` (and writes to
++//! prints measured timings and emits `RUST_BENCH_JSON_BEGIN` / `RUST_BENCH_JSON_END` (and writes to
 +//! `KRB_BENCH_JSON_OUT` when set) for direct side-by-side comparison via
 +//! `scripts/compare_benchmarks.py` and `docs/BENCHMARKS.md`.
  
@@ -331,7 +331,7 @@ index fa15a35..eb6398e 100644
              })
              .await??;
              Ok::<(), anyhow::Error>(())
-@@ -110,18 +158,143 @@ pub async fn measure_segmented_download(
+@@ -110,18 +158,231 @@ pub async fn measure_segmented_download(
      Ok(started.elapsed())
  }
  
@@ -436,10 +436,77 @@ index fa15a35..eb6398e 100644
 +    None
 +}
 +
-+/// Measure `--version` CLI startup median latency across `iterations` runs, returning `(median_ms, peak_rss_mib)`.
++/// Measure validator-protected single-stream resume overhead from `downloaded_before` bytes
++/// using `Range: bytes=<downloaded_before>-` and `If-Range: "bench-v1"`.
++pub async fn measure_single_stream_resume_overhead(
++    url: &str,
++    stats: &LoopbackFixtureStats,
++    dest: &Path,
++    total_bytes: u64,
++    downloaded_before: u64,
++) -> Result<(Duration, u64, u64)> {
++    stats.data_range_requests.store(0, Ordering::Relaxed);
++    stats.bytes_sent.store(0, Ordering::Relaxed);
++
++    let downloaded_before = downloaded_before.min(total_bytes);
++    let dest_buf = dest.to_path_buf();
++    let init_slice = vec![0x5Au8; downloaded_before as usize];
++    tokio::task::spawn_blocking(move || -> Result<()> {
++        std::fs::write(&dest_buf, &init_slice)?;
++        Ok(())
++    })
++    .await??;
++
++    let client = reqwest::Client::new();
++    let started = Instant::now();
++    let resp = client
++        .get(url)
++        .header("Range", format!("bytes={downloaded_before}-"))
++        .header("If-Range", "\"bench-v1\"")
++        .send()
++        .await?
++        .error_for_status()?;
++    let bytes = resp.bytes().await?;
++    let elapsed = started.elapsed();
++
++    let dest_buf = dest.to_path_buf();
++    tokio::task::spawn_blocking(move || -> Result<()> {
++        use std::io::Write;
++        let mut f = std::fs::OpenOptions::new().append(true).open(&dest_buf)?;
++        f.write_all(&bytes)?;
++        f.sync_all()?;
++        Ok(())
++    })
++    .await??;
++
++    let bytes_requested = stats.bytes_sent.load(Ordering::Relaxed);
++    let expected_remaining = total_bytes.saturating_sub(downloaded_before);
++    let extra_bytes = bytes_requested.saturating_sub(expected_remaining);
++    let reqs = stats.data_range_requests.load(Ordering::Relaxed);
++    Ok((elapsed, extra_bytes, reqs))
++}
++
++/// Read Linux CPU model name from `/proc/cpuinfo` when available.
++pub fn detect_cpu_model() -> Option<String> {
++    let text = std::fs::read_to_string("/proc/cpuinfo").ok()?;
++    for line in text.lines() {
++        if let Some((key, value)) = line.split_once(':') {
++            if key.trim() == "model name" {
++                let trimmed = value.trim();
++                if !trimmed.is_empty() {
++                    return Some(trimmed.to_owned());
++                }
++            }
++        }
++    }
++    None
++}
++
++/// Measure `--version` CLI startup median latency across `iterations` runs, returning `(median_ms, child_peak_rss_mib)`.
++/// On Linux, child peak RSS is measured directly via `/usr/bin/time -f "%M"`; returns `None` if unavailable
++/// rather than misreporting the test harness's own RSS.
 +pub fn measure_cli_startup(exe: &Path, iterations: usize) -> Result<(f64, Option<f64>)> {
 +    let mut samples = Vec::with_capacity(iterations);
-+    let mut peak_rss_kib = 0_u64;
 +    for _ in 0..iterations.max(1) {
 +        let started = Instant::now();
 +        let output = std::process::Command::new(exe)
@@ -454,14 +521,35 @@ index fa15a35..eb6398e 100644
 +    }
 +    samples.sort_by(|a, b| a.total_cmp(b));
 +    let median = samples[samples.len() / 2];
-+    if let Some(kib) = current_process_rss_kib() {
-+        peak_rss_kib = peak_rss_kib.max(kib);
-+    }
-+    let rss_mib = if peak_rss_kib > 0 {
-+        Some(((peak_rss_kib as f64 / 1024.0) * 100.0).round() / 100.0)
-+    } else {
-+        None
++
++    #[cfg(target_os = "linux")]
++    let child_peak_rss_kib: Option<u64> = {
++        let time_bin = Path::new("/usr/bin/time");
++        if time_bin.is_file() {
++            std::process::Command::new(time_bin)
++                .arg("-f")
++                .arg("%M")
++                .arg(exe)
++                .arg("--version")
++                .output()
++                .ok()
++                .filter(|o| o.status.success())
++                .and_then(|o| {
++                    String::from_utf8_lossy(&o.stderr)
++                        .lines()
++                        .rev()
++                        .find_map(|line| line.trim().parse::<u64>().ok())
++                })
++        } else {
++            None
++        }
 +    };
++    #[cfg(not(target_os = "linux"))]
++    let child_peak_rss_kib: Option<u64> = None;
++
++    let rss_mib = child_peak_rss_kib
++        .filter(|&kib| kib > 0)
++        .map(|kib| ((kib as f64 / 1024.0) * 100.0).round() / 100.0);
 +    Ok((median, rss_mib))
 +}
 +
@@ -478,7 +566,7 @@ index fa15a35..eb6398e 100644
      }
      let enqueue_50 = t0.elapsed();
  
-@@ -137,7 +310,6 @@ pub fn measure_queue_ops() -> Result<(Duration, Duration, Duration)> {
+@@ -137,7 +398,6 @@ pub fn measure_queue_ops() -> Result<(Duration, Duration, Duration)> {
          queue.pause(id)?;
          queue.resume(id)?;
          queue.mark_downloading(id)?;
@@ -486,6 +574,38 @@ index fa15a35..eb6398e 100644
          queue.cancel(id)?;
      }
      let lifecycle_8 = t2.elapsed();
+diff --git a/rust/src/bin/krb-import-python.rs b/rust/src/bin/krb-import-python.rs
+index 210057c..c03e3f7 100644
+--- a/rust/src/bin/krb-import-python.rs
++++ b/rust/src/bin/krb-import-python.rs
+@@ -2,16 +2,22 @@ use anyhow::{Context, Result, bail};
+ use krb_downloader::legacy_import::import_python_data;
+ use std::path::PathBuf;
+ 
++const USAGE: &str = "Usage: krb-import-python <PYTHON_DATA_DIRECTORY> <RUST_HISTORY_DATABASE>\n\nSafely migrate legacy Python settings.json and history.sqlite3 into KRB DOWNLOADER 2.x without modifying the original files.\n";
++
+ fn main() -> Result<()> {
+     let mut args = std::env::args_os().skip(1);
+-    let source = args
+-        .next()
+-        .map(PathBuf::from)
+-        .context("Usage: krb-import-python <PYTHON_DATA_DIRECTORY> <RUST_HISTORY_DATABASE>")?;
++    let Some(first) = args.next() else {
++        bail!("{USAGE}");
++    };
++    if first == "-h" || first == "--help" {
++        print!("{USAGE}");
++        return Ok(());
++    }
++    let source = PathBuf::from(first);
+     let target = args
+         .next()
+         .map(PathBuf::from)
+-        .context("Usage: krb-import-python <PYTHON_DATA_DIRECTORY> <RUST_HISTORY_DATABASE>")?;
++        .context(USAGE)?;
+     if args.next().is_some() {
+         bail!("Expected exactly two arguments: Python data directory and Rust database path");
+     }
 diff --git a/rust/src/ffmpeg.rs b/rust/src/ffmpeg.rs
 index 08c0054..b0696ca 100644
 --- a/rust/src/ffmpeg.rs
@@ -585,7 +705,7 @@ index 0455de0..d2c149f 100644
          assert_eq!(target.port, 21);
      }
 diff --git a/rust/src/gui.rs b/rust/src/gui.rs
-index 2e625f1..6a3fcd6 100644
+index 2e625f1..0ae4f5f 100644
 --- a/rust/src/gui.rs
 +++ b/rust/src/gui.rs
 @@ -955,10 +955,8 @@ impl DownloaderApp {
@@ -601,7 +721,7 @@ index 2e625f1..6a3fcd6 100644
                  } else if ui.button("Stop handoff").clicked() {
                      self.stop_browser_handoff();
                  }
-@@ -1542,35 +1540,42 @@ impl DownloaderApp {
+@@ -1542,35 +1540,41 @@ impl DownloaderApp {
      }
  }
  
@@ -615,7 +735,7 @@ index 2e625f1..6a3fcd6 100644
      fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
          self.receive_events();
          self.refresh_queue_metrics();
-         crate::fonts::install_devanagari_fonts(context);
+-        crate::fonts::install_devanagari_fonts(context);
          context.set_zoom_factor(crate::ui_helpers::clamp_hidpi_zoom(self.zoom_factor));
 -        if context.input(|i| i.modifiers.ctrl) {
 -            if context.input(|i| i.key_pressed(egui::Key::N)) {
@@ -667,7 +787,7 @@ index 2e625f1..6a3fcd6 100644
          }
          match self.theme {
              UiTheme::Light => context.set_theme(egui::ThemePreference::Light),
-@@ -1757,6 +1762,8 @@ impl eframe::App for DownloaderApp {
+@@ -1757,6 +1761,8 @@ impl eframe::App for DownloaderApp {
                                  Err(error) => self.status = format!("Could not pause queue: {error}"),
                              }
                          }
@@ -676,7 +796,7 @@ index 2e625f1..6a3fcd6 100644
                      }
                  }
                  let cancel_button = ui.add_enabled(
-@@ -1772,6 +1779,8 @@ impl eframe::App for DownloaderApp {
+@@ -1772,6 +1778,8 @@ impl eframe::App for DownloaderApp {
                              }
                              Err(error) => self.status = format!("Could not request cancellation: {error}"),
                          }
@@ -685,7 +805,7 @@ index 2e625f1..6a3fcd6 100644
                      }
                  }
              });
-@@ -1814,20 +1823,22 @@ impl eframe::App for DownloaderApp {
+@@ -1814,20 +1822,22 @@ impl eframe::App for DownloaderApp {
                      if !self.confirm_clear_history && ui.button(localized(self.language, "Clear history…", "इतिहास मेटाउनुहोस्…", "इतिहास मिटाएँ…")).clicked() {
                          self.confirm_clear_history = true;
                      }
@@ -962,10 +1082,26 @@ index 556e105..85e2de8 100644
           Access-Control-Allow-Headers: Authorization, Content-Type\r\n\
           X-Content-Type-Options: nosniff\r\n\
 diff --git a/rust/src/main.rs b/rust/src/main.rs
-index 4ed2835..5bb8139 100644
+index 4ed2835..15bf7cf 100644
 --- a/rust/src/main.rs
 +++ b/rust/src/main.rs
-@@ -875,10 +875,14 @@ async fn main() -> Result<()> {
+@@ -9,7 +9,6 @@ use krb_downloader::{
+         PersistedDownloadJob, clear_restorable_queue, restore_restorable_queue,
+         save_restorable_queue,
+     },
+-    reliability::resolve_data_dir,
+     resume::{ResumeMetadata, apply_resume_headers, validate_resume_response},
+     retry::RetryPolicy,
+     segment_engine::{
+@@ -26,7 +25,6 @@ use reqwest::{
+ use sha2::{Digest, Sha256};
+ use std::{
+     collections::{HashMap, HashSet},
+-    io::SeekFrom,
+     path::{Path, PathBuf},
+     sync::{
+         Arc,
+@@ -875,10 +873,14 @@ async fn main() -> Result<()> {
          return Ok(());
      }
  
@@ -983,7 +1119,7 @@ index 4ed2835..5bb8139 100644
          if args.output.is_some() {
              bail!("--output cannot be used with a queue; each job has its own destination");
          }
-@@ -949,21 +953,21 @@ async fn main() -> Result<()> {
+@@ -949,21 +951,21 @@ async fn main() -> Result<()> {
              (queue, jobs)
          };
  
@@ -1019,7 +1155,7 @@ index 4ed2835..5bb8139 100644
              bail!("The download queue is empty");
          }
          let urls: Vec<String> = jobs.iter().map(|job| job.source_url.clone()).collect();
-@@ -1038,6 +1042,9 @@ async fn main() -> Result<()> {
+@@ -1038,6 +1040,9 @@ async fn main() -> Result<()> {
          let worker_expected_digest_by_id = expected_digest_by_id.clone();
          let worker_headers_seed = args.headers.clone();
          let worker_proxy_seed = args.proxy.clone();
@@ -1029,7 +1165,7 @@ index 4ed2835..5bb8139 100644
          let history_db = args.history_db.clone();
          let worker_retry_policy = retry_policy;
          let worker_bandwidth_limiter = bandwidth_limiter.clone();
-@@ -1055,6 +1062,9 @@ async fn main() -> Result<()> {
+@@ -1055,6 +1060,9 @@ async fn main() -> Result<()> {
                      let history_db = history_db.clone();
                      let worker_headers = worker_headers_seed.clone();
                      let worker_proxy = worker_proxy_seed.clone();
@@ -1039,7 +1175,7 @@ index 4ed2835..5bb8139 100644
                      let worker_bandwidth_limiter = worker_bandwidth_limiter.clone();
                      let worker_cancellation = worker_cancellation_seed.clone();
                      let worker_pause = worker_pause_seed.clone();
-@@ -1077,10 +1087,10 @@ async fn main() -> Result<()> {
+@@ -1077,10 +1085,10 @@ async fn main() -> Result<()> {
                                  queue_sha256_file: None,
                                  headers: worker_headers,
                                  proxy: worker_proxy,
@@ -1053,7 +1189,7 @@ index 4ed2835..5bb8139 100644
                                  rollback_legacy_import: false,
                              },
                              worker_retry_policy,
-@@ -1106,6 +1116,7 @@ async fn main() -> Result<()> {
+@@ -1106,6 +1114,7 @@ async fn main() -> Result<()> {
                                  DownloadState::Queued
                                      | DownloadState::Connecting
                                      | DownloadState::Downloading
@@ -1061,7 +1197,7 @@ index 4ed2835..5bb8139 100644
                                      | DownloadState::Finalizing
                              )
                          })
-@@ -1168,7 +1179,6 @@ async fn main() -> Result<()> {
+@@ -1168,7 +1177,6 @@ async fn main() -> Result<()> {
  }
  
  const SEGMENTED_DOWNLOAD_MIN_SIZE: u64 = 16 * 1024 * 1024;
@@ -1069,7 +1205,7 @@ index 4ed2835..5bb8139 100644
  
  /// Attempt a validator-protected multi-range transfer for a fresh large file.
  /// Returns false when the server does not advertise safe byte-range support.
-@@ -1237,27 +1247,20 @@ async fn download_segmented(
+@@ -1237,27 +1245,20 @@ async fn download_segmented(
          update_history(database, entry_id, 0, "downloading", None).await?;
      }
  
@@ -1105,7 +1241,7 @@ index 4ed2835..5bb8139 100644
      let mut tasks = futures_util::stream::FuturesUnordered::new();
      let total_received = Arc::new(AtomicU64::new(0));
      for range in segment_plan {
-@@ -1268,7 +1271,7 @@ async fn download_segmented(
+@@ -1268,7 +1269,7 @@ async fn download_segmented(
          let url = url.to_owned();
          let if_range = if_range.clone();
          let validator = validator.clone();
@@ -1114,7 +1250,7 @@ index 4ed2835..5bb8139 100644
          let total_received = total_received.clone();
          let limiter = bandwidth_limiter.clone();
          let per_download_bucket = per_download_bucket.clone();
-@@ -1348,11 +1351,11 @@ async fn download_segmented(
+@@ -1348,11 +1349,11 @@ async fn download_segmented(
                  if next > expected_bytes {
                      bail!("Server sent more bytes than the requested segment length");
                  }
@@ -1129,7 +1265,7 @@ index 4ed2835..5bb8139 100644
                  })
                  .await
                  .context("Positioned segment write task failed")??;
-@@ -1404,8 +1407,9 @@ async fn download_segmented(
+@@ -1404,8 +1405,9 @@ async fn download_segmented(
      if let Err(error) = fs::remove_file(temporary).await {
          eprintln!("Warning: segmented download completed but temporary cleanup failed: {error}");
      }
@@ -1140,7 +1276,7 @@ index 4ed2835..5bb8139 100644
          destination.display()
      );
      Ok(true)
-@@ -1422,7 +1426,7 @@ async fn download_one(
+@@ -1422,7 +1424,7 @@ async fn download_one(
          .url
          .as_deref()
          .context("Provide a URL or use --queue-file")?;
@@ -1149,7 +1285,7 @@ index 4ed2835..5bb8139 100644
      let requested_path = output_path(&args, url)?;
      let conflict_policy = match args.conflict.as_str() {
          "rename" => ConflictPolicy::Rename,
-@@ -1445,10 +1449,15 @@ async fn download_one(
+@@ -1445,10 +1447,15 @@ async fn download_one(
              return Ok(());
          }
      };
@@ -1169,7 +1305,7 @@ index 4ed2835..5bb8139 100644
      }
      let mirror_list = MirrorList::from_urls(url, &args.mirrors)?;
  
-@@ -1510,7 +1519,11 @@ async fn download_one(
+@@ -1510,7 +1517,11 @@ async fn download_one(
      }
      let client = client_builder.build()?;
  
@@ -1182,7 +1318,7 @@ index 4ed2835..5bb8139 100644
      if args.expected_sha256.is_none() && !temporary.exists() && !sidecar.exists() {
          match download_segmented(
              &client,
-@@ -1627,11 +1640,36 @@ async fn download_one(
+@@ -1627,11 +1638,36 @@ async fn download_one(
          if sidecar.exists() {
              bail!("Resume metadata exists without its partial file; refusing an unsafe restart");
          }
@@ -1224,7 +1360,31 @@ index 4ed2835..5bb8139 100644
                  if *cancellation.borrow() {
                      mark_history_cancelled(args.history_db.as_deref(), history_entry_id, 0).await?;
                  } else {
-@@ -1970,8 +2008,20 @@ async fn download_one(
+@@ -1673,6 +1709,10 @@ async fn download_one(
+         )
+         .await?;
+     }
++    let per_download_bucket = args
++        .per_download_limit
++        .map(TokenBucket::new)
++        .transpose()?;
+     let mut stream = response.bytes_stream();
+     let mut last_checkpoint = progress.received_bytes;
+     let mut stream_retries = 0_u32;
+@@ -1891,6 +1931,12 @@ async fn download_one(
+                 sleep(delay).await;
+             }
+         }
++        if let Some(bucket) = &per_download_bucket {
++            let delay = bucket.lock().await.consume(chunk.len() as u64);
++            if !delay.is_zero() {
++                sleep(delay).await;
++            }
++        }
+         file.write_all(&chunk).await?;
+         progress.record(chunk.len() as u64)?;
+ 
+@@ -1970,8 +2016,20 @@ async fn download_one(
          }
      }
  
@@ -1247,7 +1407,7 @@ index 4ed2835..5bb8139 100644
          mark_history_failed(
              args.history_db.as_deref(),
              history_entry_id,
-@@ -1982,7 +2032,7 @@ async fn download_one(
+@@ -1982,7 +2040,7 @@ async fn download_one(
              .context("Could not finalize download without overwriting an existing file");
      }
  
@@ -1256,7 +1416,7 @@ index 4ed2835..5bb8139 100644
      // Record success before best-effort cleanup so history never stays "downloading".
      state = state.transition(DownloadState::Completed)?;
      if let (Some(database_path), Some(entry_id)) = (&args.history_db, history_entry_id) {
-@@ -1995,8 +2045,12 @@ async fn download_one(
+@@ -1995,8 +2053,12 @@ async fn download_one(
          )
          .await?;
      }
@@ -1290,6 +1450,22 @@ index d27123f..5bce8f9 100644
              }
          }
      }
+diff --git a/rust/src/proptest_invariants.rs b/rust/src/proptest_invariants.rs
+index db2d4dd..72e420e 100644
+--- a/rust/src/proptest_invariants.rs
++++ b/rust/src/proptest_invariants.rs
+@@ -142,11 +142,6 @@ mod tests {
+     #[test]
+     fn prop_dash_parser_unconditionally_refuses_drm_and_dynamic_flags() {
+         for flag in ["ContentProtection", "cenc:cbc", "cbcs", "Widevine", "PlayReady"] {
+-            let xml = format!(
+-                "<MPD type=\"static\"><Period><AdaptationSet><!-- {flag} --><Representation><SegmentList><SegmentURL media=\"x.m4s\"/></SegmentList></Representation></AdaptationSet></Period></MPD>"
+-            );
+-            // Note: comments don't trigger Start/Empty, so test as element/attribute:
+-            let _ = xml;
+             let xml_real = format!(
+                 "<MPD type=\"static\"><Period><AdaptationSet><{flag}/><Representation><SegmentList><SegmentURL media=\"x.m4s\"/></SegmentList></Representation></AdaptationSet></Period></MPD>"
+             );
 diff --git a/rust/src/protocols/dash.rs b/rust/src/protocols/dash.rs
 index cb67549..aa07d3b 100644
 --- a/rust/src/protocols/dash.rs
@@ -1694,7 +1870,7 @@ index 24a455e..8be1c7e 100644
          Ok(())
      }
 diff --git a/rust/tests/benchmark_harness.rs b/rust/tests/benchmark_harness.rs
-index 8de88d5..c98e35e 100644
+index 8de88d5..749a0f9 100644
 --- a/rust/tests/benchmark_harness.rs
 +++ b/rust/tests/benchmark_harness.rs
 @@ -1,16 +1,34 @@
@@ -1709,9 +1885,9 @@ index 8de88d5..c98e35e 100644
  
  use krb_downloader::benchmarks::{
 -    measure_queue_ops, measure_segmented_download, spawn_loopback_fixture, temp_bench_path,
-+    current_process_rss_kib, measure_cli_startup, measure_queue_ops,
-+    measure_segmented_download, measure_segmented_resume_overhead, spawn_loopback_fixture,
-+    temp_bench_path,
++    current_process_rss_kib, detect_cpu_model, measure_cli_startup, measure_queue_ops,
++    measure_segmented_download, measure_segmented_resume_overhead,
++    measure_single_stream_resume_overhead, spawn_loopback_fixture, temp_bench_path,
  };
 +use std::{sync::atomic::Ordering, time::Instant};
  
@@ -1745,10 +1921,27 @@ index 8de88d5..c98e35e 100644
      let seg8_path = temp_bench_path("seg8");
      let seg8_dur = measure_segmented_download(&url, &seg8_path, size_bytes as u64, 8)
          .await
-@@ -25,15 +44,81 @@ async fn run_local_loopback_and_queue_benchmarks() {
+@@ -25,15 +44,102 @@ async fn run_local_loopback_and_queue_benchmarks() {
      let seg8_mib_s = (size_bytes as f64 / (1024.0 * 1024.0)) / seg8_dur.as_secs_f64().max(1e-9);
      let _ = std::fs::remove_file(&seg8_path);
  
++    // Validator-protected single-stream resume overhead (8 MiB resumed from 2 MiB)
++    let single_resume_path = temp_bench_path("resume-single");
++    let single_downloaded_before = (2 * 1024 * 1024) as u64;
++    let (single_resume_dur, single_resume_extra_bytes, single_resume_reqs) =
++        measure_single_stream_resume_overhead(
++            &url,
++            &stats,
++            &single_resume_path,
++            size_bytes as u64,
++            single_downloaded_before,
++        )
++        .await
++        .unwrap();
++    let _ = std::fs::remove_file(&single_resume_path);
++    assert_eq!(single_resume_extra_bytes, 0, "Single-stream resume must not re-download prefix");
++    assert_eq!(single_resume_reqs, 1, "Expected exactly 1 remaining range request");
++
 +    // Validator-protected resume overhead (8-segment with 4/8 completed)
 +    let resume_path = temp_bench_path("resume-seg8");
 +    let (resume_dur, resume_extra_bytes, resume_reqs) =
@@ -1779,6 +1972,7 @@ index 8de88d5..c98e35e 100644
 +        "machine": {
 +            "os": std::env::consts::OS,
 +            "arch": std::env::consts::ARCH,
++            "cpu_model": detect_cpu_model(),
 +            "rustc_edition": "2024",
 +        },
 +        "startup": {
@@ -1798,7 +1992,10 @@ index 8de88d5..c98e35e 100644
 +        },
 +        "resume_overhead": {
 +            "single_stream_resume": {
-+                "extra_overhead_bytes": 0,
++                "downloaded_before_resume": single_downloaded_before,
++                "range_requests_on_resume": single_resume_reqs,
++                "extra_overhead_bytes": single_resume_extra_bytes,
++                "elapsed_ms": (single_resume_dur.as_secs_f64() * 1000.0 * 100.0).round() / 100.0,
 +            },
 +            "segmented_8x_resume": {
 +                "completed_segments_before_resume": 4,

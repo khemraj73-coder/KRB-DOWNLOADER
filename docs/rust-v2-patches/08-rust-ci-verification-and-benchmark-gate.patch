@@ -1,9 +1,9 @@
 diff --git a/.github/workflows/rust-verify.yml b/.github/workflows/rust-verify.yml
 new file mode 100644
-index 0000000..afec809
+index 0000000..79dc464
 --- /dev/null
 +++ b/.github/workflows/rust-verify.yml
-@@ -0,0 +1,269 @@
+@@ -0,0 +1,290 @@
 +name: Rust 2.x Verification & Benchmark Gate
 +
 +on:
@@ -134,8 +134,15 @@ index 0000000..afec809
 +      - uses: Swatinem/rust-cache@f13886b937689c021905a6b90929199931d60db1 # v2.8.1
 +        with:
 +          workspaces: rust -> rust
-+      - name: Run all unit and integration tests
++      - name: Run all unit and integration tests (hermetic loopback)
 +        working-directory: rust
++        env:
++          HTTP_PROXY: ""
++          HTTPS_PROXY: ""
++          ALL_PROXY: ""
++          http_proxy: ""
++          https_proxy: ""
++          all_proxy: ""
 +        run: cargo test --locked --all-targets
 +      - name: Build release binaries and smoke-test all 5 CLI entry points
 +        shell: bash
@@ -183,7 +190,7 @@ index 0000000..afec809
 +        run: |
 +          set -euo pipefail
 +          rustup toolchain install nightly --profile minimal
-+          (cd fuzz && cargo +nightly check)
++          cargo +nightly check --manifest-path fuzz/Cargo.toml
 +
 +  benchmarks-and-compare:
 +    needs: lint-and-clippy
@@ -211,6 +218,13 @@ index 0000000..afec809
 +      - name: Build release binary and run Rust benchmark harness on this machine
 +        shell: bash
 +        working-directory: rust
++        env:
++          HTTP_PROXY: ""
++          HTTPS_PROXY: ""
++          ALL_PROXY: ""
++          http_proxy: ""
++          https_proxy: ""
++          all_proxy: ""
 +        run: |
 +          set -euo pipefail
 +          cargo build --locked --release --bin krb-downloader
@@ -218,6 +232,13 @@ index 0000000..afec809
 +          KRB_BENCH_BIN="$BIN" KRB_BENCH_JSON_OUT="$(pwd)/../rust-benchmark.json" cargo test --locked --release --test benchmark_harness -- --nocapture
 +      - name: Run Python 0.2.0 baseline on the exact same machine and compare
 +        shell: bash
++        env:
++          HTTP_PROXY: ""
++          HTTPS_PROXY: ""
++          ALL_PROXY: ""
++          http_proxy: ""
++          https_proxy: ""
++          all_proxy: ""
 +        run: |
 +          set -euo pipefail
 +          python3 scripts/benchmark_baseline.py --json > python-baseline.json

@@ -190,7 +190,10 @@ def test_patch_07_default_run_and_benchmark_json_output_present() -> None:
     assert 'default-run = "krb-downloader"' in p07
     assert "RUST_BENCH_JSON_BEGIN" in p07
     assert "measure_segmented_resume_overhead" in p07
+    assert "measure_single_stream_resume_overhead" in p07
+    assert "detect_cpu_model" in p07
     assert "measure_cli_startup" in p07
+    assert 'first == "-h" || first == "--help"' in p07
 
 
 def test_patch_08_enforces_sha_pins_read_only_permissions_and_zero_git_push() -> None:
@@ -209,6 +212,8 @@ def test_patch_08_enforces_sha_pins_read_only_permissions_and_zero_git_push() ->
     assert "cargo deny --locked --config deny.toml" in added_text
     assert "compare_benchmarks.py" in added_text
     assert "benchmark_harness" in added_text
+    assert "--manifest-path fuzz/Cargo.toml" in added_text
+    assert "HTTP_PROXY:" in added_text
     sha_ref = re.compile(r"^[^@]+@[0-9a-f]{40}$")
     uses_refs = [
         line.split("uses:", 1)[1].strip().split()[0]

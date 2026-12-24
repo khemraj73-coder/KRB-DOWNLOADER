@@ -51,6 +51,23 @@ def _target_status(
     return "Rust PASS" if predicate_rs(rs_val) else "Rust MISS"
 
 
+def _normalize_os_family(raw_os: Any) -> str:
+    text = str(raw_os or "").strip().lower()
+    if not text:
+        return ""
+    if text.startswith("linux"):
+        return "linux"
+    if text.startswith("windows") or text.startswith("win32") or text.startswith("cygwin"):
+        return "windows"
+    if text.startswith("darwin") or text.startswith("macos"):
+        return "macos"
+    return text
+
+
+def _normalize_cpu_model(raw_cpu: Any) -> str:
+    return " ".join(str(raw_cpu or "").split()).lower()
+
+
 def build_comparison(
     python_report: dict[str, Any],
     rust_report: dict[str, Any] | None = None,
@@ -60,11 +77,13 @@ def build_comparison(
     py_machine = python_report.get("machine") or {}
     rs_machine = (rust_report or {}).get("machine") or {}
     if rust_report is not None and py_machine and rs_machine:
-        if py_machine.get("os") != rs_machine.get("os") or (
-            py_machine.get("cpu_model")
-            and rs_machine.get("cpu_model")
-            and py_machine.get("cpu_model") != rs_machine.get("cpu_model")
-        ):
+        py_os = _normalize_os_family(py_machine.get("os"))
+        rs_os = _normalize_os_family(rs_machine.get("os"))
+        py_cpu = _normalize_cpu_model(py_machine.get("cpu_model"))
+        rs_cpu = _normalize_cpu_model(rs_machine.get("cpu_model"))
+        os_mismatch = bool(py_os and rs_os and py_os != rs_os)
+        cpu_mismatch = bool(py_cpu and rs_cpu and py_cpu != rs_cpu)
+        if os_mismatch or cpu_mismatch:
             warnings.append(
                 "Machine mismatch detected between Python and Rust benchmark JSON inputs; "
                 "fair comparison requires running both suites on the exact same machine."

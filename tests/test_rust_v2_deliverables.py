@@ -24,6 +24,7 @@ def test_cargo_deny_toml_valid_and_forbids_copyleft() -> None:
     assert not data["licenses"].get("clarify"), "deny.toml must not carry unverified license-file clarify hashes"
     denied_crates = {entry["name"] for entry in data["bans"]["deny"]}
     assert {"openssl", "openssl-sys", "native-tls", "aws-lc-sys"}.issubset(denied_crates)
+    assert {"MIT", "Apache-2.0", "Unlicense", "0BSD", "OFL-1.1"}.issubset(allowed)
 
 
 def test_rust_workflow_patch_pins_actions_to_sha_and_avoids_eol_actions() -> None:
