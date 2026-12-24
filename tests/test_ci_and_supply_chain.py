@@ -6,6 +6,7 @@ from __future__ import annotations
 import ast
 import importlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -98,8 +99,10 @@ def test_headless_modules_do_not_import_customtkinter_or_tkinter():
         "assert 'customtkinter' not in sys.modules; "
         "assert 'tkinter' not in sys.modules"
     )
+    env = {**os.environ, "PYTHONPATH": src_path}
     completed = subprocess.run(  # noqa: S603 - fixed interpreter and literal flags
         [sys.executable, "-S", "-c", code],
+        env=env,
         check=False,
         capture_output=True,
         text=True,
@@ -110,14 +113,15 @@ def test_headless_modules_do_not_import_customtkinter_or_tkinter():
 def test_cli_version_matches_meta():
     from krb_downloader._meta import __version__
 
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
     completed = subprocess.run(  # noqa: S603 - fixed interpreter and literal flags
         [sys.executable, "-m", "krb_downloader", "--version"],
-        env={"PYTHONPATH": str(ROOT / "src")},
+        env=env,
         check=False,
         capture_output=True,
         text=True,
     )
-    assert completed.returncode == 0
+    assert completed.returncode == 0, completed.stderr
     assert __version__ in completed.stdout
 
 

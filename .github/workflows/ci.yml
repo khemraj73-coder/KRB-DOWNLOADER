@@ -67,7 +67,17 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev,gui,build]"
           python -m pip check
-      - run: python -m pytest
+      - name: Run Windows pytest suite
+        shell: pwsh
+        run: |
+          $output = python -m pytest -v --tb=short 2>&1 | Out-String
+          Write-Host $output
+          if ($LASTEXITCODE -ne 0) {
+            $lines = ($output -split "`r?`n" | Where-Object { $_ -match "FAILED|ERROR|AssertionError|Error:" }) -join " | "
+            if (-not $lines) { $lines = ($output -split "`r?`n" | Select-Object -Last 8) -join " | " }
+            Write-Output "::error::Windows pytest failed: $($lines.Substring(0, [Math]::Min(600, $lines.Length)))"
+            exit $LASTEXITCODE
+          }
       - run: python -m ruff check .
       - run: python scripts/check_licenses.py
       - run: python scripts/check_docs.py
