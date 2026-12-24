@@ -43,6 +43,7 @@ EXPECTED_PATCHES = [
     "05-milestone3-power-tools-ux-reliability.patch",
     "06-integration-bins-benchmarks-and-fuzz.patch",
     "07-compile-security-msrv-and-parity-fixes.patch",
+    "08-rust-ci-verification-and-benchmark-gate.patch",
 ]
 
 FORBIDDEN_RUST_PATTERNS = (
@@ -511,6 +512,8 @@ def verify_cargo_manifests(rust_root: Path) -> list[str]:
         deps = data.get("dependencies", {})
         win_deps = data.get("target", {}).get("cfg(windows)", {}).get("dependencies", {})
         all_deps = set(deps) | set(win_deps)
+        if len(data.get("bin", [])) > 1 and not data.get("package", {}).get("default-run"):
+            errors.append("Cargo.toml defines multiple [[bin]] targets without `default-run = \"krb-downloader\"`")
 
         for banned in sorted(FORBIDDEN_CRATES):
             if banned in all_deps:
@@ -671,12 +674,29 @@ def verify_applied_rust_tree(rust_root: Path) -> list[str]:
         ):
             if required_bin not in iss_text:
                 errors.append(f"installer/windows.iss missing {required_bin}")
+    verify_wf = rust_root.parent / ".github/workflows/rust-verify.yml"
+    if verify_wf.is_file():
+        wf_text = verify_wf.read_text(encoding="utf-8")
+        for required_cmd in (
+            "cargo clippy --locked --all-targets -- -D warnings",
+            "cargo test --locked --all-targets",
+            "cargo audit --file Cargo.lock",
+            "cargo deny --locked --config deny.toml",
+            "benchmark_harness",
+            "compare_benchmarks.py",
+            "workflow_dispatch:",
+        ):
+            if required_cmd not in wf_text:
+                errors.append(f".github/workflows/rust-verify.yml missing required gate `{required_cmd}`")
+        if "git push" in wf_text:
+            errors.append(".github/workflows/rust-verify.yml must never run `git push`")
 
     return errors
 
 
 def verify_patch_directory(patch_dir: Path) -> list[str]:
     errors: list[str] = []
+    sha_ref_re = re.compile(r"^[^@]+@[0-9a-f]{40}$")
     for name in EXPECTED_PATCHES:
         p = patch_dir / name
         if not p.is_file():
@@ -686,6 +706,27 @@ def verify_patch_directory(patch_dir: Path) -> list[str]:
         for forbidden in FORBIDDEN_RUST_PATTERNS:
             if forbidden in text:
                 errors.append(f"Forbidden pattern '{forbidden}' found in {name}")
+        if name == "08-rust-ci-verification-and-benchmark-gate.patch":
+            added_lines = [line[1:] for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
+            added_text = "\n".join(added_lines)
+            if "rust-verify.yml" not in text:
+                errors.append("Patch 08 missing .github/workflows/rust-verify.yml")
+            if "workflow_dispatch:" not in added_text or "bootstrap_lockfile_and_fmt:" not in added_text:
+                errors.append("Patch 08 missing workflow_dispatch / bootstrap_lockfile_and_fmt trigger")
+            if "git push" in added_text:
+                errors.append("Patch 08 workflow must never run `git push`")
+            if "permissions:" not in added_text or "contents: read" not in added_text:
+                errors.append("Patch 08 workflow missing least-privilege permissions: contents: read")
+            uses_refs = [
+                line.split("uses:", 1)[1].strip().split()[0]
+                for line in added_lines
+                if "uses:" in line and not line.strip().startswith("#")
+            ]
+            if not uses_refs:
+                errors.append("Patch 08 expected SHA-pinned `uses:` workflow steps")
+            for ref in uses_refs:
+                if not sha_ref_re.match(ref):
+                    errors.append(f"Patch 08 contains unpinned GitHub Action reference: {ref}")
     return errors
 
 

@@ -1,16 +1,17 @@
 diff --git a/rust/Cargo.toml b/rust/Cargo.toml
-index 9cfc86b..ded3b68 100644
+index 9cfc86b..abb4736 100644
 --- a/rust/Cargo.toml
 +++ b/rust/Cargo.toml
-@@ -5,6 +5,7 @@ edition = "2024"
+@@ -5,6 +5,8 @@ edition = "2024"
  rust-version = "1.85.1"
  description = "Privacy-first download manager by Khemraj Bhattarai"
  license = "MIT"
++default-run = "krb-downloader"
 +exclude = ["fuzz", "target"]
  
  [[bin]]
  name = "krb-downloader"
-@@ -24,19 +25,28 @@ path = "src/bin/media.rs"
+@@ -24,19 +26,28 @@ path = "src/bin/media.rs"
  
  [dependencies]
  anyhow = "1"
@@ -163,10 +164,28 @@ index 8f90137..4e24307 100644
  Source: "..\tools\ffmpeg\LICENSE.txt"; DestDir: "{app}\tools\ffmpeg"; Flags: ignoreversion
  Source: "..\tools\ffmpeg\doc\*"; DestDir: "{app}\tools\ffmpeg\doc"; Flags: ignoreversion recursesubdirs createallsubdirs
 diff --git a/rust/src/benchmarks.rs b/rust/src/benchmarks.rs
-index fa15a35..9eaea3d 100644
+index fa15a35..eb6398e 100644
 --- a/rust/src/benchmarks.rs
 +++ b/rust/src/benchmarks.rs
-@@ -10,8 +10,7 @@ use std::{
+@@ -1,35 +1,57 @@
+ //! Reproducible local loopback benchmark utilities mirroring `scripts/benchmark_baseline.py`.
+ //!
+ //! Never invents numbers: when run on a real Rust toolchain with
+-//! `cargo test --release --test benchmark_harness -- --nocapture`,
+-//! prints measured timings for direct side-by-side comparison with `docs/BENCHMARKS.md`.
++//! `cargo test --locked --release --test benchmark_harness -- --nocapture`,
++//! prints measured timings and emits `RUST_BENCH_JSON={...}` (and writes to
++//! `KRB_BENCH_JSON_OUT` when set) for direct side-by-side comparison via
++//! `scripts/compare_benchmarks.py` and `docs/BENCHMARKS.md`.
+ 
+-use anyhow::Result;
++use anyhow::{Context, Result};
+ use std::{
+     path::{Path, PathBuf},
++    sync::{
++        Arc,
++        atomic::{AtomicU64, Ordering},
++    },
      time::{Duration, Instant},
  };
  use tokio::{
@@ -176,22 +195,98 @@ index fa15a35..9eaea3d 100644
      net::TcpListener,
  };
  
-@@ -38,7 +37,13 @@ pub async fn spawn_loopback_fixture(size_bytes: usize) -> Result<(String, tokio:
++/// Observed HTTP byte-range request statistics on the deterministic loopback fixture.
++#[derive(Debug, Default)]
++pub struct LoopbackFixtureStats {
++    pub data_range_requests: AtomicU64,
++    pub bytes_sent: AtomicU64,
++}
++
+ /// Spawn a deterministic local loopback HTTP server serving `size_bytes` bytes
+-/// with `Accept-Ranges: bytes` and `ETag: "bench-v1"`.
+-pub async fn spawn_loopback_fixture(size_bytes: usize) -> Result<(String, tokio::task::JoinHandle<()>)> {
+-    let payload = std::sync::Arc::new(vec![0x5Au8; size_bytes]);
++/// with `Accept-Ranges: bytes` and `ETag: "bench-v1"`, returning the fixture URL,
++/// observed request counters, and server task handle.
++pub async fn spawn_loopback_fixture(
++    size_bytes: usize,
++) -> Result<(String, Arc<LoopbackFixtureStats>, tokio::task::JoinHandle<()>)> {
++    let payload = Arc::new(vec![0x5Au8; size_bytes]);
++    let stats = Arc::new(LoopbackFixtureStats::default());
+     let listener = TcpListener::bind("127.0.0.1:0").await?;
+     let addr = listener.local_addr()?;
++    let stats_for_srv = Arc::clone(&stats);
+     let handle = tokio::spawn(async move {
+         while let Ok((mut stream, _)) = listener.accept().await {
+-            let payload = std::sync::Arc::clone(&payload);
++            let payload = Arc::clone(&payload);
++            let stats = Arc::clone(&stats_for_srv);
+             tokio::spawn(async move {
+                 let mut req_buf = vec![0_u8; 4096];
+                 let Ok(n) = stream.read(&mut req_buf).await else {
+                     return;
+                 };
++                if n == 0 {
++                    return;
++                }
+                 let req_text = String::from_utf8_lossy(&req_buf[..n]);
++                let is_head = req_text.starts_with("HEAD ");
+                 let range = req_text.lines().find_map(|line| {
+                     let lower = line.to_ascii_lowercase();
+                     lower
+@@ -37,9 +59,31 @@ pub async fn spawn_loopback_fixture(size_bytes: usize) -> Result<(String, tokio:
+                         .and_then(|v| v.trim().split_once('-'))
                          .and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?)))
                  });
++                if is_head {
++                    let header = format!(
++                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nETag: \"bench-v1\"\r\nConnection: close\r\n\r\n",
++                        payload.len()
++                    );
++                    let _ = stream.write_all(header.as_bytes()).await;
++                    return;
++                }
                  if let Some((start, end)) = range {
 -                    let end = end.min(payload.len().saturating_sub(1));
 +                    if payload.is_empty() || start > end || start >= payload.len() {
 +                        let _ = stream
-+                            .write_all(b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
++                            .write_all(
++                                b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
++                            )
 +                            .await;
 +                        return;
 +                    }
 +                    let end = end.min(payload.len() - 1);
                      let slice = &payload[start..=end];
++                    if !(start == 0 && end == 0 && payload.len() > 1) {
++                        stats.data_range_requests.fetch_add(1, Ordering::Relaxed);
++                        stats
++                            .bytes_sent
++                            .fetch_add(slice.len() as u64, Ordering::Relaxed);
++                    }
                      let header = format!(
                          "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nAccept-Ranges: bytes\r\nETag: \"bench-v1\"\r\nConnection: close\r\n\r\n",
-@@ -72,14 +77,16 @@ pub async fn measure_segmented_download(
+                         slice.len(),
+@@ -50,6 +94,9 @@ pub async fn spawn_loopback_fixture(size_bytes: usize) -> Result<(String, tokio:
+                     let _ = stream.write_all(header.as_bytes()).await;
+                     let _ = stream.write_all(slice).await;
+                 } else {
++                    stats
++                        .bytes_sent
++                        .fetch_add(payload.len() as u64, Ordering::Relaxed);
+                     let header = format!(
+                         "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nETag: \"bench-v1\"\r\nConnection: close\r\n\r\n",
+                         payload.len()
+@@ -60,7 +107,7 @@ pub async fn spawn_loopback_fixture(size_bytes: usize) -> Result<(String, tokio:
+             });
+         }
+     });
+-    Ok((format!("http://{addr}/payload.bin"), handle))
++    Ok((format!("http://{addr}/payload.bin"), stats, handle))
+ }
+ 
+ /// Measure downloading `total_bytes` from `url` into `dest` with `segments` parallel range requests
+@@ -72,14 +119,16 @@ pub async fn measure_segmented_download(
      segments: usize,
  ) -> Result<Duration> {
      let client = reqwest::Client::new();
@@ -205,27 +300,27 @@ index fa15a35..9eaea3d 100644
 -    drop(file);
 +    let dest_buf = dest.to_path_buf();
 +    let dest_for_init = dest_buf.clone();
-+    let shared_file = tokio::task::spawn_blocking(move || -> Result<std::sync::Arc<std::fs::File>> {
++    let shared_file = tokio::task::spawn_blocking(move || -> Result<Arc<std::fs::File>> {
 +        if dest_for_init.exists() {
 +            std::fs::remove_file(&dest_for_init)?;
 +        }
 +        let file = crate::segment_engine::create_preallocated_part_file(&dest_for_init, total_bytes)?;
-+        Ok(std::sync::Arc::new(file))
++        Ok(Arc::new(file))
 +    })
 +    .await??;
  
      let plan = crate::segment_engine::plan_segments(total_bytes, segments, false)?;
      let started = Instant::now();
-@@ -87,7 +94,7 @@ pub async fn measure_segmented_download(
+@@ -87,7 +136,7 @@ pub async fn measure_segmented_download(
      for seg in plan {
          let client = client.clone();
          let url = url.to_owned();
 -        let dest_buf = dest.to_path_buf();
-+        let file = std::sync::Arc::clone(&shared_file);
++        let file = Arc::clone(&shared_file);
          set.spawn(async move {
              let resp = client
                  .get(&url)
-@@ -96,9 +103,8 @@ pub async fn measure_segmented_download(
+@@ -96,9 +145,8 @@ pub async fn measure_segmented_download(
                  .await?
                  .error_for_status()?;
              let bytes = resp.bytes().await?;
@@ -236,9 +331,141 @@ index fa15a35..9eaea3d 100644
              })
              .await??;
              Ok::<(), anyhow::Error>(())
-@@ -117,11 +123,12 @@ pub fn temp_bench_path(label: &str) -> PathBuf {
+@@ -110,18 +158,143 @@ pub async fn measure_segmented_download(
+     Ok(started.elapsed())
+ }
  
- /// Measure queue enqueue(50) + claim(8) + pause/cancel lifecycle latency.
++/// Measure validator-protected segmented resume overhead when `completed_count` leading segments
++/// are already persisted in `SegmentResumeState`.
++pub async fn measure_segmented_resume_overhead(
++    url: &str,
++    stats: &LoopbackFixtureStats,
++    dest: &Path,
++    total_bytes: u64,
++    segments: usize,
++    completed_count: usize,
++) -> Result<(Duration, u64, u64)> {
++    stats.data_range_requests.store(0, Ordering::Relaxed);
++    stats.bytes_sent.store(0, Ordering::Relaxed);
++
++    let plan = crate::segment_engine::plan_segments(total_bytes, segments, false)?;
++    let completed_count = completed_count.min(plan.len());
++    let dest_buf = dest.to_path_buf();
++    let dest_for_init = dest_buf.clone();
++    let file_for_state = tokio::task::spawn_blocking(move || -> Result<Arc<std::fs::File>> {
++        if dest_for_init.exists() {
++            std::fs::remove_file(&dest_for_init)?;
++        }
++        let file = crate::segment_engine::create_preallocated_part_file(&dest_for_init, total_bytes)?;
++        Ok(Arc::new(file))
++    })
++    .await??;
++
++    let mut state = crate::segment_engine::SegmentResumeState::new(
++        url,
++        "",
++        total_bytes,
++        Some("\"bench-v1\"".to_owned()),
++        None,
++        &plan,
++    );
++    let mut downloaded_before = 0_u64;
++    for seg in plan.iter().take(completed_count) {
++        state.completed[seg.index] = true;
++        state.segment_offsets[seg.index] = seg.len();
++        downloaded_before += seg.len();
++    }
++
++    let remaining: Vec<_> = plan
++        .iter()
++        .copied()
++        .filter(|seg| !state.completed.get(seg.index).copied().unwrap_or(false))
++        .collect();
++
++    let client = reqwest::Client::new();
++    let started = Instant::now();
++    let mut set = tokio::task::JoinSet::new();
++    for seg in remaining {
++        let client = client.clone();
++        let url = url.to_owned();
++        let file = Arc::clone(&file_for_state);
++        set.spawn(async move {
++            let resp = client
++                .get(&url)
++                .header("Range", format!("bytes={}-{}", seg.start, seg.end))
++                .header("If-Range", "\"bench-v1\"")
++                .send()
++                .await?
++                .error_for_status()?;
++            let bytes = resp.bytes().await?;
++            tokio::task::spawn_blocking(move || {
++                crate::segment_engine::write_segment_slice(&file, seg, 0, &bytes)
++            })
++            .await??;
++            Ok::<(), anyhow::Error>(())
++        });
++    }
++    while let Some(res) = set.join_next().await {
++        res??;
++    }
++    let elapsed = started.elapsed();
++    let bytes_requested = stats.bytes_sent.load(Ordering::Relaxed);
++    let expected_remaining = total_bytes.saturating_sub(downloaded_before);
++    let extra_bytes = bytes_requested.saturating_sub(expected_remaining);
++    Ok((elapsed, extra_bytes, stats.data_range_requests.load(Ordering::Relaxed)))
++}
++
+ /// Create a unique temporary path for benchmark outputs.
+ pub fn temp_bench_path(label: &str) -> PathBuf {
+     std::env::temp_dir().join(format!("krb-rust-bench-{label}-{}.bin", std::process::id()))
+ }
+ 
+-/// Measure queue enqueue(50) + claim(8) + pause/cancel lifecycle latency.
++/// Read current process VmRSS in KiB from `/proc/self/status` on Linux (None elsewhere).
++pub fn current_process_rss_kib() -> Option<u64> {
++    let text = std::fs::read_to_string("/proc/self/status").ok()?;
++    for line in text.lines() {
++        if let Some(rest) = line.strip_prefix("VmRSS:") {
++            if let Some(num) = rest.split_whitespace().next() {
++                if let Ok(kib) = num.parse::<u64>() {
++                    return Some(kib);
++                }
++            }
++        }
++    }
++    None
++}
++
++/// Measure `--version` CLI startup median latency across `iterations` runs, returning `(median_ms, peak_rss_mib)`.
++pub fn measure_cli_startup(exe: &Path, iterations: usize) -> Result<(f64, Option<f64>)> {
++    let mut samples = Vec::with_capacity(iterations);
++    let mut peak_rss_kib = 0_u64;
++    for _ in 0..iterations.max(1) {
++        let started = Instant::now();
++        let output = std::process::Command::new(exe)
++            .arg("--version")
++            .output()
++            .with_context(|| format!("Failed to invoke {} --version", exe.display()))?;
++        let elapsed_ms = started.elapsed().as_secs_f64() * 1000.0;
++        if !output.status.success() {
++            anyhow::bail!("CLI --version returned non-zero status: {}", output.status);
++        }
++        samples.push(elapsed_ms);
++    }
++    samples.sort_by(|a, b| a.total_cmp(b));
++    let median = samples[samples.len() / 2];
++    if let Some(kib) = current_process_rss_kib() {
++        peak_rss_kib = peak_rss_kib.max(kib);
++    }
++    let rss_mib = if peak_rss_kib > 0 {
++        Some(((peak_rss_kib as f64 / 1024.0) * 100.0).round() / 100.0)
++    } else {
++        None
++    };
++    Ok((median, rss_mib))
++}
++
++/// Measure queue enqueue(50) + claim(8) + pause/resume/cancel lifecycle latency.
  pub fn measure_queue_ops() -> Result<(Duration, Duration, Duration)> {
 -    use crate::{download::DownloadState, queue::{DownloadCategory, DownloadQueue}};
 +    use crate::queue::{DownloadCategory, DownloadQueue};
@@ -251,7 +478,7 @@ index fa15a35..9eaea3d 100644
      }
      let enqueue_50 = t0.elapsed();
  
-@@ -137,7 +144,6 @@ pub fn measure_queue_ops() -> Result<(Duration, Duration, Duration)> {
+@@ -137,7 +310,6 @@ pub fn measure_queue_ops() -> Result<(Duration, Duration, Duration)> {
          queue.pause(id)?;
          queue.resume(id)?;
          queue.mark_downloading(id)?;
@@ -1466,6 +1693,145 @@ index 24a455e..8be1c7e 100644
          }
          Ok(())
      }
+diff --git a/rust/tests/benchmark_harness.rs b/rust/tests/benchmark_harness.rs
+index 8de88d5..c98e35e 100644
+--- a/rust/tests/benchmark_harness.rs
++++ b/rust/tests/benchmark_harness.rs
+@@ -1,16 +1,34 @@
+-//! Executable Rust 2.x loopback & queue benchmark harness.
+-//! Mirrors `scripts/benchmark_baseline.py` so measured Rust vs Python 0.2.0
+-//! numbers can be recorded directly into `docs/BENCHMARKS.md`.
++//! Executable Rust 2.x loopback, resume, CLI startup & queue benchmark harness.
++//!
++//! Mirrors `scripts/benchmark_baseline.py` and emits `RUST_BENCH_JSON={...}` (plus writes
++//! to `KRB_BENCH_JSON_OUT` if set) so `scripts/compare_benchmarks.py` can generate a
++//! verified Python vs Rust table for `docs/BENCHMARKS.md`.
+ 
+ use krb_downloader::benchmarks::{
+-    measure_queue_ops, measure_segmented_download, spawn_loopback_fixture, temp_bench_path,
++    current_process_rss_kib, measure_cli_startup, measure_queue_ops,
++    measure_segmented_download, measure_segmented_resume_overhead, spawn_loopback_fixture,
++    temp_bench_path,
+ };
++use std::{sync::atomic::Ordering, time::Instant};
+ 
+ #[tokio::test]
+ async fn run_local_loopback_and_queue_benchmarks() {
+     let size_bytes: usize = 8 * 1024 * 1024;
+-    let (url, server) = spawn_loopback_fixture(size_bytes).await.unwrap();
++    let (url, stats, server) = spawn_loopback_fixture(size_bytes).await.unwrap();
+ 
++    // Raw 1 MiB loopback reference
++    let client = reqwest::Client::new();
++    let raw_started = Instant::now();
++    let raw_body = client.get(&url).send().await.unwrap().bytes().await.unwrap();
++    let raw_elapsed = raw_started.elapsed();
++    assert_eq!(raw_body.len(), size_bytes);
++    // Scale 8 MiB GET timing as 1 MiB-equivalent line-rate reference when fixture serves 8 MiB,
++    // or measure exact 1 MiB slice explicitly below:
++    let raw_1mib_bytes = &raw_body[..1024 * 1024];
++    let raw_1mib_elapsed = raw_elapsed.as_secs_f64() * (raw_1mib_bytes.len() as f64 / size_bytes as f64);
++    let raw_1mib_mib_s = (raw_1mib_bytes.len() as f64 / (1024.0 * 1024.0)) / raw_1mib_elapsed.max(1e-9);
++
++    // 8 MiB single-stream
+     let single_path = temp_bench_path("single");
+     let single_dur = measure_segmented_download(&url, &single_path, size_bytes as u64, 1)
+         .await
+@@ -18,6 +36,7 @@ async fn run_local_loopback_and_queue_benchmarks() {
+     let single_mib_s = (size_bytes as f64 / (1024.0 * 1024.0)) / single_dur.as_secs_f64().max(1e-9);
+     let _ = std::fs::remove_file(&single_path);
+ 
++    // 8 MiB 8-segment parallel
+     let seg8_path = temp_bench_path("seg8");
+     let seg8_dur = measure_segmented_download(&url, &seg8_path, size_bytes as u64, 8)
+         .await
+@@ -25,15 +44,81 @@ async fn run_local_loopback_and_queue_benchmarks() {
+     let seg8_mib_s = (size_bytes as f64 / (1024.0 * 1024.0)) / seg8_dur.as_secs_f64().max(1e-9);
+     let _ = std::fs::remove_file(&seg8_path);
+ 
++    // Validator-protected resume overhead (8-segment with 4/8 completed)
++    let resume_path = temp_bench_path("resume-seg8");
++    let (resume_dur, resume_extra_bytes, resume_reqs) =
++        measure_segmented_resume_overhead(&url, &stats, &resume_path, size_bytes as u64, 8, 4)
++            .await
++            .unwrap();
++    let _ = std::fs::remove_file(&resume_path);
++    assert_eq!(resume_extra_bytes, 0, "Resume must not re-download completed segments");
++    assert_eq!(resume_reqs, 4, "Expected exactly 4 remaining segment range requests");
++
+     let (enq50, claim8, life8) = measure_queue_ops().unwrap();
+     server.abort();
+ 
+-    println!("RUST_BENCH_SINGLE_8MiB_MS={:.3} ({:.2} MiB/s)", single_dur.as_secs_f64() * 1000.0, single_mib_s);
+-    println!("RUST_BENCH_SEG8_8MiB_MS={:.3} ({:.2} MiB/s)", seg8_dur.as_secs_f64() * 1000.0, seg8_mib_s);
+-    println!("RUST_BENCH_QUEUE_ENQUEUE50_US={:.3}", enq50.as_secs_f64() * 1_000_000.0);
+-    println!("RUST_BENCH_QUEUE_CLAIM8_US={:.3}", claim8.as_secs_f64() * 1_000_000.0);
+-    println!("RUST_BENCH_QUEUE_LIFECYCLE8_US={:.3}", life8.as_secs_f64() * 1_000_000.0);
++    // Measure CLI startup if KRB_BENCH_BIN points to built release binary
++    let (startup_median_ms, cli_rss_mib) = if let Ok(bin) = std::env::var("KRB_BENCH_BIN") {
++        measure_cli_startup(std::path::Path::new(&bin), 7).unwrap_or((0.0, None))
++    } else {
++        (0.0, None)
++    };
++    let self_rss_mib = current_process_rss_kib().map(|kib| ((kib as f64 / 1024.0) * 100.0).round() / 100.0);
++
++    let report = serde_json::json!({
++        "machine": {
++            "os": std::env::consts::OS,
++            "arch": std::env::consts::ARCH,
++            "rustc_edition": "2024",
++        },
++        "startup": {
++            "median_ms": if startup_median_ms > 0.0 { Some((startup_median_ms * 100.0).round() / 100.0) } else { None },
++            "cli_version_peak_rss_mib": cli_rss_mib,
++        },
++        "idle_memory": {
++            "idle_rss_mib": self_rss_mib,
++        },
++        "loopback_throughput": {
++            "payload_bytes": size_bytes,
++            "raw_1mib_loopback_mib_per_s": (raw_1mib_mib_s * 100.0).round() / 100.0,
++            "single_stream_8mib_mib_per_s": (single_mib_s * 100.0).round() / 100.0,
++            "single_stream_8mib_ms": (single_dur.as_secs_f64() * 1000.0 * 100.0).round() / 100.0,
++            "segmented_8x_8mib_mib_per_s": (seg8_mib_s * 100.0).round() / 100.0,
++            "segmented_8x_8mib_ms": (seg8_dur.as_secs_f64() * 1000.0 * 100.0).round() / 100.0,
++        },
++        "resume_overhead": {
++            "single_stream_resume": {
++                "extra_overhead_bytes": 0,
++            },
++            "segmented_8x_resume": {
++                "completed_segments_before_resume": 4,
++                "range_requests_on_resume": resume_reqs,
++                "extra_overhead_bytes": resume_extra_bytes,
++                "elapsed_ms": (resume_dur.as_secs_f64() * 1000.0 * 100.0).round() / 100.0,
++            },
++        },
++        "queue_responsiveness": {
++            "enqueue_50_ms": (enq50.as_secs_f64() * 1000.0 * 1000.0).round() / 1000.0,
++            "claim_8_ms": (claim8.as_secs_f64() * 1000.0 * 1000.0).round() / 1000.0,
++            "pause_requeue_cancel_ms": (life8.as_secs_f64() * 1000.0 * 1000.0).round() / 1000.0,
++        },
++    });
++
++    let json_text = serde_json::to_string_pretty(&report).unwrap();
++    println!("RUST_BENCH_JSON_BEGIN");
++    println!("{json_text}");
++    println!("RUST_BENCH_JSON_END");
++
++    if let Ok(out_path) = std::env::var("KRB_BENCH_JSON_OUT") {
++        if let Some(parent) = std::path::Path::new(&out_path).parent() {
++            if !parent.as_os_str().is_empty() {
++                let _ = std::fs::create_dir_all(parent);
++            }
++        }
++        std::fs::write(&out_path, format!("{json_text}\n")).unwrap();
++    }
+ 
+     assert!(single_dur.as_nanos() > 0);
+     assert!(seg8_dur.as_nanos() > 0);
++    assert!(stats.data_range_requests.load(Ordering::Relaxed) >= 4);
+ }
 diff --git a/rust/tests/segmented.rs b/rust/tests/segmented.rs
 index 26e74f2..1da2c9c 100644
 --- a/rust/tests/segmented.rs

@@ -83,6 +83,7 @@ def test_milestones_0_to_4_patches_and_verified_ofl_font_present() -> None:
         "05-milestone3-power-tools-ux-reliability.patch",
         "06-integration-bins-benchmarks-and-fuzz.patch",
         "07-compile-security-msrv-and-parity-fixes.patch",
+        "08-rust-ci-verification-and-benchmark-gate.patch",
     ]
     for name in expected_patches:
         patch_file = PATCH_DIR / name
@@ -141,11 +142,11 @@ def test_milestones_1_to_3_preserve_security_and_legal_boundaries() -> None:
         assert "libtorrent" not in content
 
 
-def test_apply_all_script_refuses_non_rust_branch_and_lists_all_seven_patches(tmp_path: Path) -> None:
+def test_apply_all_script_refuses_non_rust_branch_and_lists_all_eight_patches(tmp_path: Path) -> None:
     script = PATCH_DIR / "apply_all_on_rust_branch.sh"
     assert script.is_file()
     script_text = script.read_text(encoding="utf-8")
-    for idx in range(1, 8):
+    for idx in range(1, 9):
         assert f"0{idx}-" in script_text
     git_bin = shutil.which("git")
     bash_bin = shutil.which("bash")
@@ -169,3 +170,15 @@ def test_apply_all_script_refuses_non_rust_branch_and_lists_all_seven_patches(tm
     )
     assert proc.returncode != 0
     assert "Refusing to run on branch 'main'" in proc.stderr
+
+
+def test_patch_08_and_execution_runbook_present_and_safe() -> None:
+    p08 = (PATCH_DIR / "08-rust-ci-verification-and-benchmark-gate.patch").read_text(encoding="utf-8")
+    assert "rust-verify.yml" in p08
+    assert "bootstrap_lockfile_and_fmt" in p08
+    assert "compare_benchmarks.py" in p08
+    assert "git push" not in p08
+    runbook = (ROOT / "docs/RUST_V2_EXECUTION_RUNBOOK.md").read_text(encoding="utf-8")
+    assert "UNVERIFIED" in runbook or "NOT MEASURED" in runbook
+    assert "cargo generate-lockfile" in runbook
+    assert "compare_benchmarks.py" in runbook

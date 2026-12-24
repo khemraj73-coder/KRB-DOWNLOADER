@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Safely apply ALL prepared KRB DOWNLOADER Rust 2.x patches (Milestones 0-4 + compile/MSRV/security fixes)
+# Safely apply ALL prepared KRB DOWNLOADER Rust 2.x patches (Milestones 0-4 + compile/MSRV/security fixes + CI verification & benchmark gate)
 # onto branch `rust-v2-rewrite`.
 #
 # Usage:
 #   ./docs/rust-v2-patches/apply_all_on_rust_branch.sh            # Dry-run check only (default)
-#   ./docs/rust-v2-patches/apply_all_on_rust_branch.sh --apply    # Apply patches 01..07 + cargo-deny.toml
+#   ./docs/rust-v2-patches/apply_all_on_rust_branch.sh --apply    # Apply patches 01..08 + cargo-deny.toml
 
 set -euo pipefail
 
@@ -41,6 +41,7 @@ PATCHES=(
   "$SCRIPT_DIR/05-milestone3-power-tools-ux-reliability.patch"
   "$SCRIPT_DIR/06-integration-bins-benchmarks-and-fuzz.patch"
   "$SCRIPT_DIR/07-compile-security-msrv-and-parity-fixes.patch"
+  "$SCRIPT_DIR/08-rust-ci-verification-and-benchmark-gate.patch"
 )
 DENY_SRC="$SCRIPT_DIR/cargo-deny.toml"
 DENY_DST="rust/deny.toml"
@@ -52,12 +53,13 @@ for p in "${PATCHES[@]}"; do
   echo "  OK: $(basename "$p")"
 done
 echo "  OK: $(basename "$DENY_SRC") -> $DENY_DST"
-echo "  OK: rust/Cargo.toml dependencies (including pure-Rust keyring/rustls/suppaftp/tokio-sync/windows-sys) are applied by patch 07."
+echo "  OK: rust/Cargo.toml dependencies & default-run (applied by patch 07)"
+echo "  OK: .github/workflows/rust-verify.yml CI verification & benchmark gate (applied by patch 08)"
 echo "  REF: $(basename "$ADDITIONS")"
 
 if [[ "$MODE" == "dry-run" ]]; then
   echo ""
-  echo "Dry-run check succeeded for all 7 patches (Milestones 0-4 + compile/security/MSRV fixes). Re-run with --apply to apply onto '$CURRENT_BRANCH'."
+  echo "Dry-run check succeeded for all 8 patches (Milestones 0-4 + compile/security/MSRV fixes + CI verification/benchmark gate). Re-run with --apply to apply onto '$CURRENT_BRANCH'."
   exit 0
 fi
 
@@ -67,9 +69,19 @@ done
 cp "$DENY_SRC" "$DENY_DST"
 
 echo ""
-echo "Applied all 7 patches and rust/deny.toml successfully onto '$CURRENT_BRANCH'. Next verification steps (requires Rust 1.85.1+):"
-echo "  1. cd rust && cargo generate-lockfile && cargo fmt --all -- --check"
-echo "  2. cargo clippy --locked --all-targets -- -D warnings"
-echo "  3. cargo test --locked --all-targets"
-echo "  4. cargo audit --file Cargo.lock"
-echo "  5. cargo deny --locked --config deny.toml check licenses bans sources"
+echo "Applied all 8 patches and rust/deny.toml successfully onto '$CURRENT_BRANCH'."
+echo "Next Step 4 verification steps (requires Rust 1.85.1+):"
+echo "  Option A (local Rust 1.85.1+ checkout):"
+echo "    1. cd rust && cargo generate-lockfile && cargo fmt --all"
+echo "    2. cargo clippy --locked --all-targets -- -D warnings"
+echo "    3. cargo test --locked --all-targets"
+echo "    4. cargo audit --file Cargo.lock"
+echo "    5. cargo deny --locked --config deny.toml check licenses bans sources"
+echo "    6. KRB_BENCH_BIN=\$(pwd)/target/release/krb-downloader KRB_BENCH_JSON_OUT=rust-benchmark.json cargo test --locked --release --test benchmark_harness -- --nocapture"
+echo "    7. python3 ../scripts/benchmark_baseline.py --json > python-baseline.json"
+echo "    8. python3 ../scripts/compare_benchmarks.py --python-json python-baseline.json --rust-json rust-benchmark.json"
+echo ""
+echo "  Option B (GitHub Actions 1-click on rust-v2-rewrite after merging PR #3 scripts):"
+echo "    1. Push applied patches to rust-v2-rewrite."
+echo "    2. Run workflow 'Rust 2.x Verification & Benchmark Gate' with bootstrap_lockfile_and_fmt=true."
+echo "    3. Commit the generated rust/Cargo.lock and formatting patch, then run the workflow with bootstrap_lockfile_and_fmt=false."

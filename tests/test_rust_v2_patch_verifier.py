@@ -183,3 +183,38 @@ def test_cargo_additions_toml_uses_verified_pure_rust_features() -> None:
     assert deps["rustls"]["default-features"] is False
     assert "ring" in deps["rustls"]["features"]
     assert "aws_lc_rs" not in deps["rustls"]["features"]
+
+
+def test_patch_07_default_run_and_benchmark_json_output_present() -> None:
+    p07 = (PATCH_DIR / "07-compile-security-msrv-and-parity-fixes.patch").read_text(encoding="utf-8")
+    assert 'default-run = "krb-downloader"' in p07
+    assert "RUST_BENCH_JSON_BEGIN" in p07
+    assert "measure_segmented_resume_overhead" in p07
+    assert "measure_cli_startup" in p07
+
+
+def test_patch_08_enforces_sha_pins_read_only_permissions_and_zero_git_push() -> None:
+    p08 = (PATCH_DIR / "08-rust-ci-verification-and-benchmark-gate.patch").read_text(encoding="utf-8")
+    added_lines = [
+        line[1:]
+        for line in p08.splitlines()
+        if line.startswith("+") and not line.startswith("+++") and not line[1:].lstrip().startswith("#")
+    ]
+    added_text = "\n".join(added_lines)
+    assert "git push" not in added_text
+    assert "bootstrap_lockfile_and_fmt" in added_text
+    assert "cargo clippy --locked --all-targets -- -D warnings" in added_text
+    assert "cargo test --locked --all-targets" in added_text
+    assert "cargo audit --file Cargo.lock" in added_text
+    assert "cargo deny --locked --config deny.toml" in added_text
+    assert "compare_benchmarks.py" in added_text
+    assert "benchmark_harness" in added_text
+    sha_ref = re.compile(r"^[^@]+@[0-9a-f]{40}$")
+    uses_refs = [
+        line.split("uses:", 1)[1].strip().split()[0]
+        for line in added_lines
+        if "uses:" in line
+    ]
+    assert uses_refs
+    for ref in uses_refs:
+        assert sha_ref.match(ref), f"Unpinned action in patch 08: {ref}"

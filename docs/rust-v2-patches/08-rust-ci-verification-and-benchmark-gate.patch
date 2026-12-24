@@ -1,0 +1,287 @@
+diff --git a/.github/workflows/rust-verify.yml b/.github/workflows/rust-verify.yml
+new file mode 100644
+index 0000000..afec809
+--- /dev/null
++++ b/.github/workflows/rust-verify.yml
+@@ -0,0 +1,269 @@
++name: Rust 2.x Verification & Benchmark Gate
++
++on:
++  push:
++    branches: [rust-v2-rewrite]
++    paths:
++      - "rust/**"
++      - "scripts/compare_benchmarks.py"
++      - ".github/workflows/rust-verify.yml"
++  pull_request:
++    branches: [main]
++    paths:
++      - "rust/**"
++      - "scripts/compare_benchmarks.py"
++      - ".github/workflows/rust-verify.yml"
++  workflow_dispatch:
++    inputs:
++      bootstrap_lockfile_and_fmt:
++        description: "Generate refreshed rust/Cargo.lock and rustfmt patch as downloadable artifacts (never pushes to git)"
++        required: false
++        default: false
++        type: boolean
++
++permissions:
++  contents: read
++
++concurrency:
++  group: rust-verify-${{ github.event.pull_request.head.ref || github.ref_name }}-${{ github.event_name }}
++  cancel-in-progress: false
++
++jobs:
++  bootstrap-lockfile-and-fmt:
++    if: ${{ github.event_name == 'workflow_dispatch' && inputs.bootstrap_lockfile_and_fmt }}
++    runs-on: ubuntu-latest
++    timeout-minutes: 15
++    permissions:
++      contents: read
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
++        with:
++          toolchain: "1.85.1"
++          components: rustfmt
++      - name: Generate Cargo.lock and apply rustfmt in ephemeral CI workspace
++        shell: bash
++        working-directory: rust
++        run: |
++          set -euo pipefail
++          cargo generate-lockfile
++          cargo fmt --all
++          cd ..
++          git diff -- rust/Cargo.lock > rust-lockfile.patch || true
++          git diff -- 'rust/**/*.rs' > rustfmt.patch || true
++          ls -la rust-lockfile.patch rustfmt.patch
++      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
++        with:
++          name: rust-bootstrap-lockfile-and-fmt
++          path: |
++            rust/Cargo.lock
++            rust-lockfile.patch
++            rustfmt.patch
++          if-no-files-found: error
++          retention-days: 14
++
++  lint-and-clippy:
++    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.bootstrap_lockfile_and_fmt }}
++    runs-on: ubuntu-latest
++    timeout-minutes: 25
++    permissions:
++      contents: read
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++      - name: Install pure-Rust X11/OpenGL build headers (no OpenSSL, no C libdbus, no GTK3)
++        run: |
++          sudo apt-get update
++          sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
++      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
++        with:
++          toolchain: "1.85.1"
++          components: rustfmt, clippy
++      - uses: Swatinem/rust-cache@f13886b937689c021905a6b90929199931d60db1 # v2.8.1
++        with:
++          workspaces: rust -> rust
++      - name: Verify Cargo.lock matches Cargo.toml
++        shell: bash
++        working-directory: rust
++        run: |
++          set -euo pipefail
++          cp Cargo.lock Cargo.lock.orig
++          cargo generate-lockfile
++          if ! diff -u Cargo.lock.orig Cargo.lock; then
++            echo "::error::rust/Cargo.lock is stale relative to rust/Cargo.toml. Run cargo generate-lockfile locally or trigger workflow_dispatch with bootstrap_lockfile_and_fmt=true and commit the refreshed Cargo.lock."
++            exit 1
++          fi
++      - name: Check formatting
++        working-directory: rust
++        run: cargo fmt --all -- --check
++      - name: Run Clippy with warnings denied
++        working-directory: rust
++        run: cargo clippy --locked --all-targets -- -D warnings
++
++  test-and-smoke:
++    needs: lint-and-clippy
++    strategy:
++      fail-fast: false
++      matrix:
++        os: [ubuntu-latest, windows-latest, macos-15-intel]
++    runs-on: ${{ matrix.os }}
++    timeout-minutes: 30
++    permissions:
++      contents: read
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++      - name: Install pure-Rust X11/OpenGL build headers (Linux only)
++        if: runner.os == 'Linux'
++        run: |
++          sudo apt-get update
++          sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
++      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
++        with:
++          toolchain: "1.85.1"
++      - uses: Swatinem/rust-cache@f13886b937689c021905a6b90929199931d60db1 # v2.8.1
++        with:
++          workspaces: rust -> rust
++      - name: Run all unit and integration tests
++        working-directory: rust
++        run: cargo test --locked --all-targets
++      - name: Build release binaries and smoke-test all 5 CLI entry points
++        shell: bash
++        working-directory: rust
++        run: |
++          set -euo pipefail
++          cargo build --locked --release
++          EXT=""
++          if [[ "${{ runner.os }}" == "Windows" ]]; then EXT=".exe"; fi
++          BIN_DIR="target/release"
++          "$BIN_DIR/krb-downloader${EXT}" --help
++          "$BIN_DIR/krb-downloader-hls${EXT}" --help
++          "$BIN_DIR/krb-downloader-ftp${EXT}" --help
++          "$BIN_DIR/krb-downloader-media${EXT}" --help
++          "$BIN_DIR/krb-import-python${EXT}" --help
++
++  security-and-fuzz:
++    needs: lint-and-clippy
++    runs-on: ubuntu-latest
++    timeout-minutes: 25
++    permissions:
++      contents: read
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++      - name: Install pure-Rust X11/OpenGL build headers
++        run: |
++          sudo apt-get update
++          sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
++      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
++        with:
++          toolchain: "1.85.1"
++      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
++        with:
++          tool: cargo-audit,cargo-deny
++      - name: Run cargo audit
++        working-directory: rust
++        run: cargo audit --file Cargo.lock
++      - name: Run cargo deny (licenses, bans, sources)
++        working-directory: rust
++        run: cargo deny --locked --config deny.toml check licenses bans sources
++      - name: Verify fuzz targets compile against krb-downloader
++        shell: bash
++        run: |
++          set -euo pipefail
++          rustup toolchain install nightly --profile minimal
++          (cd fuzz && cargo +nightly check)
++
++  benchmarks-and-compare:
++    needs: lint-and-clippy
++    runs-on: ubuntu-latest
++    timeout-minutes: 25
++    permissions:
++      contents: read
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
++        with:
++          python-version: "3.12"
++      - name: Install pure-Rust X11/OpenGL build headers
++        run: |
++          sudo apt-get update
++          sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
++      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
++        with:
++          toolchain: "1.85.1"
++      - uses: Swatinem/rust-cache@f13886b937689c021905a6b90929199931d60db1 # v2.8.1
++        with:
++          workspaces: rust -> rust
++      - name: Build release binary and run Rust benchmark harness on this machine
++        shell: bash
++        working-directory: rust
++        run: |
++          set -euo pipefail
++          cargo build --locked --release --bin krb-downloader
++          BIN="$(pwd)/target/release/krb-downloader"
++          KRB_BENCH_BIN="$BIN" KRB_BENCH_JSON_OUT="$(pwd)/../rust-benchmark.json" cargo test --locked --release --test benchmark_harness -- --nocapture
++      - name: Run Python 0.2.0 baseline on the exact same machine and compare
++        shell: bash
++        run: |
++          set -euo pipefail
++          python3 scripts/benchmark_baseline.py --json > python-baseline.json
++          python3 scripts/compare_benchmarks.py --python-json python-baseline.json --rust-json rust-benchmark.json --out-json comparison.json --out-md BENCHMARKS-comparison.md >> "$GITHUB_STEP_SUMMARY"
++      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
++        with:
++          name: rust-benchmark-results
++          path: |
++            python-baseline.json
++            rust-benchmark.json
++            comparison.json
++            BENCHMARKS-comparison.md
++          if-no-files-found: error
++          retention-days: 30
++
++  windows-installer-verify:
++    needs: lint-and-clippy
++    runs-on: windows-latest
++    timeout-minutes: 30
++    permissions:
++      contents: read
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++        with:
++          persist-credentials: false
++      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
++        with:
++          toolchain: "1.85.1"
++          targets: x86_64-pc-windows-msvc
++      - uses: Swatinem/rust-cache@f13886b937689c021905a6b90929199931d60db1 # v2.8.1
++        with:
++          workspaces: rust -> rust
++      - name: Build all 4 Rust Windows x64 binaries
++        working-directory: rust
++        run: cargo build --locked --release --target x86_64-pc-windows-msvc
++      - name: Install Inno Setup and compile Windows installer
++        shell: pwsh
++        working-directory: rust
++        run: |
++          choco install innosetup --no-progress -y
++          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=2.0.0-alpha.1" "installer\windows.iss"
++          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
++          $installers = @(Get-ChildItem dist -Filter "KRB-DOWNLOADER-Setup-*.exe")
++          if ($installers.Count -lt 1) { throw "Expected KRB-DOWNLOADER-Setup-*.exe not found" }
++          Get-ChildItem dist -Filter "*.exe" | Get-FileHash -Algorithm SHA256 |
++            ForEach-Object { "$($_.Hash.ToLower())  $([IO.Path]::GetFileName($_.Path))" } |
++            Set-Content dist\SHA256SUMS.txt -Encoding ascii
++      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
++        with:
++          name: KRB-DOWNLOADER-Windows-x64-Verify
++          path: |
++            rust/dist/*.exe
++            rust/dist/SHA256SUMS.txt
++          if-no-files-found: error
++          retention-days: 14
+diff --git a/.github/workflows/rust.yml b/.github/workflows/rust.yml
+index f9aebf3..c0c90d2 100644
+--- a/.github/workflows/rust.yml
++++ b/.github/workflows/rust.yml
+@@ -18,6 +18,7 @@ on:
+       - ".github/workflows/rust.yml"
+       - ".github/workflows/windows-installer.yml"
+       - ".github/workflows/rust-release.yml"
++  workflow_dispatch:
+ 
+ concurrency:
+   group: rust-rewrite-${{ github.event.pull_request.head.ref || github.ref_name }}-${{ github.event_name }}
