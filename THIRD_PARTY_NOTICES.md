@@ -10,7 +10,7 @@ The core engine and CLI use only the Python standard library (PSF License) and h
 | CustomTkinter | MIT | https://github.com/TomSchimansky/CustomTkinter | Optional desktop UI (6.0.0 metadata also carries CC0-1.0 public-domain dedication) |
 | darkdetect | BSD-3-Clause | https://github.com/albertosottile/darkdetect | Optional GUI appearance detection dependency |
 | packaging | Apache-2.0 OR BSD-2-Clause | https://github.com/pypa/packaging | Transitive GUI runtime and build metadata helper |
-| cx-Freeze | PSF | https://github.com/marcelotduarte/cx_Freeze | Windows application packaging (build only; pulls in freeze-core MIT and packaging on Windows) |
+| cx-Freeze | PSF | https://github.com/marcelotduarte/cx_Freeze | Windows application packaging (build only; pulls in freeze-core MIT, packaging, and Windows build tools lief Apache-2.0, striprtf BSD-3-Clause, python-msilib, and cabarchive LGPL-2.1-or-later — none of these build-only tools are bundled into `KRB DOWNLOADER.exe` or the Inno Setup installer) |
 | freeze-core | MIT | https://github.com/marcelotduarte/freeze-core | Transitive cx-Freeze build backend (build only) |
 | wheel | MIT | https://github.com/pypa/wheel | Build-time wheel packaging helper (build only) |
 | setuptools | MIT | https://github.com/pypa/setuptools | Build backend (build only) |

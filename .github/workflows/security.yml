@@ -55,15 +55,22 @@ jobs:
       - name: Audit installed direct and transitive dependencies
         shell: bash
         run: |
-          set +e
-          output=$(python -m pip_audit --skip-editable --desc 2>&1)
-          status=$?
-          printf '%s\n' "$output"
-          if [ "$status" -ne 0 ]; then
-            summary=$(printf '%s' "$output" | tr '\r\n' ' ' | cut -c1-500)
-            echo "::error::pip-audit failed (exit $status): $summary"
-            exit "$status"
-          fi
+          python - <<'PY'
+          import subprocess, sys
+          proc = subprocess.run(
+              [sys.executable, "-m", "pip_audit", "--skip-editable", "--desc"],
+              capture_output=True,
+              text=True,
+              check=False,
+          )
+          combined = (proc.stdout + "\n" + proc.stderr).strip()
+          print(combined)
+          if proc.returncode != 0:
+              clean = " | ".join(line.strip() for line in combined.splitlines() if line.strip())
+              clean = clean.replace("%", "%25")[:800]
+              print(f"::error::pip-audit failed (rc={proc.returncode}): {clean}")
+              sys.exit(proc.returncode)
+          PY
           python -m pip_audit --skip-editable --desc --format=markdown >> "$GITHUB_STEP_SUMMARY"
           python -m pip_audit --skip-editable --format=cyclonedx-json --output Output/sbom.cdx.json
       - name: Generate dependency and licence inventory

@@ -16,6 +16,7 @@ RUNTIME_CORE_DEPS: set[str] = set()
 RUNTIME_GUI_ROOTS = {"customtkinter", "darkdetect", "packaging"}
 BUILD_ROOTS = {"cx-freeze", "freeze-core", "wheel", "setuptools"}
 LINUX_BUILD_ONLY_TOOLS = {"patchelf"}  # Pulled only by cx-Freeze on Linux, never installed/bundled on Windows.
+WINDOWS_BUILD_ONLY_TOOLS = {"cabarchive", "lief", "python-msilib", "striprtf"}  # Pulled only by cx-Freeze/freeze-core on Windows, never bundled in Inno Setup installer.
 DEV_ROOTS = {"pytest", "ruff", "iniconfig", "pluggy", "pygments"}
 CI_AUDIT_ROOTS = {
     "pip-audit",
@@ -47,7 +48,7 @@ CI_AUDIT_ROOTS = {
 PROJECT_NAMES = {"krb-downloader"}
 
 FORBIDDEN_BUNDLED_LICENCE_RE = re.compile(r"\b(?:A?L?GPL|LGPL)\b", re.IGNORECASE)
-NON_BUNDLED_SCOPES = {"project", "ci-audit", "build-linux-only"}
+NON_BUNDLED_SCOPES = {"project", "ci-audit", "build-linux-only", "build-windows-only"}
 
 
 def _normalise_name(name: str) -> str:
@@ -81,6 +82,8 @@ def classify_package(name: str) -> str:
         return "build"
     if normalised in LINUX_BUILD_ONLY_TOOLS and sys.platform != "win32":
         return "build-linux-only"
+    if normalised in WINDOWS_BUILD_ONLY_TOOLS and sys.platform == "win32":
+        return "build-windows-only"
     if normalised in DEV_ROOTS:
         return "dev"
     if normalised in CI_AUDIT_ROOTS:

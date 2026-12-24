@@ -73,6 +73,9 @@ def test_dependency_licence_classifier_enforces_no_gpl_bundles():
     assert audit_dependencies.is_forbidden_bundled_licence("MIT", "runtime-gui") is False
     assert audit_dependencies.is_forbidden_bundled_licence("Apache-2.0 OR BSD-2-Clause", "runtime-gui") is False
     assert audit_dependencies.is_forbidden_bundled_licence("GPL-3.0-or-later", "build-linux-only") is False
+    assert audit_dependencies.is_forbidden_bundled_licence("LGPL-2.1-or-later", "build-windows-only") is False
+    assert audit_dependencies.is_forbidden_bundled_licence("LGPL-2.1-or-later", "build") is True
+    assert audit_dependencies.is_forbidden_bundled_licence("LGPL-2.1-or-later", "runtime-gui") is True
     assert audit_dependencies.is_forbidden_bundled_licence("MPL-2.0", "ci-audit") is False
 
 
