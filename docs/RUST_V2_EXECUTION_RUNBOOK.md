@@ -63,6 +63,16 @@ Always run dry-run verification first, then apply:
 ./docs/rust-v2-patches/apply_all_on_rust_branch.sh --apply
 ```
 
+Alternatively, use the 1-command stdlib gate runner `scripts/run_rust_v2_gates.py` (never runs `git push`, refuses `--apply-patches` off `rust-v2-rewrite`, and honestly records missing tools as `UNAVAILABLE` / `NOT MEASURED`):
+
+```bash
+# Inspect environment & planned gates safely without modifying anything
+python3 scripts/run_rust_v2_gates.py --dry-run
+
+# On rust-v2-rewrite with Rust 1.85.1+: apply 01..08, regenerate Cargo.lock, run fmt/clippy/test/smoke/audit/deny/fuzz/benchmarks
+python3 scripts/run_rust_v2_gates.py --apply-patches --out-json rust-v2-report.json --out-md rust-v2-report.md
+```
+
 ---
 
 ## 4. Resolving the Stale `rust/Cargo.lock` & Formatting
@@ -190,6 +200,16 @@ python3 scripts/compare_benchmarks.py \
 ---
 
 ## 8. Rust 2.x Release Promotion Gate
+
+Before promoting Rust 2.x, run the repository parity & schema compatibility checks alongside the Rust gates:
+
+```bash
+python3 scripts/check_parity_matrix.py
+python3 scripts/verify_python_migration_compat.py
+python3 scripts/verify_local_protocols.py
+```
+
+See `docs/RUST_PARITY_MATRIX.md` for the complete Python `0.2.0` -> Rust `2.0.0-alpha.1` feature inventory and manual QA mapping.
 
 Do **not** replace the Python `0.2.0` `main` release or mark Draft PR #2 ready until ALL of the following are genuinely verified:
 

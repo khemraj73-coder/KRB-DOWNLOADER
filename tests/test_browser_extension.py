@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import shutil
+import subprocess
 
 import krb_downloader
 
@@ -40,3 +42,17 @@ def test_options_page_displays_exact_origin_and_enforces_minimum_token_length() 
     assert "new URL(chrome.runtime.getURL(\"\")).origin" in opts
     assert "token.length < 32" in opts
     assert "chrome.storage.local.set({ token })" in opts
+
+
+def test_browser_extension_javascript_syntax_validates_when_node_available() -> None:
+    node_bin = shutil.which("node")
+    if not node_bin:
+        return
+    for js_file in ("background.js", "options.js"):
+        proc = subprocess.run(  # noqa: S603
+            [node_bin, "--check", str(EXT_DIR / js_file)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, f"node --check failed on {js_file}: {proc.stderr}"

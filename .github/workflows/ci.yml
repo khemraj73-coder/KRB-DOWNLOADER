@@ -31,6 +31,11 @@ jobs:
       - run: python scripts/check_licenses.py
       - run: python scripts/check_docs.py
       - run: python scripts/check_workflows.py
+      - run: python scripts/check_parity_matrix.py
+      - name: Validate browser extension JavaScript syntax
+        run: |
+          node --check browser-extension/background.js
+          node --check browser-extension/options.js
       - name: Verify CLI entry point
         run: |
           python -m krb_downloader --version
