@@ -57,7 +57,6 @@ jobs:
         run: |
           mkdir -p Output
           set +e
-          python -m pip list > Output/pip-list.txt 2>&1
           python -m pip_audit --skip-editable --desc > Output/pip-audit.log 2>&1
           rc=$?
           cat Output/pip-audit.log
@@ -74,10 +73,8 @@ jobs:
         if: always()
         with:
           name: KRB-DOWNLOADER-Dependency-Inventory
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 30
           path: |
             Output/dependency-inventory.json
             Output/sbom.cdx.json
-            Output/pip-audit.log
-            Output/pip-list.txt

@@ -33,9 +33,12 @@ The following supply-chain, CI and security improvements are implemented on this
 - Enabled Ruff Bandit security rules (`S`) in `pyproject.toml` with documented inline justifications for audited `S310`/`S321` protocol boundaries and test-scoped ignores.
 - Added `"packaging"` to `freeze.py` packages because `customtkinter 6.0.0` and `cx-Freeze 8.8.0` depend on `packaging`.
 - Updated `THIRD_PARTY_NOTICES.md` and `scripts/check_licenses.py` to document direct, transitive and SHA-pinned CI action licences and explicitly reject `GPL`/`LGPL`/`AGPL` licence labels.
-- Added `scripts/audit_dependencies.py` to generate a JSON dependency/licence inventory and enforce the no-GPL/LGPL bundle policy (accounting transparently for Linux-only `cx-Freeze` helper `patchelf`, which is never installed or bundled on Windows).
+- Added `scripts/audit_dependencies.py` to generate a JSON dependency/licence inventory and enforce the no-GPL/LGPL bundle policy (accounting transparently for Linux-only `cx-Freeze` helper `patchelf` and Windows-only `cx-Freeze`/`freeze-core` build tools `cabarchive` [`LGPL-2.1-or-later`], `lief`, `python-msilib` and `striprtf`, none of which are bundled into `KRB DOWNLOADER.exe` or the Inno Setup installer).
 - Added `scripts/check_workflows.py` to enforce YAML validity, SHA-pinned actions, no deprecated `@v4` actions, explicit `permissions:`, job `timeout-minutes`, required CI/security gates, and Dependabot coverage.
-- Added deterministic local tests in `tests/test_ci_and_supply_chain.py` and updated `build.bat` to upgrade `pip`, run `pip check`, and run licence/doc checks before freezing.
+- Added deterministic local tests in `tests/test_ci_and_supply_chain.py` (preserving `os.environ` such as `SystemRoot` in subprocess tests for Windows compatibility) and updated `build.bat` to upgrade `pip`, run `pip check`, and run licence/doc checks before freezing.
+- Verified on GitHub Actions (commit `9ae41dc`, PR #3):
+  - CI push run `51527666085` and PR run `51527676078` all passed: `headless-install`, Python 3.12–3.15 test/lint/licence/doc/workflow suites, and `windows-build` (pytest, Ruff, licence/doc/workflow checks, `cx-Freeze` build, bundled locale/theme verification, strict dependency-licence inventory, Inno Setup 6 installer build, SHA-256 checksum self-verification and `KRB-DOWNLOADER-Windows-CI` artifact upload).
+  - Security audit push run `51527666033` and PR run `51527676084` all passed: CodeQL `security-extended` analysis, Ruff Bandit (`S`), notice/workflow checks, `pip-audit --skip-editable --desc`, CycloneDX SBOM generation and `KRB-DOWNLOADER-Dependency-Inventory` artifact upload.
 
 ## 3. Audit of Draft PR #2 (`rust-v2-rewrite`)
 
