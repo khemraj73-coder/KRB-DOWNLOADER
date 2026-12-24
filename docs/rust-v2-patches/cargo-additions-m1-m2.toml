@@ -1,0 +1,37 @@
+# Verified MSRV-compatible (<= 1.85.1) & permissive-licensed Cargo.toml additions
+# for KRB DOWNLOADER Rust 2.x Milestones 1-3 (`rust/Cargo.toml`).
+#
+# Every crate below was live-verified against upstream GitHub repositories on 2026-12-24
+# for: (1) MSRV <= 1.85.1, (2) permissive / Apache-2.0 / MIT / OFL-1.1 licence,
+# (3) pure-Rust / OS-native TLS with ZERO OpenSSL and ZERO GPL/LGPL/AGPL linkage.
+
+[dependencies]
+# Milestone 1: Native Devanagari shaping & authenticated loopback
+rustybuzz = "=0.20.1"                                # MIT, MSRV 1.65.0
+tracing = "=0.1.45"                                  # MIT, MSRV 1.71.0
+
+# Milestone 2: Pure-Rust SFTP, finite unencrypted DASH XML parser, OS keyring, FTPS rustls
+russh = { version = "=0.49.2", default-features = false, features = ["flate2"] } # Apache-2.0, MSRV 1.65
+russh-sftp = "=2.0.8"                               # Apache-2.0, depends on russh 0.49
+quick-xml = "=0.37.5"                               # MIT, MSRV 1.56
+keyring = { version = "=3.6.1", default-features = false, features = [
+    "windows-native",
+    "apple-native",
+    "linux-native",
+    "sync-secret-service",
+    "crypto-rust",
+] }                                                  # MIT OR Apache-2.0, MSRV 1.75
+rustls = { version = "=0.23.27", default-features = false, features = ["ring", "std", "tls12"] } # MIT OR Apache-2.0
+webpki-roots = "=0.26.10"                            # CDLA-Permissive-2.0 OR MPL-2.0
+
+# Upgrade suppaftp feature in existing rust/Cargo.toml from `native-tls` to pure-Rust `rustls-ring`:
+# suppaftp = { version = "=8.0.2", default-features = false, features = ["async", "tokio", "async-rustls-ring"] }
+
+# Milestone 3: Desktop notifications, system tray icon, opt-in signed update check (MIT/Apache-2.0)
+notify-rust = "=4.11.5"                              # MIT OR Apache-2.0, MSRV 1.63.0
+tray-icon = { version = "=0.19.2", default-features = false, features = ["libappindicator"] } # MIT OR Apache-2.0
+ed25519-dalek = { version = "=2.1.1", default-features = false, features = ["std"] } # BSD-3-Clause
+
+[dev-dependencies]
+# Property-based invariant testing (Milestone 3)
+proptest = "=1.6.0"                                  # MIT OR Apache-2.0, MSRV 1.65

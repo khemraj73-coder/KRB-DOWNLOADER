@@ -54,6 +54,7 @@ deny = [
     # Prevent accidental reintroduction of native OpenSSL into the Rust downloader stack.
     { name = "openssl-sys" },
     { name = "openssl" },
+    { name = "native-tls" },
 ]
 skip = []
 skip-tree = []

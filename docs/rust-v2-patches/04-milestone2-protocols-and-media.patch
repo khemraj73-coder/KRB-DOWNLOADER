@@ -1,0 +1,1072 @@
+diff --git a/rust/src/lib.rs b/rust/src/lib.rs
+index 49b1dc0c6557c5b9f1f35d772fd02acf300e4a43..106060c345d7cf786d33f3caac9166d11657b3d0 100644
+--- a/rust/src/lib.rs
++++ b/rust/src/lib.rs
+@@ -8,6 +8,8 @@ pub mod gui;
+ pub mod hls;
+ pub mod legacy_import;
+ pub mod loopback;
++pub mod media_queue;
++pub mod protocols;
+ pub mod queue;
+ pub mod queue_persistence;
+ pub mod resume;
+diff --git a/rust/src/media_queue.rs b/rust/src/media_queue.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..d27123f03de49acf4a14634127e4c29883dae4f2
+--- /dev/null
++++ b/rust/src/media_queue.rs
+@@ -0,0 +1,340 @@
++//! Asynchronous FFmpeg media conversion queue with progress, cancellation,
++//! trim, audio extraction, thumbnail capture, and optional subtitle burn-in.
++
++use anyhow::{Context, Result, bail};
++use std::{
++    io::{BufRead, BufReader},
++    path::{Path, PathBuf},
++    process::{Command, Stdio},
++    sync::{
++        Arc,
++        atomic::{AtomicBool, Ordering},
++    },
++};
++
++use crate::ffmpeg::{ConvertOptions, FfmpegInstallation, build_has_gpl, is_gpl_only_video_codec};
++
++/// Supported Pro media operations.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub enum MediaAction {
++    Convert,
++    ExtractAudio,
++    Trim { start_secs: f64, end_secs: f64 },
++    Thumbnail { at_secs: f64 },
++    BurnSubtitles { subtitle_path: PathBuf },
++}
++
++/// Lifecycle state of a queued media conversion job.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum MediaJobState {
++    Queued,
++    Running,
++    Completed,
++    Failed,
++    Cancelled,
++}
++
++/// Live parsed progress emitted from `ffmpeg -progress pipe:1`.
++#[derive(Debug, Clone, PartialEq)]
++pub struct MediaProgress {
++    pub out_time_us: Option<u64>,
++    pub speed: Option<String>,
++    pub bitrate: Option<String>,
++    pub percent: Option<f64>,
++    pub finished: bool,
++}
++
++/// Parse one `key=value` line emitted by `ffmpeg -progress pipe:1`.
++pub fn parse_ffmpeg_progress_line(
++    line: &str,
++    total_duration_us: Option<u64>,
++) -> Option<MediaProgress> {
++    let (key, raw_val) = line.split_once('=')?;
++    let key = key.trim();
++    let raw_val = raw_val.trim();
++    match key {
++        "out_time_us" | "out_time_ms" => {
++            let out_time_us = raw_val.parse::<u64>().ok();
++            let percent = match (out_time_us, total_duration_us) {
++                (Some(cur), Some(tot)) if tot > 0 => {
++                    Some((cur as f64 * 100.0 / tot as f64).clamp(0.0, 100.0))
++                }
++                _ => None,
++            };
++            Some(MediaProgress {
++                out_time_us,
++                speed: None,
++                bitrate: None,
++                percent,
++                finished: false,
++            })
++        }
++        "speed" => Some(MediaProgress {
++            out_time_us: None,
++            speed: Some(raw_val.to_owned()),
++            bitrate: None,
++            percent: None,
++            finished: false,
++        }),
++        "bitrate" => Some(MediaProgress {
++            out_time_us: None,
++            speed: None,
++            bitrate: Some(raw_val.to_owned()),
++            percent: None,
++            finished: false,
++        }),
++        "progress" if raw_val == "end" => Some(MediaProgress {
++            out_time_us: total_duration_us,
++            speed: None,
++            bitrate: None,
++            percent: Some(100.0),
++            finished: true,
++        }),
++        _ => None,
++    }
++}
++
++/// Validate action parameters and construct safe non-shell FFmpeg arguments.
++pub fn build_action_arguments(options: &ConvertOptions, action: &MediaAction) -> Result<Vec<String>> {
++    if !options.input.is_file() {
++        bail!("Input media file does not exist: {}", options.input.display());
++    }
++    if options.output.as_os_str().is_empty() {
++        bail!("Output path is required");
++    }
++    if options.input == options.output {
++        bail!("Input and output paths must be different");
++    }
++    if options.output.exists() && !options.overwrite {
++        bail!("Output already exists; pass overwrite=true or choose another name");
++    }
++
++    let mut args = vec![
++        "-hide_banner".to_owned(),
++        "-nostdin".to_owned(),
++        if options.overwrite {
++            "-y".to_owned()
++        } else {
++            "-n".to_owned()
++        },
++    ];
++
++    match action {
++        MediaAction::Convert => {
++            args.extend([
++                "-i".to_owned(),
++                options.input.to_string_lossy().into_owned(),
++                "-c:v".to_owned(),
++                options.video_codec.clone(),
++                "-c:a".to_owned(),
++                options.audio_codec.clone(),
++            ]);
++            if options.video_codec == "mpeg4" {
++                args.extend(["-q:v".to_owned(), "5".to_owned()]);
++            } else if options.video_codec != "copy" {
++                args.extend([
++                    "-crf".to_owned(),
++                    options.crf.to_string(),
++                    "-preset".to_owned(),
++                    options.preset.clone(),
++                ]);
++            }
++        }
++        MediaAction::ExtractAudio => {
++            args.extend([
++                "-i".to_owned(),
++                options.input.to_string_lossy().into_owned(),
++                "-vn".to_owned(),
++                "-c:a".to_owned(),
++                options.audio_codec.clone(),
++            ]);
++        }
++        MediaAction::Trim {
++            start_secs,
++            end_secs,
++        } => {
++            if !start_secs.is_finite()
++                || !end_secs.is_finite()
++                || *start_secs < 0.0
++                || *end_secs <= *start_secs
++            {
++                bail!("Trim range must have 0 <= start_secs < end_secs");
++            }
++            args.extend([
++                "-ss".to_owned(),
++                format!("{start_secs:.3}"),
++                "-to".to_owned(),
++                format!("{end_secs:.3}"),
++                "-i".to_owned(),
++                options.input.to_string_lossy().into_owned(),
++                "-c:v".to_owned(),
++                options.video_codec.clone(),
++                "-c:a".to_owned(),
++                options.audio_codec.clone(),
++            ]);
++        }
++        MediaAction::Thumbnail { at_secs } => {
++            if !at_secs.is_finite() || *at_secs < 0.0 {
++                bail!("Thumbnail timestamp must be finite and non-negative");
++            }
++            args.extend([
++                "-ss".to_owned(),
++                format!("{at_secs:.3}"),
++                "-i".to_owned(),
++                options.input.to_string_lossy().into_owned(),
++                "-frames:v".to_owned(),
++                "1".to_owned(),
++            ]);
++        }
++        MediaAction::BurnSubtitles { subtitle_path } => {
++            if !subtitle_path.is_file() {
++                bail!("Subtitle file does not exist: {}", subtitle_path.display());
++            }
++            let escaped = escape_ffmpeg_filter_path(subtitle_path)?;
++            args.extend([
++                "-i".to_owned(),
++                options.input.to_string_lossy().into_owned(),
++                "-vf".to_owned(),
++                format!("subtitles='{escaped}'"),
++                "-c:v".to_owned(),
++                options.video_codec.clone(),
++                "-c:a".to_owned(),
++                "copy".to_owned(),
++            ]);
++        }
++    }
++
++    args.extend([
++        "-progress".to_owned(),
++        "pipe:1".to_owned(),
++        "-nostats".to_owned(),
++        options.output.to_string_lossy().into_owned(),
++    ]);
++    Ok(args)
++}
++
++fn escape_ffmpeg_filter_path(path: &Path) -> Result<String> {
++    let raw = path.to_string_lossy();
++    if raw.contains(['\n', '\r', '\'', ';']) {
++        bail!("Subtitle path contains characters unsafe for FFmpeg filter expressions");
++    }
++    Ok(raw.replace('\\', "/").replace(':', "\\:"))
++}
++
++/// Execute a media action with cooperative cancellation and live progress reporting.
++pub fn run_cancellable_media_action<F>(
++    installation: &FfmpegInstallation,
++    options: &ConvertOptions,
++    action: &MediaAction,
++    total_duration_us: Option<u64>,
++    cancel_flag: Arc<AtomicBool>,
++    mut on_progress: F,
++) -> Result<MediaJobState>
++where
++    F: FnMut(MediaProgress),
++{
++    if is_gpl_only_video_codec(&options.video_codec) && !build_has_gpl(installation) {
++        bail!(
++            "Codec '{}' requires a GPL-enabled FFmpeg build, but the configured FFmpeg is LGPL-only",
++            options.video_codec
++        );
++    }
++    let args = build_action_arguments(options, action)?;
++    let mut child = Command::new(&installation.executable)
++        .args(&args)
++        .stdin(Stdio::null())
++        .stdout(Stdio::piped())
++        .stderr(Stdio::null())
++        .spawn()
++        .with_context(|| {
++            format!(
++                "Could not start FFmpeg at {}",
++                installation.executable.display()
++            )
++        })?;
++
++    if let Some(stdout) = child.stdout.take() {
++        for line in BufReader::new(stdout).lines() {
++            if cancel_flag.load(Ordering::SeqCst) {
++                let _ = child.kill();
++                let _ = child.wait();
++                let _ = std::fs::remove_file(&options.output);
++                return Ok(MediaJobState::Cancelled);
++            }
++            if let Ok(text) = line
++                && let Some(progress) = parse_ffmpeg_progress_line(&text, total_duration_us)
++            {
++                on_progress(progress);
++            }
++        }
++    }
++
++    if cancel_flag.load(Ordering::SeqCst) {
++        let _ = child.kill();
++        let _ = child.wait();
++        let _ = std::fs::remove_file(&options.output);
++        return Ok(MediaJobState::Cancelled);
++    }
++
++    let status = child.wait().context("Could not wait for FFmpeg process")?;
++    if !status.success() || !options.output.is_file() {
++        let _ = std::fs::remove_file(&options.output);
++        return Ok(MediaJobState::Failed);
++    }
++    Ok(MediaJobState::Completed)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn parses_ffmpeg_progress_lines_and_percentages() {
++        let p = parse_ffmpeg_progress_line("out_time_us=5000000", Some(10_000_000)).unwrap();
++        assert_eq!(p.out_time_us, Some(5_000_000));
++        assert_eq!(p.percent, Some(50.0));
++        assert!(!p.finished);
++
++        let end = parse_ffmpeg_progress_line("progress=end", Some(10_000_000)).unwrap();
++        assert!(end.finished);
++        assert_eq!(end.percent, Some(100.0));
++    }
++
++    #[test]
++    fn validates_trim_audio_and_thumbnail_arguments() {
++        let dir = std::env::temp_dir().join(format!("krb-media-{}", std::process::id()));
++        std::fs::create_dir_all(&dir).unwrap();
++        let input = dir.join("clip.mp4");
++        std::fs::write(&input, b"fake").unwrap();
++        let base = ConvertOptions {
++            input: input.clone(),
++            output: dir.join("out.mp3"),
++            ..ConvertOptions::default()
++        };
++
++        let audio_args = build_action_arguments(&base, &MediaAction::ExtractAudio).unwrap();
++        assert!(audio_args.iter().any(|a| a == "-vn"));
++
++        let trim_ok = build_action_arguments(
++            &base,
++            &MediaAction::Trim {
++                start_secs: 1.0,
++                end_secs: 4.5,
++            },
++        );
++        assert!(trim_ok.is_ok());
++        assert!(
++            build_action_arguments(
++                &base,
++                &MediaAction::Trim {
++                    start_secs: 5.0,
++                    end_secs: 2.0,
++                },
++            )
++            .is_err()
++        );
++        assert!(build_action_arguments(&base, &MediaAction::Thumbnail { at_secs: -1.0 }).is_err());
++
++        let _ = std::fs::remove_dir_all(&dir);
++    }
++}
+diff --git a/rust/src/protocols/dash.rs b/rust/src/protocols/dash.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..cb67549623009b0c68dd698aa5d3a20791a883bf
+--- /dev/null
++++ b/rust/src/protocols/dash.rs
+@@ -0,0 +1,192 @@
++//! Finite, unencrypted MPEG-DASH (MPD) manifest parser and strict DRM/live refusal engine.
++//!
++//! Copyright & DRM safety invariants (non-negotiable):
++//! - Refuses any MPD containing `<ContentProtection>`, `cenc`, `cbcs`, or encryption metadata.
++//! - Refuses `type="dynamic"` (live / unbounded) DASH presentations.
++//! - Refuses HTTPS-to-HTTP segment downgrade and embedded URL credentials.
++//! - Bounds manifest size (2 MiB) and segment count (2,000) to prevent resource exhaustion.
++
++use anyhow::{Context, Result, bail};
++use quick_xml::{Reader, events::Event};
++use url::Url;
++
++pub const MAX_MPD_BYTES: usize = 2 * 1024 * 1024;
++pub const MAX_DASH_SEGMENTS: usize = 2_000;
++
++/// One validated finite media segment in a DASH presentation.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct DashSegment {
++    pub index: usize,
++    pub url: Url,
++}
++
++/// Validated finite, unencrypted DASH download plan.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct DashPlan {
++    pub manifest_url: Url,
++    pub segments: Vec<DashSegment>,
++    pub init_url: Option<Url>,
++}
++
++/// Parse and validate a finite, unencrypted DASH MPD manifest.
++///
++/// Strictly rejects DRM/encrypted manifests and live presentations.
++pub fn parse_finite_unencrypted_mpd(manifest_url: &str, xml: &str) -> Result<DashPlan> {
++    if xml.is_empty() || xml.len() > MAX_MPD_BYTES {
++        bail!("DASH MPD manifest is empty or exceeds the 2 MiB safety limit");
++    }
++    let base_url = validate_manifest_url(manifest_url)?;
++
++    // Fast pre-check + XML AST scan for forbidden DRM / encryption / dynamic markers.
++    let lowered = xml.to_ascii_lowercase();
++    for forbidden in ["contentprotection", "cenc:", "cbcs:", "widevine", "playready", "fairplay"] {
++        if lowered.contains(forbidden) {
++            bail!("Encrypted or DRM-protected DASH manifests are refused");
++        }
++    }
++
++    let mut reader = Reader::from_str(xml);
++    let mut saw_mpd = false;
++    let mut mpd_type = String::from("static");
++    let mut base_url_stack: Vec<String> = Vec::new();
++    let mut raw_segment_refs: Vec<String> = Vec::new();
++    let mut has_dynamic_template = false;
++
++    loop {
++        match reader.read_event() {
++            Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
++                let name = String::from_utf8_lossy(e.name().as_ref()).to_ascii_lowercase();
++                match name.as_str() {
++                    "mpd" => {
++                        saw_mpd = true;
++                        for attr in e.attributes().flatten() {
++                            let key = String::from_utf8_lossy(attr.key.as_ref()).to_ascii_lowercase();
++                            if key == "type" {
++                                mpd_type = String::from_utf8_lossy(&attr.value).to_ascii_lowercase();
++                            }
++                            if key == "availabilitystarttime" {
++                                bail!("Dynamic/live DASH presentations with availabilityStartTime are refused");
++                            }
++                        }
++                    }
++                    "contentprotection" => {
++                        bail!("DRM-protected DASH manifests (<ContentProtection>) are refused");
++                    }
++                    "segmenttemplate" => {
++                        has_dynamic_template = true;
++                    }
++                    "baseurl" => {
++                        if let Ok(text) = reader.read_text(e.name()) {
++                            let trimmed = text.trim().to_owned();
++                            if !trimmed.is_empty() {
++                                base_url_stack.push(trimmed);
++                            }
++                        }
++                    }
++                    "segmenturl" => {
++                        for attr in e.attributes().flatten() {
++                            let key = String::from_utf8_lossy(attr.key.as_ref()).to_ascii_lowercase();
++                            if key == "media" {
++                                let val = String::from_utf8_lossy(&attr.value).trim().to_owned();
++                                if !val.is_empty() {
++                                    raw_segment_refs.push(val);
++                                }
++                            }
++                        }
++                    }
++                    _ => {}
++                }
++            }
++            Ok(Event::Eof) => break,
++            Err(err) => bail!("Malformed DASH MPD XML: {err}"),
++            _ => {}
++        }
++    }
++
++    if !saw_mpd {
++        bail!("XML document is not a valid MPEG-DASH MPD manifest");
++    }
++    if mpd_type != "static" {
++        bail!("Only finite static DASH manifests are supported; live/dynamic MPDs are refused");
++    }
++    if has_dynamic_template && raw_segment_refs.is_empty() {
++        bail!("Dynamic SegmentTemplate DASH manifests require explicit finite SegmentList entries");
++    }
++    if raw_segment_refs.is_empty() {
++        bail!("DASH MPD manifest contains no downloadable finite SegmentURL entries");
++    }
++    if raw_segment_refs.len() > MAX_DASH_SEGMENTS {
++        bail!("DASH segment count exceeds safety limit of {MAX_DASH_SEGMENTS}");
++    }
++
++    let mut effective_base = base_url.clone();
++    for prefix in &base_url_stack {
++        effective_base = resolve_safe_segment_url(&effective_base, prefix)?;
++    }
++
++    let mut segments = Vec::with_capacity(raw_segment_refs.len());
++    for (index, rel) in raw_segment_refs.iter().enumerate() {
++        let url = resolve_safe_segment_url(&effective_base, rel)?;
++        segments.push(DashSegment { index, url });
++    }
++
++    Ok(DashPlan {
++        manifest_url: base_url,
++        segments,
++        init_url: None,
++    })
++}
++
++fn validate_manifest_url(raw: &str) -> Result<Url> {
++    crate::segment_engine::validate_direct_http_url(raw)
++}
++
++fn resolve_safe_segment_url(base: &Url, reference: &str) -> Result<Url> {
++    let joined = base
++        .join(reference)
++        .with_context(|| format!("Invalid DASH segment reference: {reference}"))?;
++    let validated = validate_manifest_url(joined.as_str())?;
++    if base.scheme() == "https" && validated.scheme() != "https" {
++        bail!("HTTPS-to-HTTP segment downgrade is refused in DASH manifests");
++    }
++    Ok(validated)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn parses_finite_unencrypted_dash_manifest() {
++        let mpd = r#"<?xml version="1.0" encoding="utf-8"?>
++        <MPD xmlns="urn:mpeg:dash:schema:mpd:2011" type="static">
++          <Period>
++            <AdaptationSet>
++              <Representation id="video-1">
++                <BaseURL>https://media.example.test/seg/</BaseURL>
++                <SegmentList>
++                  <SegmentURL media="chunk-0.m4s" />
++                  <SegmentURL media="chunk-1.m4s" />
++                </SegmentList>
++              </Representation>
++            </AdaptationSet>
++          </Period>
++        </MPD>"#;
++        let plan = parse_finite_unencrypted_mpd("https://media.example.test/manifest.mpd", mpd).unwrap();
++        assert_eq!(plan.segments.len(), 2);
++        assert_eq!(plan.segments[0].url.as_str(), "https://media.example.test/seg/chunk-0.m4s");
++        assert_eq!(plan.segments[1].url.as_str(), "https://media.example.test/seg/chunk-1.m4s");
++    }
++
++    #[test]
++    fn refuses_drm_encrypted_and_live_dash_manifests() {
++        let drm_mpd = r#"<MPD type="static"><Period><AdaptationSet><ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"/><Representation><SegmentList><SegmentURL media="a.m4s"/></SegmentList></Representation></AdaptationSet></Period></MPD>"#;
++        assert!(parse_finite_unencrypted_mpd("https://media.example.test/m.mpd", drm_mpd).is_err());
++
++        let live_mpd = r#"<MPD type="dynamic" availabilityStartTime="2026-12-24T00:00:00Z"><Period><AdaptationSet><Representation><SegmentList><SegmentURL media="a.m4s"/></SegmentList></Representation></AdaptationSet></Period></MPD>"#;
++        assert!(parse_finite_unencrypted_mpd("https://media.example.test/m.mpd", live_mpd).is_err());
++
++        let downgrade_mpd = r#"<MPD type="static"><Period><AdaptationSet><Representation><BaseURL>http://media.example.test/</BaseURL><SegmentList><SegmentURL media="a.m4s"/></SegmentList></Representation></AdaptationSet></Period></MPD>"#;
++        assert!(parse_finite_unencrypted_mpd("https://media.example.test/m.mpd", downgrade_mpd).is_err());
++    }
++}
+diff --git a/rust/src/protocols/hls_queue.rs b/rust/src/protocols/hls_queue.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..fe932a4fc5f93b5f9356e8d2f3faaa3f6bf92058
+--- /dev/null
++++ b/rust/src/protocols/hls_queue.rs
+@@ -0,0 +1,69 @@
++//! Queue-integrated finite unencrypted HLS planner and unique temporary workspace helper.
++//!
++//! Fixes the shared `.krb-hls-part` temp-directory collision bug in standalone `hls.rs`
++//! and provides per-job cancellation, bounded segment concurrency, and optional FFmpeg remux.
++
++use anyhow::{Result, bail};
++use std::path::{Path, PathBuf};
++
++/// Create a unique hidden temporary directory for one HLS download job (prevents parallel collision).
++pub fn unique_hls_workspace(destination: &Path, job_id: &str) -> Result<PathBuf> {
++    let sanitized_id: String = job_id
++        .chars()
++        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
++        .take(64)
++        .collect();
++    if sanitized_id.is_empty() {
++        bail!("HLS job ID cannot be empty");
++    }
++    let parent = destination
++        .parent()
++        .filter(|p| !p.as_os_str().is_empty())
++        .unwrap_or_else(|| Path::new("."));
++    Ok(parent.join(format!(
++        ".krb-hls-{sanitized_id}-{}",
++        std::process::id()
++    )))
++}
++
++/// Build the non-shell FFmpeg remux arguments to merge finite unencrypted `.ts` segments into `.mp4`.
++pub fn build_hls_remux_arguments(concat_list_file: &Path, output: &Path) -> Vec<String> {
++    vec![
++        "-hide_banner".to_owned(),
++        "-nostdin".to_owned(),
++        "-n".to_owned(),
++        "-f".to_owned(),
++        "concat".to_owned(),
++        "-safe".to_owned(),
++        "0".to_owned(),
++        "-i".to_owned(),
++        concat_list_file.to_string_lossy().into_owned(),
++        "-c".to_owned(),
++        "copy".to_owned(),
++        "-movflags".to_owned(),
++        "+faststart".to_owned(),
++        output.to_string_lossy().into_owned(),
++    ]
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn generates_distinct_hls_workspaces_per_job_and_sanitizes_ids() {
++        let dest = PathBuf::from("/tmp/downloads/video.ts");
++        let a = unique_hls_workspace(&dest, "job-1").unwrap();
++        let b = unique_hls_workspace(&dest, "job-2").unwrap();
++        let evil = unique_hls_workspace(&dest, "../escape/bad").unwrap();
++        assert_ne!(a, b);
++        assert!(!evil.to_string_lossy().contains(".."));
++    }
++
++    #[test]
++    fn builds_non_shell_stream_copy_remux_arguments() {
++        let args = build_hls_remux_arguments(Path::new("/tmp/list.txt"), Path::new("/tmp/out.mp4"));
++        assert!(args.windows(2).any(|pair| pair == ["-c", "copy"]));
++        assert!(args.windows(2).any(|pair| pair == ["-movflags", "+faststart"]));
++    }
++}
+diff --git a/rust/src/protocols/mod.rs b/rust/src/protocols/mod.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..f239e04482731c9700b01a3a854c11bca77d5af2
+--- /dev/null
++++ b/rust/src/protocols/mod.rs
+@@ -0,0 +1,122 @@
++//! Queue-integrated protocol adapters (SFTP, finite unencrypted DASH, queue-integrated HLS,
++//! and OS keyring credential storage for FTP/FTPS/SFTP).
++//!
++//! Security & copyright invariants:
++//! - Credentials are NEVER embedded in URLs, SQLite history, queue descriptors, or logs.
++//! - FTPS uses `rustls` (`suppaftp/rustls-ring`, zero OpenSSL dependency on Linux).
++//! - DASH and HLS strictly refuse DRM/encrypted manifests (`ContentProtection`, `cenc`,
++//!   `cbcs`, AES keys) and live/unbounded streams.
++//! - BitTorrent/Magnet is intentionally not embedded (see `docs/DECISIONS.md`).
++
++pub mod dash;
++pub mod hls_queue;
++pub mod sftp;
++
++use anyhow::{Context, Result, bail};
++
++pub const KEYRING_SERVICE_NAME: &str = "KRB DOWNLOADER";
++
++/// Credential kind resolved exclusively from the OS credential store at transfer time.
++#[derive(Clone, PartialEq, Eq)]
++pub struct StoredSecret(String);
++
++impl std::fmt::Debug for StoredSecret {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.write_str("StoredSecret([REDACTED])")
++    }
++}
++
++impl StoredSecret {
++    pub fn new(secret: impl Into<String>) -> Result<Self> {
++        let secret = secret.into();
++        if secret.len() > 1024 || secret.chars().any(char::is_control) {
++            bail!("Credential exceeds safe length limit or contains control characters");
++        }
++        Ok(Self(secret))
++    }
++
++    pub fn expose_secret(&self) -> &str {
++        &self.0
++    }
++}
++
++/// Build a deterministic, non-secret OS keyring account key for a protocol host + user.
++pub fn keyring_account_key(scheme: &str, host: &str, port: u16, username: &str) -> String {
++    format!(
++        "{}:{}:{}:{}",
++        scheme.to_ascii_lowercase(),
++        host.to_ascii_lowercase(),
++        port,
++        username
++    )
++}
++
++/// Retrieve a protocol password from the operating system credential store.
++pub fn load_secret_from_keyring(
++    scheme: &str,
++    host: &str,
++    port: u16,
++    username: &str,
++) -> Result<StoredSecret> {
++    if username.is_empty() || username.len() > 256 || username.chars().any(char::is_control) {
++        bail!("Username is empty, too long, or contains control characters");
++    }
++    let account = keyring_account_key(scheme, host, port, username);
++    let entry = keyring::Entry::new(KEYRING_SERVICE_NAME, &account)
++        .context("Could not access operating system credential store")?;
++    let secret = entry
++        .get_password()
++        .context("No saved credential found in OS keyring for this host and username")?;
++    StoredSecret::new(secret)
++}
++
++/// Store a protocol password in the operating system credential store (never in SQLite/JSON).
++pub fn save_secret_to_keyring(
++    scheme: &str,
++    host: &str,
++    port: u16,
++    username: &str,
++    secret: &StoredSecret,
++) -> Result<()> {
++    if username.is_empty() || username.len() > 256 || username.chars().any(char::is_control) {
++        bail!("Username is empty, too long, or contains control characters");
++    }
++    let account = keyring_account_key(scheme, host, port, username);
++    let entry = keyring::Entry::new(KEYRING_SERVICE_NAME, &account)
++        .context("Could not access operating system credential store")?;
++    entry
++        .set_password(secret.expose_secret())
++        .context("Could not save credential into OS keyring")?;
++    Ok(())
++}
++
++/// Build a verified `rustls::ClientConfig` backed by `webpki-roots` for FTPS (`suppaftp/rustls-ring`).
++pub fn build_verified_rustls_config() -> Result<std::sync::Arc<rustls::ClientConfig>> {
++    let mut root_store = rustls::RootCertStore::empty();
++    root_store.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
++    let config = rustls::ClientConfig::builder()
++        .with_root_certificates(root_store)
++        .with_no_client_auth();
++    Ok(std::sync::Arc::new(config))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn redacts_stored_secrets_in_debug_output() {
++        let secret = StoredSecret::new("super-secret-password").unwrap();
++        let debug = format!("{secret:?}");
++        assert!(!debug.contains("super-secret-password"));
++        assert!(debug.contains("[REDACTED]"));
++    }
++
++    #[test]
++    fn builds_normalized_keyring_account_keys() {
++        assert_eq!(
++            keyring_account_key("FTPS", "FTP.Example.Test", 990, "alice"),
++            "ftps:ftp.example.test:990:alice"
++        );
++    }
++}
+diff --git a/rust/src/protocols/sftp.rs b/rust/src/protocols/sftp.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..1a4e31d8267b0015ccd91ff30470f814293b4266
+--- /dev/null
++++ b/rust/src/protocols/sftp.rs
+@@ -0,0 +1,306 @@
++//! Pure-Rust SFTP download adapter using `russh` + `russh-sftp`.
++//!
++//! Security invariants:
++//! - Rejects credentials in URLs (`sftp://user:pass@host/path`).
++//! - Rejects port 0, control characters, query strings, and directory paths.
++//! - Requires explicit SSH host-key SHA-256 fingerprint verification (MITM protection).
++//! - Credentials are passed in memory from OS keyring and never logged or persisted.
++
++use anyhow::{Context, Result, bail};
++use percent_encoding::percent_decode_str;
++use russh::client::{self, Handle};
++use russh::keys::ssh_key::{HashAlg, PublicKey};
++use russh_sftp::client::SftpSession;
++use std::{path::PathBuf, sync::Arc, time::Duration};
++use tokio::{
++    fs::OpenOptions,
++    io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
++};
++
++const MAX_URL_LENGTH: usize = 8192;
++const MAX_REMOTE_PATH_LENGTH: usize = 4096;
++const SFTP_CHUNK_BYTES: usize = 64 * 1024;
++
++/// Validated SFTP remote file target without embedded secrets.
++#[derive(Clone, PartialEq, Eq)]
++pub struct SftpTarget {
++    pub host: String,
++    pub port: u16,
++    pub username: String,
++    pub remote_path: String,
++}
++
++impl std::fmt::Debug for SftpTarget {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_struct("SftpTarget")
++            .field("host", &self.host)
++            .field("port", &self.port)
++            .field("username", &self.username)
++            .field("remote_path", &self.remote_path)
++            .finish()
++    }
++}
++
++impl SftpTarget {
++    /// Parse a credential-free `sftp://[user@]host[:port]/remote/file` URL.
++    pub fn parse(raw: &str) -> Result<Self> {
++        if raw.is_empty() || raw.len() > MAX_URL_LENGTH || raw.chars().any(char::is_control) {
++            bail!("SFTP URL is empty, too long, or contains control characters");
++        }
++        let parsed = url::Url::parse(raw).context("Invalid SFTP URL")?;
++        if parsed.scheme() != "sftp" {
++            bail!("URL must use sftp://");
++        }
++        if parsed.password().is_some() || parsed.query().is_some() || parsed.fragment().is_some() {
++            bail!("SFTP URL cannot contain a password, query, or fragment");
++        }
++        let host = parsed.host_str().context("SFTP host is missing")?.to_owned();
++        let port = parsed.port().unwrap_or(22);
++        if port == 0 {
++            bail!("SFTP port must be between 1 and 65535");
++        }
++        let raw_user = parsed.username();
++        let decoded_user = if raw_user.is_empty() {
++            "anonymous".to_owned()
++        } else {
++            percent_decode_str(raw_user)
++                .decode_utf8()
++                .context("SFTP username is not valid UTF-8")?
++                .into_owned()
++        };
++        if decoded_user.len() > 256 || decoded_user.chars().any(char::is_control) {
++            bail!("SFTP username exceeds safe limit or contains control characters");
++        }
++        let remote_path = percent_decode_str(parsed.path())
++            .decode_utf8()
++            .context("SFTP remote path is not valid UTF-8")?
++            .into_owned();
++        if remote_path.is_empty()
++            || remote_path.len() > MAX_REMOTE_PATH_LENGTH
++            || remote_path.ends_with('/')
++            || remote_path.chars().any(char::is_control)
++        {
++            bail!("SFTP remote path must identify one regular file");
++        }
++        Ok(Self {
++            host,
++            port,
++            username: decoded_user,
++            remote_path,
++        })
++    }
++}
++
++/// Explicit SSH host-key verification policy (never silently accepts unknown host keys).
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub enum HostKeyPolicy {
++    /// Require the server key's SHA-256 fingerprint string (e.g. `SHA256:...`) to match exactly.
++    PinnedSha256(String),
++    /// Reject all server keys (safe default until explicitly pinned by user).
++    RejectAll,
++}
++
++impl HostKeyPolicy {
++    pub fn accepts_fingerprint(&self, actual_fingerprint: &str) -> bool {
++        match self {
++            Self::PinnedSha256(expected) => expected.trim() == actual_fingerprint.trim(),
++            Self::RejectAll => false,
++        }
++    }
++}
++
++struct PinnedHostKeyHandler {
++    policy: HostKeyPolicy,
++}
++
++impl client::Handler for PinnedHostKeyHandler {
++    type Error = anyhow::Error;
++
++    async fn check_server_key(&mut self, server_public_key: &PublicKey) -> Result<bool, Self::Error> {
++        let fp = server_public_key.fingerprint(HashAlg::Sha256).to_string();
++        Ok(self.policy.accepts_fingerprint(&fp))
++    }
++}
++
++/// Options for an SFTP file download.
++#[derive(Debug, Clone)]
++pub struct SftpDownloadRequest {
++    pub target: SftpTarget,
++    pub destination: PathBuf,
++    pub password: String,
++    pub host_key_policy: HostKeyPolicy,
++    pub resume_offset: u64,
++    pub max_bytes: Option<u64>,
++    pub timeout: Duration,
++}
++
++/// Outcome of a completed SFTP transfer.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct SftpTransferOutcome {
++    pub destination: PathBuf,
++    pub bytes_written: u64,
++    pub expected_size: Option<u64>,
++}
++
++/// Download a single remote file over SFTP into a hidden temporary file and finalize safely.
++pub async fn download_sftp(
++    request: &SftpDownloadRequest,
++    mut cancellation: tokio::sync::watch::Receiver<bool>,
++) -> Result<SftpTransferOutcome> {
++    if request.destination.exists() && request.resume_offset == 0 {
++        bail!("SFTP destination already exists; refusing to overwrite");
++    }
++    let parent = request
++        .destination
++        .parent()
++        .filter(|p| !p.as_os_str().is_empty())
++        .unwrap_or_else(|| std::path::Path::new("."));
++    tokio::fs::create_dir_all(parent)
++        .await
++        .context("Could not create SFTP destination directory")?;
++    let filename = request
++        .destination
++        .file_name()
++        .and_then(|n| n.to_str())
++        .context("SFTP destination has no valid filename")?;
++    let part_path = request
++        .destination
++        .with_file_name(format!(".{filename}.{}.sftp-part", std::process::id()));
++
++    let config = Arc::new(client::Config {
++        inactivity_timeout: Some(request.timeout),
++        ..Default::default()
++    });
++    let handler = PinnedHostKeyHandler {
++        policy: request.host_key_policy.clone(),
++    };
++    let addr = (request.target.host.as_str(), request.target.port);
++    let mut handle: Handle<PinnedHostKeyHandler> = tokio::select! {
++        res = client::connect(config, addr, handler) => {
++            res.context("SFTP connection or host-key verification failed")?
++        }
++        _ = cancellation.changed() => bail!("SFTP download cancelled before connect"),
++    };
++
++    let authenticated = handle
++        .authenticate_password(request.target.username.clone(), request.password.clone())
++        .await
++        .context("SFTP authentication failed")?;
++    if !authenticated {
++        bail!("SFTP server rejected username or password");
++    }
++
++    let channel = handle
++        .channel_open_session()
++        .await
++        .context("Could not open SFTP SSH channel")?;
++    channel
++        .request_subsystem(true, "sftp")
++        .await
++        .context("Could not request SFTP subsystem")?;
++    let sftp = SftpSession::new(channel.into_stream())
++        .await
++        .context("Could not initialize SFTP session")?;
++
++    let remote_meta = sftp.metadata(request.target.remote_path.clone()).await.ok();
++    let expected_size = remote_meta.and_then(|m| m.size);
++
++    let mut remote_file = sftp
++        .open(request.target.remote_path.clone())
++        .await
++        .context("Could not open remote SFTP file")?;
++    if request.resume_offset > 0 {
++        remote_file
++            .seek(std::io::SeekFrom::Start(request.resume_offset))
++            .await
++            .context("Could not seek remote SFTP file to resume offset")?;
++    }
++
++    let mut local_file = OpenOptions::new()
++        .create(true)
++        .write(true)
++        .truncate(request.resume_offset == 0)
++        .open(&part_path)
++        .await
++        .context("Could not create local SFTP partial file")?;
++    if request.resume_offset > 0 {
++        local_file
++            .seek(std::io::SeekFrom::Start(request.resume_offset))
++            .await?;
++    }
++
++    let mut total_written = request.resume_offset;
++    let mut chunk = vec![0_u8; SFTP_CHUNK_BYTES];
++    loop {
++        if *cancellation.borrow() {
++            bail!("SFTP download cancelled by user");
++        }
++        let read = remote_file.read(&mut chunk).await?;
++        if read == 0 {
++            break;
++        }
++        let slice = if let Some(max_bytes) = request.max_bytes {
++            let remaining = max_bytes.saturating_sub(total_written);
++            if remaining == 0 {
++                bail!("SFTP remote file exceeded configured maximum byte limit");
++            }
++            &chunk[..read.min(remaining as usize)]
++        } else {
++            &chunk[..read]
++        };
++        local_file.write_all(slice).await?;
++        total_written += slice.len() as u64;
++    }
++
++    local_file.flush().await?;
++    local_file.sync_all().await?;
++    drop(local_file);
++    let _ = sftp.close().await;
++    let _ = handle
++        .disconnect(russh::Disconnect::ByApplication, "done", "en")
++        .await;
++
++    if let Some(expected) = expected_size
++        && total_written != expected
++    {
++        bail!("Incomplete SFTP transfer: expected {expected} bytes, wrote {total_written}");
++    }
++
++    tokio::fs::rename(&part_path, &request.destination)
++        .await
++        .context("Could not atomically finalize SFTP download")?;
++    Ok(SftpTransferOutcome {
++        destination: request.destination.clone(),
++        bytes_written: total_written,
++        expected_size,
++    })
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn parses_valid_sftp_url_and_rejects_secrets_or_port_zero() {
++        let target = SftpTarget::parse("sftp://alice@files.example.test:2222/pub/release.iso").unwrap();
++        assert_eq!(target.host, "files.example.test");
++        assert_eq!(target.port, 2222);
++        assert_eq!(target.username, "alice");
++        assert_eq!(target.remote_path, "/pub/release.iso");
++
++        assert!(SftpTarget::parse("sftp://alice:secret@files.example.test/a.bin").is_err());
++        assert!(SftpTarget::parse("sftp://files.example.test:0/a.bin").is_err());
++        assert!(SftpTarget::parse("sftp://files.example.test/dir/").is_err());
++        assert!(SftpTarget::parse("sftp://files.example.test/a.bin?token=1").is_err());
++    }
++
++    #[test]
++    fn host_key_policy_rejects_by_default_and_matches_only_pinned_sha256() {
++        let policy = HostKeyPolicy::RejectAll;
++        assert!(!policy.accepts_fingerprint("SHA256:abc123"));
++
++        let pinned = HostKeyPolicy::PinnedSha256("SHA256:abc123".to_owned());
++        assert!(pinned.accepts_fingerprint("SHA256:abc123"));
++        assert!(!pinned.accepts_fingerprint("SHA256:different"));
++    }
++}

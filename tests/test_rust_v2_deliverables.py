@@ -3,6 +3,7 @@
 """Verify integrity and safety invariants of Rust 2.x audit deliverables."""
 from __future__ import annotations
 
+import hashlib
 import re
 import shutil
 import subprocess
@@ -21,7 +22,7 @@ def test_cargo_deny_toml_valid_and_forbids_copyleft() -> None:
         token in lic for lic in allowed for token in forbidden_tokens
     ), f"Copyleft licence found in allow list: {allowed}"
     denied_crates = {entry["name"] for entry in data["bans"]["deny"]}
-    assert {"openssl", "openssl-sys"}.issubset(denied_crates)
+    assert {"openssl", "openssl-sys", "native-tls"}.issubset(denied_crates)
 
 
 def test_rust_workflow_patch_pins_actions_to_sha_and_avoids_eol_actions() -> None:
@@ -70,3 +71,86 @@ def test_benchmarks_doc_marks_unmeasured_rust_results_honestly() -> None:
     text = (ROOT / "docs/BENCHMARKS.md").read_text(encoding="utf-8")
     assert "NOT MEASURED" in text
     assert "scripts/benchmark_baseline.py" in text
+
+
+def test_milestones_1_to_3_patches_and_verified_ofl_font_present() -> None:
+    expected_patches = [
+        "01-harden-rust-workflows.patch",
+        "02-fix-security-and-parity-gaps.patch",
+        "03-milestone1-engine-and-parity.patch",
+        "04-milestone2-protocols-and-media.patch",
+        "05-milestone3-power-tools-ux-reliability.patch",
+    ]
+    for name in expected_patches:
+        patch_file = PATCH_DIR / name
+        assert patch_file.is_file(), f"Missing prepared patch: {name}"
+        assert patch_file.stat().st_size > 1000
+
+    font_ttf = PATCH_DIR / "fonts/NotoSansDevanagari-Regular.ttf"
+    font_ofl = PATCH_DIR / "fonts/OFL.txt"
+    assert font_ttf.is_file()
+    assert font_ofl.is_file()
+    raw_font = font_ttf.read_bytes()
+    assert len(raw_font) == 219_212
+    assert raw_font[:4] == b"\x00\x01\x00\x00"
+    assert (
+        hashlib.sha256(raw_font).hexdigest()
+        == "385e78e6359a9d88a0f243d53b1209d7548361ba2194e2b9ec779bcaa7e8949d"
+    )
+    assert "SIL OPEN FONT LICENSE" in font_ofl.read_text(encoding="utf-8")
+
+
+def test_m1_m2_cargo_additions_valid_and_copyleft_free() -> None:
+    text = (PATCH_DIR / "cargo-additions-m1-m2.toml").read_text(encoding="utf-8")
+    # Strip TOML comments before parsing.
+    cleaned = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
+    parsed = tomllib.loads(cleaned)
+    deps = parsed["dependencies"]
+    dev_deps = parsed["dev-dependencies"]
+    all_dep_names = set(deps) | set(dev_deps)
+    assert {"rustybuzz", "russh", "russh-sftp", "quick-xml", "keyring", "rustls", "proptest"}.issubset(
+        all_dep_names
+    )
+    assert "openssl" not in all_dep_names
+    assert "openssl-sys" not in all_dep_names
+    assert "libtorrent-sys" not in all_dep_names
+
+
+def test_milestones_1_to_3_preserve_security_and_legal_boundaries() -> None:
+    p03 = (PATCH_DIR / "03-milestone1-engine-and-parity.patch").read_text(encoding="utf-8", errors="ignore")
+    p04 = (PATCH_DIR / "04-milestone2-protocols-and-media.patch").read_text(encoding="utf-8", errors="ignore")
+    p05 = (PATCH_DIR / "05-milestone3-power-tools-ux-reliability.patch").read_text(encoding="utf-8", errors="ignore")
+    assert "127.0.0.1" in p03 and "constant_time_eq" in p03
+    assert "NotoSansDevanagari-Regular.ttf" in p03
+    assert "ContentProtection" in p04 and "cenc:" in p04 and "russh_sftp" in p04
+    assert "confirmed_by_user" in p05 and "strip_secrets_from_json" in p05
+    for content in (p03, p04, p05):
+        assert "librqbit" not in content
+        assert "libtorrent" not in content
+
+
+def test_apply_all_script_refuses_non_rust_branch(tmp_path: Path) -> None:
+    script = PATCH_DIR / "apply_all_on_rust_branch.sh"
+    assert script.is_file()
+    git_bin = shutil.which("git")
+    bash_bin = shutil.which("bash")
+    assert git_bin is not None
+    assert bash_bin is not None
+    repo = tmp_path / "other-repo-all"
+    repo.mkdir()
+    subprocess.run([git_bin, "init", "-q", "-b", "main"], cwd=repo, check=True)  # noqa: S603
+    subprocess.run([git_bin, "config", "user.name", "Test"], cwd=repo, check=True)  # noqa: S603
+    subprocess.run([git_bin, "config", "user.email", "test@local"], cwd=repo, check=True)  # noqa: S603
+    (repo / "README.md").write_text("test\n", encoding="utf-8")
+    subprocess.run([git_bin, "add", "README.md"], cwd=repo, check=True)  # noqa: S603
+    subprocess.run([git_bin, "commit", "-q", "-m", "init"], cwd=repo, check=True)  # noqa: S603
+
+    proc = subprocess.run(  # noqa: S603
+        [bash_bin, str(script), "--dry-run"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode != 0
+    assert "Refusing to run on branch 'main'" in proc.stderr

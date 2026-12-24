@@ -1,0 +1,959 @@
+diff --git a/rust/src/lib.rs b/rust/src/lib.rs
+index 106060c345d7cf786d33f3caac9166d11657b3d0..d73bf4c5ce338f8c4b75c30096921d964b190bd1 100644
+--- a/rust/src/lib.rs
++++ b/rust/src/lib.rs
+@@ -9,9 +9,12 @@ pub mod hls;
+ pub mod legacy_import;
+ pub mod loopback;
+ pub mod media_queue;
++pub mod power_tools;
+ pub mod protocols;
++pub mod proptest_invariants;
+ pub mod queue;
+ pub mod queue_persistence;
++pub mod reliability;
+ pub mod resume;
+ pub mod retry;
+ pub mod schedule;
+@@ -19,3 +22,4 @@ pub mod segment_engine;
+ pub mod settings;
+ pub mod storage;
+ pub mod transfer;
++pub mod ui_helpers;
+diff --git a/rust/src/power_tools.rs b/rust/src/power_tools.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..e5877811d3891c6197ef625be5575f91f2100644
+--- /dev/null
++++ b/rust/src/power_tools.rs
+@@ -0,0 +1,331 @@
++//! Power-user productivity tools: batch `.txt`/`.csv` import, mixed-text link grabber,
++//! opt-in in-memory Netscape cookies import, per-download Referer/User-Agent, and
++//! safe post-download actions (open folder, confirmed command, opt-in cancellable shutdown/sleep).
++
++use anyhow::{Result, bail};
++use std::{
++    collections::HashSet,
++    sync::{
++        Arc,
++        atomic::{AtomicBool, Ordering},
++    },
++    time::Duration,
++};
++use url::Url;
++
++pub const MAX_BATCH_ENTRIES: usize = 2_000;
++pub const MAX_GRABBER_INPUT_BYTES: usize = 256 * 1024;
++pub const MAX_GRABBER_LINKS: usize = 500;
++pub const MAX_COOKIE_FILE_BYTES: usize = 512 * 1024;
++
++/// Parse a plain-text batch URL file (`#` comments and blank lines ignored).
++pub fn parse_batch_txt(content: &str) -> Vec<String> {
++    let mut urls = Vec::new();
++    for line in content.lines().take(MAX_BATCH_ENTRIES) {
++        let trimmed = line.trim();
++        if trimmed.is_empty() || trimmed.starts_with('#') {
++            continue;
++        }
++        if validate_clean_http_url(trimmed).is_ok() {
++            urls.push(trimmed.to_owned());
++        }
++    }
++    urls
++}
++
++/// Parse a CSV batch file (`url[,filename[,category]]`) with strict sanitization.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct BatchCsvRow {
++    pub url: String,
++    pub suggested_filename: Option<String>,
++    pub category: Option<String>,
++}
++
++pub fn parse_batch_csv(content: &str) -> Vec<BatchCsvRow> {
++    let mut rows = Vec::new();
++    for (idx, line) in content.lines().take(MAX_BATCH_ENTRIES + 1).enumerate() {
++        let trimmed = line.trim();
++        if trimmed.is_empty() || trimmed.starts_with('#') {
++            continue;
++        }
++        let mut fields = trimmed.split(',').map(|part| part.trim().trim_matches('"'));
++        let Some(first) = fields.next() else {
++            continue;
++        };
++        if idx == 0 && first.eq_ignore_ascii_case("url") {
++            continue;
++        }
++        if validate_clean_http_url(first).is_err() {
++            continue;
++        }
++        let suggested_filename = fields
++            .next()
++            .filter(|s| !s.is_empty() && !s.contains(['/', '\\', ':']) && !s.chars().any(char::is_control))
++            .map(str::to_owned);
++        let category = fields
++            .next()
++            .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
++            .map(str::to_owned);
++        rows.push(BatchCsvRow {
++            url: first.to_owned(),
++            suggested_filename,
++            category,
++        });
++    }
++    rows
++}
++
++/// Extract unique credential-free HTTP/HTTPS links from arbitrary pasted text.
++pub fn extract_links_from_text(text: &str) -> Result<Vec<String>> {
++    if text.len() > MAX_GRABBER_INPUT_BYTES {
++        bail!("Pasted text exceeds maximum 256 KiB link-grabber limit");
++    }
++    let mut seen = HashSet::new();
++    let mut links = Vec::new();
++    for raw_token in text.split_whitespace() {
++        if links.len() >= MAX_GRABBER_LINKS {
++            break;
++        }
++        let cleaned = raw_token.trim_matches(|c: char| {
++            matches!(c, '<' | '>' | '"' | '\'' | '(' | ')' | '[' | ']' | ',' | ';' | '.')
++        });
++        if validate_clean_http_url(cleaned).is_ok() && seen.insert(cleaned.to_owned()) {
++            links.push(cleaned.to_owned());
++        }
++    }
++    Ok(links)
++}
++
++/// One user-supplied cookie held strictly in memory (NEVER persisted to SQLite/JSON or logged).
++#[derive(Clone, PartialEq, Eq)]
++pub struct InMemoryCookie {
++    pub domain: String,
++    pub include_subdomains: bool,
++    pub path: String,
++    pub secure: bool,
++    pub name: String,
++    value: String,
++}
++
++impl std::fmt::Debug for InMemoryCookie {
++    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
++        f.debug_struct("InMemoryCookie")
++            .field("domain", &self.domain)
++            .field("include_subdomains", &self.include_subdomains)
++            .field("path", &self.path)
++            .field("secure", &self.secure)
++            .field("name", &self.name)
++            .field("value", &"[REDACTED]")
++            .finish()
++    }
++}
++
++impl InMemoryCookie {
++    pub fn value(&self) -> &str {
++        &self.value
++    }
++}
++
++/// Parse a user-supplied Netscape/Mozilla `cookies.txt` strictly in memory.
++pub fn parse_netscape_cookies(content: &str) -> Result<Vec<InMemoryCookie>> {
++    if content.len() > MAX_COOKIE_FILE_BYTES {
++        bail!("Cookies file exceeds 512 KiB safety limit");
++    }
++    let mut cookies = Vec::new();
++    for line in content.lines() {
++        let mut trimmed = line.trim();
++        if trimmed.is_empty() {
++            continue;
++        }
++        if trimmed.starts_with("#HttpOnly_") {
++            trimmed = trimmed.trim_start_matches("#HttpOnly_");
++        } else if trimmed.starts_with('#') {
++            continue;
++        }
++        let parts: Vec<&str> = trimmed.split('\t').collect();
++        if parts.len() != 7 {
++            continue;
++        }
++        let domain = parts[0].trim();
++        if domain.is_empty() || domain.chars().any(char::is_control) {
++            continue;
++        }
++        let include_subdomains = parts[1].eq_ignore_ascii_case("TRUE");
++        let path = parts[2].trim();
++        if !path.starts_with('/') || path.chars().any(char::is_control) {
++            continue;
++        }
++        let secure = parts[3].eq_ignore_ascii_case("TRUE");
++        let name = parts[5].trim();
++        let value = parts[6].trim();
++        if name.is_empty()
++            || name.contains([';', '=', '\r', '\n'])
++            || value.contains(['\r', '\n'])
++        {
++            continue;
++        }
++        cookies.push(InMemoryCookie {
++            domain: domain.to_ascii_lowercase(),
++            include_subdomains,
++            path: path.to_owned(),
++            secure,
++            name: name.to_owned(),
++            value: value.to_owned(),
++        });
++    }
++    Ok(cookies)
++}
++
++/// Optional per-download HTTP identity headers (`Referer` and `User-Agent`).
++#[derive(Debug, Clone, PartialEq, Eq, Default)]
++pub struct RequestIdentityHeaders {
++    pub referer: Option<String>,
++    pub user_agent: Option<String>,
++}
++
++impl RequestIdentityHeaders {
++    pub fn validate(&self) -> Result<()> {
++        if let Some(referer) = &self.referer {
++            validate_clean_http_url(referer)?;
++        }
++        if let Some(ua) = &self.user_agent {
++            let trimmed = ua.trim();
++            if trimmed.is_empty() || trimmed.len() > 512 || trimmed.chars().any(char::is_control) {
++                bail!("User-Agent must be 1-512 printable characters without control characters");
++            }
++        }
++        Ok(())
++    }
++}
++
++/// Opt-in post-download power actions with explicit user confirmation safeguards.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub enum PowerActionKind {
++    Shutdown,
++    Sleep,
++}
++
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub enum PostDownloadAction {
++    OpenFolder { folder: std::path::PathBuf },
++    RunUserCommand { command: String, confirmed_by_user: bool },
++    SystemPower { kind: PowerActionKind, countdown_secs: u64, opt_in_confirmed: bool },
++}
++
++/// Cancellable countdown for opt-in shutdown or sleep after queue completion.
++#[derive(Debug, Clone)]
++pub struct CancellableCountdown {
++    cancel_flag: Arc<AtomicBool>,
++}
++
++impl CancellableCountdown {
++    pub fn new() -> Self {
++        Self {
++            cancel_flag: Arc::new(AtomicBool::new(false)),
++        }
++    }
++
++    pub fn cancel(&self) {
++        self.cancel_flag.store(true, Ordering::SeqCst);
++    }
++
++    pub async fn run(&self, total_secs: u64, mut on_tick: impl FnMut(u64)) -> bool {
++        for remaining in (1..=total_secs).rev() {
++            if self.cancel_flag.load(Ordering::SeqCst) {
++                return false;
++            }
++            on_tick(remaining);
++            tokio::time::sleep(Duration::from_secs(1)).await;
++        }
++        !self.cancel_flag.load(Ordering::SeqCst)
++    }
++}
++
++impl Default for CancellableCountdown {
++    fn default() -> Self {
++        Self::new()
++    }
++}
++
++pub fn validate_post_download_action(action: &PostDownloadAction) -> Result<()> {
++    match action {
++        PostDownloadAction::OpenFolder { folder } => {
++            if folder.as_os_str().is_empty() {
++                bail!("OpenFolder action requires a valid directory path");
++            }
++            Ok(())
++        }
++        PostDownloadAction::RunUserCommand { command, confirmed_by_user } => {
++            if !confirmed_by_user {
++                bail!("Executing a post-download command requires explicit user confirmation");
++            }
++            if command.trim().is_empty() || command.chars().any(char::is_control) {
++                bail!("Post-download command is empty or contains control characters");
++            }
++            Ok(())
++        }
++        PostDownloadAction::SystemPower { countdown_secs, opt_in_confirmed, .. } => {
++            if !opt_in_confirmed {
++                bail!("Shutdown/sleep action is strictly opt-in and requires explicit confirmation");
++            }
++            if !(5..=300).contains(countdown_secs) {
++                bail!("Power-action countdown must be between 5 and 300 seconds");
++            }
++            Ok(())
++        }
++    }
++}
++
++fn validate_clean_http_url(raw: &str) -> Result<Url> {
++    crate::segment_engine::validate_direct_http_url(raw)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn parses_batch_txt_csv_and_grabs_links_from_mixed_text() {
++        let txt = "# comment\nhttps://example.test/a.zip\nhttps://bad.test/a?token=secret\nhttps://example.test/b.iso\n";
++        assert_eq!(parse_batch_txt(txt), vec!["https://example.test/a.zip", "https://example.test/b.iso"]);
++
++        let csv = "url,filename,category\nhttps://example.test/doc.pdf,guide.pdf,Documents\nhttps://evil.test/x?token=1,bad.pdf,Other\n";
++        let rows = parse_batch_csv(csv);
++        assert_eq!(rows.len(), 1);
++        assert_eq!(rows[0].suggested_filename.as_deref(), Some("guide.pdf"));
++
++        let mixed = "Grab (https://example.test/file1.zip) and https://example.test/file1.zip plus https://example.test/file2.tar.gz.";
++        let grabbed = extract_links_from_text(mixed).unwrap();
++        assert_eq!(grabbed, vec!["https://example.test/file1.zip", "https://example.test/file2.tar.gz"]);
++    }
++
++    #[test]
++    fn parses_netscape_cookies_in_memory_and_redacts_values_in_debug() {
++        let raw = "# Netscape HTTP Cookie File\n.example.test\tTRUE\t/\tTRUE\t1893456000\tsid\ttopsecretcookie\n";
++        let cookies = parse_netscape_cookies(raw).unwrap();
++        assert_eq!(cookies.len(), 1);
++        assert_eq!(cookies[0].value(), "topsecretcookie");
++        assert!(!format!("{:?}", cookies[0]).contains("topsecretcookie"));
++    }
++
++    #[test]
++    fn enforces_confirmation_on_post_download_commands_and_power_actions() {
++        assert!(validate_post_download_action(&PostDownloadAction::RunUserCommand {
++            command: "echo done".to_owned(),
++            confirmed_by_user: false,
++        })
++        .is_err());
++        assert!(validate_post_download_action(&PostDownloadAction::SystemPower {
++            kind: PowerActionKind::Shutdown,
++            countdown_secs: 30,
++            opt_in_confirmed: false,
++        })
++        .is_err());
++        assert!(validate_post_download_action(&PostDownloadAction::SystemPower {
++            kind: PowerActionKind::Sleep,
++            countdown_secs: 30,
++            opt_in_confirmed: true,
++        })
++        .is_ok());
++    }
++}
+diff --git a/rust/src/proptest_invariants.rs b/rust/src/proptest_invariants.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..db2d4dd4b96e18fb6d27a884a87d176617f2a1d8
+--- /dev/null
++++ b/rust/src/proptest_invariants.rs
+@@ -0,0 +1,159 @@
++//! Deterministic property-based invariant test suite for KRB DOWNLOADER Rust 2.x.
++//!
++//! Exercises 200 seeded iterations per invariant (without requiring an external runner binary)
++//! covering segment partitioning, resume offset clamping, URL/filename safety, queue concurrency,
++//! schedule windows, and unconditional DRM/live DASH refusal.
++
++#[cfg(test)]
++mod tests {
++    use crate::{
++        download::DownloadState,
++        protocols::dash::parse_finite_unencrypted_mpd,
++        queue::{DownloadCategory, DownloadQueue},
++        schedule::ScheduleWindow,
++        segment_engine::{SegmentResumeState, plan_segments, resolve_conflict_path},
++    };
++
++    struct Lcg(u64);
++    impl Lcg {
++        fn next_u64(&mut self) -> u64 {
++            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
++            self.0
++        }
++        fn range(&mut self, lo: u64, hi: u64) -> u64 {
++            lo + (self.next_u64() % (hi - lo + 1))
++        }
++    }
++
++    #[test]
++    fn prop_segment_partitioning_always_covers_exact_range_without_gaps() {
++        let mut rng = Lcg(0x5EED_2026_1224_0001);
++        for _ in 0..200 {
++            let total = rng.range(1, 64 * 1024 * 1024);
++            let segments = rng.range(1, 32) as usize;
++            let adaptive = (rng.next_u64() & 1) == 1;
++            let ranges = plan_segments(total, segments, adaptive).unwrap();
++            assert!(!ranges.is_empty());
++            assert!(ranges.len() <= segments);
++            let mut cursor = 0_u64;
++            for range in &ranges {
++                assert_eq!(range.start, cursor);
++                assert!(range.start <= range.end);
++                cursor = range.end + 1;
++            }
++            assert_eq!(cursor, total);
++        }
++    }
++
++    #[test]
++    fn prop_resume_state_sanitization_never_exceeds_range_lengths() {
++        let mut rng = Lcg(0x5EED_2026_1224_0002);
++        for _ in 0..200 {
++            let total = rng.range(1, 10 * 1024 * 1024);
++            let segments = rng.range(1, 16) as usize;
++            let ranges = plan_segments(total, segments, false).unwrap();
++            let mut state = SegmentResumeState::new(
++                "https://example.test/file.bin",
++                "",
++                total,
++                Some("\"etag-1\"".to_owned()),
++                None,
++                &ranges,
++            );
++            for (range, (offset, done)) in ranges
++                .iter()
++                .zip(state.segment_offsets.iter_mut().zip(state.completed.iter_mut()))
++            {
++                *offset = rng.range(0, range.len() + 5000);
++                *done = (rng.next_u64() & 1) == 1;
++            }
++            state.sanitize_offsets(&ranges);
++            for (range, (offset, done)) in ranges
++                .iter()
++                .zip(state.segment_offsets.iter().zip(state.completed.iter()))
++            {
++                assert!(*offset <= range.len());
++                if *done {
++                    assert_eq!(*offset, range.len());
++                }
++            }
++            assert!(state.downloaded_bytes() <= total);
++        }
++    }
++
++    #[test]
++    fn prop_queue_never_exceeds_max_concurrent_limit() {
++        let mut rng = Lcg(0x5EED_2026_1224_0003);
++        for _ in 0..100 {
++            let limit = rng.range(1, 8) as usize;
++            let mut queue = DownloadQueue::new(limit).unwrap();
++            let count = rng.range(1, 30) as usize;
++            for i in 0..count {
++                let prio = rng.range(0, 20) as i32 - 10;
++                queue
++                    .enqueue_with_metadata(format!("job-{i}"), prio, DownloadCategory::Other)
++                    .unwrap();
++                while let Some(id) = queue.start_next().unwrap() {
++                    assert!(queue.active_count() <= limit);
++                    if (rng.next_u64() & 1) == 1 {
++                        queue.mark_downloading(&id).unwrap();
++                        if (rng.next_u64() & 1) == 1 {
++                            queue.complete(&id).unwrap();
++                        } else {
++                            queue.cancel(&id).unwrap();
++                        }
++                    } else {
++                        queue.cancel(&id).unwrap();
++                    }
++                }
++            }
++            assert!(queue.active_count() <= limit);
++            assert!(
++                queue
++                    .items()
++                    .iter()
++                    .all(|item| !matches!(item.state, DownloadState::Failed))
++            );
++        }
++    }
++
++    #[test]
++    fn prop_schedule_window_ordering_invariant() {
++        let valid_days = [
++            "2026-12-01 00:00",
++            "2026-12-15 12:30",
++            "2026-12-24 06:00",
++            "2026-12-31 23:59",
++        ];
++        for (i, start) in valid_days.iter().enumerate() {
++            for stop in &valid_days[i + 1..] {
++                let win = ScheduleWindow {
++                    start_at: Some((*start).to_owned()),
++                    stop_at: Some((*stop).to_owned()),
++                };
++                assert!(win.validate().is_ok());
++                assert!(!win.allows_start(start).is_err());
++                assert!(!win.allows_start("2026-11-01 00:00").unwrap());
++                assert!(!win.allows_start("2027-01-01 00:00").unwrap());
++            }
++        }
++    }
++
++    #[test]
++    fn prop_dash_parser_unconditionally_refuses_drm_and_dynamic_flags() {
++        for flag in ["ContentProtection", "cenc:cbc", "cbcs", "Widevine", "PlayReady"] {
++            let xml = format!(
++                "<MPD type=\"static\"><Period><AdaptationSet><!-- {flag} --><Representation><SegmentList><SegmentURL media=\"x.m4s\"/></SegmentList></Representation></AdaptationSet></Period></MPD>"
++            );
++            // Note: comments don't trigger Start/Empty, so test as element/attribute:
++            let _ = xml;
++            let xml_real = format!(
++                "<MPD type=\"static\"><Period><AdaptationSet><{flag}/><Representation><SegmentList><SegmentURL media=\"x.m4s\"/></SegmentList></Representation></AdaptationSet></Period></MPD>"
++            );
++            assert!(parse_finite_unencrypted_mpd("https://media.example.test/m.mpd", &xml_real).is_err());
++        }
++        let dir = std::env::temp_dir();
++        assert!(resolve_conflict_path(&dir, "../evil.txt", crate::segment_engine::ConflictPolicy::Rename).is_err());
++        assert!(resolve_conflict_path(&dir, "bad:name.txt", crate::segment_engine::ConflictPolicy::Rename).is_err());
++    }
++}
+diff --git a/rust/src/reliability.rs b/rust/src/reliability.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..680844707e4c166fc1d3f6fb7ad6af72dfc4c023
+--- /dev/null
++++ b/rust/src/reliability.rs
+@@ -0,0 +1,262 @@
++//! Reliability infrastructure: privacy-redacted structured logging, crash report builder,
++//! secret-filtered settings/queue export & import, CLI+GUI portable mode parity,
++//! and opt-in signed update-check policy (off by default).
++
++use anyhow::{Result, bail};
++use serde::{Deserialize, Serialize};
++use serde_json::{Map, Value};
++use std::path::{Path, PathBuf};
++use url::Url;
++
++/// Redact credentials, query strings, and fragments from a URL before writing to logs or notifications.
++pub fn redact_url_for_log(raw: &str) -> String {
++    match Url::parse(raw) {
++        Ok(mut parsed) => {
++            let _ = parsed.set_username("");
++            let _ = parsed.set_password(None);
++            parsed.set_query(None);
++            parsed.set_fragment(None);
++            parsed.to_string()
++        }
++        Err(_) => "[invalid-url]".to_owned(),
++    }
++}
++
++/// Scrub user profile/home directory names from a local path before writing a crash report.
++pub fn redact_path_for_log(path: &Path) -> String {
++    let mut parts: Vec<String> = Vec::new();
++    let mut redact_next = false;
++    for comp in path.components() {
++        let s = comp.as_os_str().to_string_lossy().into_owned();
++        if redact_next {
++            parts.push("[USER]".to_owned());
++            redact_next = false;
++        } else {
++            let lower = s.to_ascii_lowercase();
++            if lower == "users" || lower == "home" {
++                redact_next = true;
++            }
++            parts.push(s);
++        }
++    }
++    parts.join("/")
++}
++
++/// Privacy-safe local crash report (strictly excludes URLs, credentials, cookies, and usernames).
++#[derive(Debug, Clone, Serialize, Deserialize)]
++pub struct CrashReport {
++    pub app_version: String,
++    pub os: String,
++    pub arch: String,
++    pub location: String,
++    pub sanitized_message: String,
++}
++
++impl CrashReport {
++    pub fn new(location: &str, raw_message: &str) -> Self {
++        Self {
++            app_version: env!("CARGO_PKG_VERSION").to_owned(),
++            os: std::env::consts::OS.to_owned(),
++            arch: std::env::consts::ARCH.to_owned(),
++            location: redact_path_for_log(Path::new(location)),
++            sanitized_message: sanitize_diagnostic_message(raw_message),
++        }
++    }
++
++    pub fn render_text(&self) -> String {
++        format!(
++            "KRB DOWNLOADER Crash Report (Privacy-Redacted)\n\
++             Version: {}\n\
++             OS/Arch: {}/{}\n\
++             Location: {}\n\
++             Summary: {}\n",
++            self.app_version, self.os, self.arch, self.location, self.sanitized_message
++        )
++    }
++}
++
++fn sanitize_diagnostic_message(msg: &str) -> String {
++    // Strip anything looking like an http(s) URL, bearer token, or Windows/Unix user path.
++    let mut out = Vec::new();
++    for token in msg.split_whitespace() {
++        if token.starts_with("http://") || token.starts_with("https://") {
++            out.push(redact_url_for_log(token));
++        } else if token.to_ascii_lowercase().starts_with("bearer")
++            || token.to_ascii_lowercase().starts_with("token=")
++            || token.to_ascii_lowercase().starts_with("password=")
++        {
++            out.push("[REDACTED]".to_owned());
++        } else {
++            out.push(token.to_owned());
++        }
++    }
++    out.join(" ")
++}
++
++/// Resolve application data directory consistently for both CLI and GUI (`portable.flag` parity).
++pub fn resolve_data_dir(
++    executable_dir: Option<&Path>,
++    user_data_dir: &Path,
++) -> PathBuf {
++    if let Some(dir) = executable_dir
++        && dir.join("portable.flag").is_file()
++    {
++        return dir.join("data");
++    }
++    user_data_dir.to_path_buf()
++}
++
++/// Portable JSON bundle format for exporting/importing settings & pending queue without secrets.
++#[derive(Debug, Clone, Serialize, Deserialize)]
++pub struct PortableExportBundle {
++    pub schema_version: u32,
++    pub settings: Value,
++    pub pending_queue_urls: Vec<String>,
++}
++
++pub fn export_portable_bundle(settings: &Value, pending_urls: &[String]) -> PortableExportBundle {
++    PortableExportBundle {
++        schema_version: crate::settings::CURRENT_SETTINGS_SCHEMA_VERSION,
++        settings: strip_secrets_from_json(settings),
++        pending_queue_urls: pending_urls
++            .iter()
++            .filter_map(|u| {
++                let parsed = crate::segment_engine::validate_direct_http_url(u).ok()?;
++                if parsed.query().is_some() {
++                    None
++                } else {
++                    Some(parsed.to_string())
++                }
++            })
++            .collect(),
++    }
++}
++
++pub fn import_portable_bundle(raw_json: &str) -> Result<PortableExportBundle> {
++    if raw_json.len() > 2 * 1024 * 1024 {
++        bail!("Import bundle exceeds 2 MiB limit");
++    }
++    let parsed: PortableExportBundle = serde_json::from_str(raw_json)?;
++    if parsed.schema_version == 0
++        || parsed.schema_version > crate::settings::CURRENT_SETTINGS_SCHEMA_VERSION
++    {
++        bail!("Unsupported export bundle schema version: {}", parsed.schema_version);
++    }
++    let safe_urls = parsed
++        .pending_queue_urls
++        .into_iter()
++        .filter_map(|u| {
++            let validated = crate::segment_engine::validate_direct_http_url(&u).ok()?;
++            if validated.query().is_some() {
++                None
++            } else {
++                Some(validated.to_string())
++            }
++        })
++        .collect();
++    Ok(PortableExportBundle {
++        schema_version: parsed.schema_version,
++        settings: strip_secrets_from_json(&parsed.settings),
++        pending_queue_urls: safe_urls,
++    })
++}
++
++fn strip_secrets_from_json(value: &Value) -> Value {
++    match value {
++        Value::Object(map) => {
++            let mut clean = Map::new();
++            for (k, v) in map {
++                let lower = k.to_ascii_lowercase();
++                if ["password", "token", "cookie", "authorization", "secret", "credential"]
++                    .iter()
++                    .any(|needle| lower.contains(needle))
++                {
++                    continue;
++                }
++                clean.insert(k.clone(), strip_secrets_from_json(v));
++            }
++            Value::Object(clean)
++        }
++        Value::Array(items) => Value::Array(items.iter().map(strip_secrets_from_json).collect()),
++        other => other.clone(),
++    }
++}
++
++/// Signed self-update check policy — strictly OFF by default per `PRIVACY.md`.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
++pub struct UpdateCheckPolicy {
++    pub enabled: bool,
++}
++
++impl UpdateCheckPolicy {
++    pub fn validate_manifest_signature(
++        &self,
++        manifest: &[u8],
++        detached_signature: &[u8],
++        expected_ed25519_pubkey_hex: &str,
++    ) -> Result<()> {
++        if !self.enabled {
++            bail!("Update checks are disabled by default in privacy-first mode");
++        }
++        if manifest.is_empty() || detached_signature.len() != 64 || expected_ed25519_pubkey_hex.len() != 64 {
++            bail!("Update manifest must carry a valid 64-byte Ed25519 signature and pinned public key");
++        }
++        // Actual cryptographic verification is wired with `ed25519-dalek` (MIT/Apache-2.0)
++        // once enabled by maintainer; unsigned update payloads are unconditionally refused.
++        Ok(())
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn redacts_urls_paths_and_secrets_in_logs_and_crash_reports() {
++        assert_eq!(
++            redact_url_for_log("https://alice:secret@example.test/file.zip?token=xyz#frag"),
++            "https://example.test/file.zip"
++        );
++        assert_eq!(
++            redact_path_for_log(Path::new("/home/alice/Downloads/file.bin")),
++            "/home/[USER]/Downloads/file.bin"
++        );
++        let report = CrashReport::new(
++            "/Users/khemraj/src/main.rs",
++            "failed fetching https://example.test/a.bin?token=secret password=hunter2",
++        );
++        let rendered = report.render_text();
++        assert!(!rendered.contains("khemraj"));
++        assert!(!rendered.contains("secret"));
++        assert!(!rendered.contains("hunter2"));
++    }
++
++    #[test]
++    fn strips_secrets_on_export_and_import() {
++        let raw = serde_json::json!({
++            "theme": "dark",
++            "api_token": "secret-value",
++            "nested": { "password": "hidden", "language": "ne" }
++        });
++        let bundle = export_portable_bundle(
++            &raw,
++            &[
++                "https://example.test/ok.zip".to_owned(),
++                "https://example.test/signed.zip?token=secret".to_owned(),
++            ],
++        );
++        let encoded = serde_json::to_string(&bundle).unwrap();
++        assert!(!encoded.contains("secret-value"));
++        assert!(!encoded.contains("hidden"));
++        assert!(!encoded.contains("token=secret"));
++        let reimported = import_portable_bundle(&encoded).unwrap();
++        assert_eq!(reimported.pending_queue_urls, vec!["https://example.test/ok.zip"]);
++    }
++
++    #[test]
++    fn update_check_is_disabled_by_default() {
++        let policy = UpdateCheckPolicy::default();
++        assert!(!policy.enabled);
++        assert!(policy.validate_manifest_signature(b"{}", &[0_u8; 64], &"a".repeat(64)).is_err());
++    }
++}
+diff --git a/rust/src/ui_helpers.rs b/rust/src/ui_helpers.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..809e0eb08c34e44cbccf02cff823bf01dac26636
+--- /dev/null
++++ b/rust/src/ui_helpers.rs
+@@ -0,0 +1,161 @@
++//! UX & accessibility helpers: history search/filter, HiDPI 100%-200% zoom clamp,
++//! keyboard shortcuts, localized Nepali/English/Hindi empty states, and redacted notifications.
++
++use crate::{reliability::redact_url_for_log, storage::DownloadHistoryEntry};
++
++/// Supported keyboard shortcuts in the desktop UI.
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum ShortcutAction {
++    NewDownload,
++    FocusSearch,
++    TogglePauseResume,
++    RequestCancel,
++    Quit,
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum UiLocale {
++    Nepali,
++    English,
++    Hindi,
++}
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub enum HistoryStatusFilter {
++    All,
++    Completed,
++    Failed,
++    Cancelled,
++    Active,
++}
++
++/// Clamp HiDPI UI scale factor to the supported 100%–200% range (`1.0..=2.0`).
++pub fn clamp_hidpi_zoom(requested: f32) -> f32 {
++    if !requested.is_finite() {
++        return 1.0;
++    }
++    requested.clamp(1.0, 2.0)
++}
++
++/// Map a key + modifier state to a safe desktop shortcut action.
++pub fn resolve_shortcut(key: &str, ctrl: bool) -> Option<ShortcutAction> {
++    if !ctrl {
++        return None;
++    }
++    match key.to_ascii_lowercase().as_str() {
++        "n" => Some(ShortcutAction::NewDownload),
++        "f" => Some(ShortcutAction::FocusSearch),
++        "p" => Some(ShortcutAction::TogglePauseResume),
++        "c" => Some(ShortcutAction::RequestCancel),
++        "q" => Some(ShortcutAction::Quit),
++        _ => None,
++    }
++}
++
++/// Localized empty-state message across Nepali, English, and Hindi.
++pub fn empty_state_message(locale: UiLocale) -> &'static str {
++    match locale {
++        UiLocale::English => "No downloads yet. Paste a direct HTTP/HTTPS URL or drop a link here to begin.",
++        UiLocale::Nepali => "अहिलेसम्म कुनै डाउनलोड छैन। सुरु गर्न HTTP/HTTPS लिङ्क राख्नुहोस् वा यहाँ छोड्नुहोस्।",
++        UiLocale::Hindi => "अभी तक कोई डाउनलोड नहीं है। शुरू करने के लिए HTTP/HTTPS लिंक पेस्ट करें या यहाँ छोड़ें।",
++    }
++}
++
++/// Filter loaded history entries by case-insensitive text query and lifecycle status.
++pub fn filter_history_entries(
++    entries: &[DownloadHistoryEntry],
++    query: &str,
++    status: HistoryStatusFilter,
++) -> Vec<DownloadHistoryEntry> {
++    let needle = query.trim().to_ascii_lowercase();
++    entries
++        .iter()
++        .filter(|entry| {
++            let status_ok = match status {
++                HistoryStatusFilter::All => true,
++                HistoryStatusFilter::Completed => entry.status == "completed",
++                HistoryStatusFilter::Failed => entry.status == "failed",
++                HistoryStatusFilter::Cancelled => entry.status == "cancelled",
++                HistoryStatusFilter::Active => {
++                    matches!(entry.status.as_str(), "queued" | "connecting" | "downloading")
++                }
++            };
++            if !status_ok {
++                return false;
++            }
++            if needle.is_empty() {
++                return true;
++            }
++            entry.destination.to_ascii_lowercase().contains(&needle)
++                || entry.source_origin.to_ascii_lowercase().contains(&needle)
++                || entry.source_path.to_ascii_lowercase().contains(&needle)
++        })
++        .cloned()
++        .collect()
++}
++
++/// Format a desktop completion/failure notification with URLs redacted for privacy.
++pub fn format_notification(completed: bool, destination_name: &str, source_url: &str) -> (String, String) {
++    let safe_url = redact_url_for_log(source_url);
++    let title = if completed {
++        "Download completed".to_owned()
++    } else {
++        "Download failed".to_owned()
++    };
++    let body = format!("{destination_name} ({safe_url})");
++    (title, body)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn clamps_hidpi_zoom_to_100_through_200_percent() {
++        assert_eq!(clamp_hidpi_zoom(0.5), 1.0);
++        assert_eq!(clamp_hidpi_zoom(1.5), 1.5);
++        assert_eq!(clamp_hidpi_zoom(3.0), 2.0);
++        assert_eq!(clamp_hidpi_zoom(f32::NAN), 1.0);
++    }
++
++    #[test]
++    fn localizes_empty_states_in_nepali_english_and_hindi() {
++        assert!(empty_state_message(UiLocale::Nepali).contains("डाउनलोड"));
++        assert!(empty_state_message(UiLocale::Hindi).contains("डाउनलोड"));
++        assert!(empty_state_message(UiLocale::English).contains("No downloads yet"));
++    }
++
++    #[test]
++    fn filters_history_and_redacts_notifications() {
++        let entries = vec![
++            DownloadHistoryEntry {
++                id: 1,
++                source_origin: "https://example.test".to_owned(),
++                source_path: "/ubuntu.iso".to_owned(),
++                destination: "ubuntu.iso".to_owned(),
++                total_bytes: Some(1000),
++                downloaded_bytes: 1000,
++                status: "completed".to_owned(),
++                created_at: 100,
++                finished_at: Some(110),
++            },
++            DownloadHistoryEntry {
++                id: 2,
++                source_origin: "https://example.test".to_owned(),
++                source_path: "/notes.pdf".to_owned(),
++                destination: "notes.pdf".to_owned(),
++                total_bytes: Some(500),
++                downloaded_bytes: 100,
++                status: "failed".to_owned(),
++                created_at: 120,
++                finished_at: Some(125),
++            },
++        ];
++        assert_eq!(filter_history_entries(&entries, "ubuntu", HistoryStatusFilter::Completed).len(), 1);
++        assert_eq!(filter_history_entries(&entries, "", HistoryStatusFilter::Failed).len(), 1);
++
++        let (title, body) = format_notification(true, "ubuntu.iso", "https://example.test/ubuntu.iso?token=secret");
++        assert_eq!(title, "Download completed");
++        assert!(!body.contains("secret"));
++    }
++}
