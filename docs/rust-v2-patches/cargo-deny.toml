@@ -33,18 +33,16 @@ allow = [
 ]
 confidence-threshold = 0.8
 
-# Explicitly reject GPL/LGPL/AGPL in linked Rust crates.
-exceptions = []
-
-[[licenses.clarify]]
+# Narrow, verified crate-specific licence exceptions (no unverified clarify hashes).
+# `ring` combines Apache-2.0 AND ISC plus OpenSSL-licensed BoringSSL-derived files.
+# `webpki` uses ISC in its custom LICENSE file.
+[[licenses.exceptions]]
+allow = ["OpenSSL"]
 crate = "ring"
-expression = "MIT AND ISC AND OpenSSL"
-license-files = [{ path = "LICENSE", hash = 0xbd0eed23 }]
 
-[[licenses.clarify]]
+[[licenses.exceptions]]
+allow = ["ISC"]
 crate = "webpki"
-expression = "ISC"
-license-files = [{ path = "LICENSE", hash = 0x001c7e6c }]
 
 [bans]
 multiple-versions = "warn"
@@ -55,6 +53,14 @@ deny = [
     { name = "openssl-sys" },
     { name = "openssl" },
     { name = "native-tls" },
+    # Prevent accidental introduction of C aws-lc/CMake/NASM TLS stack (we use pure-Rust ring).
+    { name = "aws-lc-sys" },
+    { name = "aws-lc-rs" },
+    # Prevent accidental C libdbus-1-dev linkage or legacy GTK3/appindicator stack.
+    { name = "libdbus-sys" },
+    { name = "dbus" },
+    { name = "gtk-sys" },
+    { name = "appindicator" },
 ]
 skip = []
 skip-tree = []

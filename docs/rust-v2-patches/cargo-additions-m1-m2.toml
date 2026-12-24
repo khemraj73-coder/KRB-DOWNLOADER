@@ -1,37 +1,46 @@
 # Verified MSRV-compatible (<= 1.85.1) & permissive-licensed Cargo.toml additions
-# for KRB DOWNLOADER Rust 2.x Milestones 1-3 (`rust/Cargo.toml`).
+# for KRB DOWNLOADER Rust 2.x Milestones 1-4 (`rust/Cargo.toml`).
+#
+# NOTE: Patch `07-compile-security-msrv-and-parity-fixes.patch` already merges these exact
+# dependency entries directly into `rust/Cargo.toml`. This reference snippet documents every
+# direct dependency, feature flag, upstream licence, and verified MSRV checked live on 2026-12-24.
 #
 # Every crate below was live-verified against upstream GitHub repositories on 2026-12-24
-# for: (1) MSRV <= 1.85.1, (2) permissive / Apache-2.0 / MIT / OFL-1.1 licence,
-# (3) pure-Rust / OS-native TLS with ZERO OpenSSL and ZERO GPL/LGPL/AGPL linkage.
+# for: (1) MSRV <= 1.85.1, (2) permissive / Apache-2.0 / MIT / BSD-3-Clause / CDLA-Permissive-2.0
+# licence, (3) pure-Rust / OS-native TLS with ZERO OpenSSL, ZERO C `libdbus-1-dev`, and ZERO
+# GPL/LGPL/AGPL linkage.
 
 [dependencies]
-# Milestone 1: Native Devanagari shaping & authenticated loopback
-rustybuzz = "=0.20.1"                                # MIT, MSRV 1.65.0
-tracing = "=0.1.45"                                  # MIT, MSRV 1.71.0
+# Milestone 1: Native Devanagari shaping (fonts.rs) + egui widgets
+egui = { version = "0.31.1", default-features = false }    # MIT OR Apache-2.0, matches eframe 0.31.1
+rustybuzz = "=0.20.1"                                      # MIT, MSRV 1.65.0
 
 # Milestone 2: Pure-Rust SFTP, finite unencrypted DASH XML parser, OS keyring, FTPS rustls
-russh = { version = "=0.49.2", default-features = false, features = ["flate2"] } # Apache-2.0, MSRV 1.65
-russh-sftp = "=2.0.8"                               # Apache-2.0, depends on russh 0.49
-quick-xml = "=0.37.5"                               # MIT, MSRV 1.56
+russh = { version = "=0.49.2", default-features = false }  # Apache-2.0, MSRV 1.65, pure RustCrypto (no optional flate2)
+russh-sftp = "=2.0.8"                                     # Apache-2.0, MSRV 1.65, depends on russh 0.49
+quick-xml = "=0.37.5"                                     # MIT, MSRV 1.56
 keyring = { version = "=3.6.1", default-features = false, features = [
     "windows-native",
     "apple-native",
     "linux-native",
-    "sync-secret-service",
+    "async-secret-service",
     "crypto-rust",
-] }                                                  # MIT OR Apache-2.0, MSRV 1.75
-rustls = { version = "=0.23.27", default-features = false, features = ["ring", "std", "tls12"] } # MIT OR Apache-2.0
-webpki-roots = "=0.26.10"                            # CDLA-Permissive-2.0 OR MPL-2.0
+] }                                                        # MIT OR Apache-2.0, MSRV 1.75; pure-Rust zbus D-Bus (NO C libdbus-1-dev)
+rustls = { version = "=0.23.27", default-features = false, features = ["ring", "std", "tls12"] } # Apache-2.0 OR ISC OR MIT, MSRV 1.71 (NO default aws_lc_rs)
+webpki-roots = "=0.26.10"                                  # CDLA-Permissive-2.0 OR MPL-2.0
 
-# Upgrade suppaftp feature in existing rust/Cargo.toml from `native-tls` to pure-Rust `rustls-ring`:
-# suppaftp = { version = "=8.0.2", default-features = false, features = ["async", "tokio", "async-rustls-ring"] }
+# Corrected existing entries in rust/Cargo.toml (applied by patch 07):
+# suppaftp = { version = "=8.0.2", default-features = false, features = ["rustls-ring"] } # replaces banned native-tls; sync API used by src/ftp.rs
+# tokio = { version = "1", features = ["macros", "rt-multi-thread", "fs", "io-util", "net", "signal", "sync", "time"] } # adds required "sync" feature
 
-# Milestone 3: Desktop notifications, system tray icon, opt-in signed update check (MIT/Apache-2.0)
-notify-rust = "=4.11.5"                              # MIT OR Apache-2.0, MSRV 1.63.0
-tray-icon = { version = "=0.19.2", default-features = false, features = ["libappindicator"] } # MIT OR Apache-2.0
-ed25519-dalek = { version = "=2.1.1", default-features = false, features = ["std"] } # BSD-3-Clause
+# Milestone 3: Cryptographic Ed25519 update manifest signature verification (reliability.rs)
+ed25519-dalek = "=2.1.1"                                   # BSD-3-Clause, MSRV 1.60 (default = ["fast", "std", "zeroize"] for verify_strict)
 
-[dev-dependencies]
-# Property-based invariant testing (Milestone 3)
-proptest = "=1.6.0"                                  # MIT OR Apache-2.0, MSRV 1.65
+[target.'cfg(windows)'.dependencies]
+# Adds Win32_Security_Cryptography for BCryptGenRandom in src/loopback.rs and src/main.rs:
+# windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
+
+# Deferred / optional future dependencies (NOT declared in Cargo.toml until actual call sites exist,
+# preventing unused-dependency warnings and C GTK3/libappindicator linkage):
+# - notify-rust = "=4.11.5" (desktop notifications, pure Rust)
+# - proptest = "=1.6.0" ([dev-dependencies] property-based invariant tests)

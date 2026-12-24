@@ -1,0 +1,1499 @@
+diff --git a/rust/Cargo.toml b/rust/Cargo.toml
+index 9cfc86b..ded3b68 100644
+--- a/rust/Cargo.toml
++++ b/rust/Cargo.toml
+@@ -5,6 +5,7 @@ edition = "2024"
+ rust-version = "1.85.1"
+ description = "Privacy-first download manager by Khemraj Bhattarai"
+ license = "MIT"
++exclude = ["fuzz", "target"]
+ 
+ [[bin]]
+ name = "krb-downloader"
+@@ -24,19 +25,28 @@ path = "src/bin/media.rs"
+ 
+ [dependencies]
+ anyhow = "1"
+-eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "x11"] }
+ clap = { version = "4", features = ["derive"] }
++ed25519-dalek = "=2.1.1"
++eframe = { version = "0.31.1", default-features = false, features = ["default_fonts", "glow", "x11"] }
++egui = { version = "0.31.1", default-features = false }
+ futures-util = "0.3"
+ httpdate = "1"
++keyring = { version = "=3.6.1", default-features = false, features = ["windows-native", "apple-native", "linux-native", "async-secret-service", "crypto-rust"] }
++percent-encoding = "2"
++quick-xml = "=0.37.5"
+ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "http2"] }
++russh = { version = "=0.49.2", default-features = false }
++russh-sftp = "=2.0.8"
++rusqlite = { version = "0.32", features = ["backup", "bundled"] }
++rustls = { version = "=0.23.27", default-features = false, features = ["ring", "std", "tls12"] }
++rustybuzz = "=0.20.1"
+ serde = { version = "1", features = ["derive"] }
+ serde_json = "1"
+ sha2 = "0.10"
+-rusqlite = { version = "0.32", features = ["backup", "bundled"] }
+-tokio = { version = "1", features = ["macros", "rt-multi-thread", "fs", "io-util", "net", "signal", "time"] }
++suppaftp = { version = "=8.0.2", default-features = false, features = ["rustls-ring"] }
++tokio = { version = "1", features = ["macros", "rt-multi-thread", "fs", "io-util", "net", "signal", "sync", "time"] }
+ url = "2"
+-percent-encoding = "2"
+-suppaftp = { version = "=8.0.2", default-features = false, features = ["native-tls"] }
++webpki-roots = "=0.26.10"
+ 
+ [target.'cfg(windows)'.dependencies]
+-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
++windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
+diff --git a/rust/fuzz/Cargo.toml b/rust/fuzz/Cargo.toml
+index 7593a5d..90a71b4 100644
+--- a/rust/fuzz/Cargo.toml
++++ b/rust/fuzz/Cargo.toml
+@@ -12,6 +12,7 @@ license = "MIT"
+ cargo-fuzz = true
+ 
+ [dependencies]
++krb-downloader = { path = ".." }
+ libfuzzer-sys = "0.4"
+ serde_json = "1"
+ url = "2"
+diff --git a/rust/fuzz/fuzz_targets/hls_and_dash_parser.rs b/rust/fuzz/fuzz_targets/hls_and_dash_parser.rs
+index 8f1a7a8..9189a31 100644
+--- a/rust/fuzz/fuzz_targets/hls_and_dash_parser.rs
++++ b/rust/fuzz/fuzz_targets/hls_and_dash_parser.rs
+@@ -6,16 +6,13 @@ fuzz_target!(|data: &[u8]| {
+         if text.len() > 65_536 {
+             return;
+         }
+-        // Exercise XML tokenization / HLS directive scanning without panicking.
+-        let mut has_endlist = false;
+-        for line in text.lines() {
+-            let trimmed = line.trim();
+-            if trimmed == "#EXT-X-ENDLIST" {
+-                has_endlist = true;
+-            }
+-            let _ = trimmed.starts_with("#EXT-X-KEY:");
+-            let _ = trimmed.starts_with("ContentProtection");
+-        }
+-        let _ = has_endlist;
++        let _ = krb_downloader::hls::parse_media_playlist(
++            text,
++            "https://media.example.test/playlist.m3u8",
++        );
++        let _ = krb_downloader::protocols::dash::parse_finite_unencrypted_mpd(
++            "https://media.example.test/manifest.mpd",
++            text,
++        );
+     }
+ });
+diff --git a/rust/fuzz/fuzz_targets/resume_sidecar.rs b/rust/fuzz/fuzz_targets/resume_sidecar.rs
+index 1654b46..967391f 100644
+--- a/rust/fuzz/fuzz_targets/resume_sidecar.rs
++++ b/rust/fuzz/fuzz_targets/resume_sidecar.rs
+@@ -1,17 +1,21 @@
+ #![no_main]
+ use libfuzzer_sys::fuzz_target;
+-use serde_json::Value;
+ 
+ fuzz_target!(|data: &[u8]| {
+     if let Ok(text) = std::str::from_utf8(data) {
+         if text.len() > 65_536 {
+             return;
+         }
+-        if let Ok(val) = serde_json::from_str::<Value>(text) {
+-            let _ = val.get("offset").and_then(Value::as_u64);
+-            let _ = val.get("total_bytes").and_then(Value::as_u64);
+-            let _ = val.get("etag").and_then(Value::as_str);
+-            let _ = val.get("last_modified").and_then(Value::as_str);
++        let _ = krb_downloader::resume::ResumeMetadata::from_json(text);
++        if let Ok(mut state) =
++            serde_json::from_str::<krb_downloader::segment_engine::SegmentResumeState>(text)
++        {
++            let total = state.total_bytes.min(64 * 1024 * 1024);
++            let segments = state.segments.clamp(1, 32);
++            if let Ok(ranges) = krb_downloader::segment_engine::plan_segments(total, segments, false) {
++                state.sanitize_offsets(&ranges);
++                let _ = state.downloaded_bytes();
++            }
+         }
+     }
+ });
+diff --git a/rust/fuzz/fuzz_targets/url_parser.rs b/rust/fuzz/fuzz_targets/url_parser.rs
+index e6ceb87..0ce3e9e 100644
+--- a/rust/fuzz/fuzz_targets/url_parser.rs
++++ b/rust/fuzz/fuzz_targets/url_parser.rs
+@@ -1,20 +1,13 @@
+ #![no_main]
+ use libfuzzer_sys::fuzz_target;
+-use url::Url;
+ 
+ fuzz_target!(|data: &[u8]| {
+     if let Ok(text) = std::str::from_utf8(data) {
+         if text.len() > 16_384 {
+             return;
+         }
+-        if let Ok(parsed) = Url::parse(text) {
+-            let _ = parsed.scheme();
+-            let _ = parsed.host_str();
+-            let _ = parsed.port();
+-            let _ = parsed.username();
+-            let _ = parsed.password();
+-            let _ = parsed.query();
+-            let _ = parsed.fragment();
+-        }
++        let _ = krb_downloader::segment_engine::validate_direct_http_url(text);
++        let _ = krb_downloader::transfer::RemoteSource::parse(text);
++        let _ = url::Url::parse(text);
+     }
+ });
+diff --git a/rust/installer/windows.iss b/rust/installer/windows.iss
+index 8f90137..4e24307 100644
+--- a/rust/installer/windows.iss
++++ b/rust/installer/windows.iss
+@@ -32,6 +32,11 @@ Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription:
+ 
+ [Files]
+ Source: "..\target\x86_64-pc-windows-msvc\release\krb-downloader.exe"; DestDir: "{app}"; Flags: ignoreversion
++Source: "..\target\x86_64-pc-windows-msvc\release\krb-downloader-hls.exe"; DestDir: "{app}"; Flags: ignoreversion
++Source: "..\target\x86_64-pc-windows-msvc\release\krb-downloader-ftp.exe"; DestDir: "{app}"; Flags: ignoreversion
++Source: "..\target\x86_64-pc-windows-msvc\release\krb-downloader-media.exe"; DestDir: "{app}"; Flags: ignoreversion
++Source: "..\assets\fonts\NotoSansDevanagari-Regular.ttf"; DestDir: "{app}\assets\fonts"; Flags: ignoreversion
++Source: "..\assets\fonts\OFL.txt"; DestDir: "{app}\assets\fonts"; Flags: ignoreversion
+ Source: "..\tools\ffmpeg\bin\*"; DestDir: "{app}\tools\ffmpeg\bin"; Flags: ignoreversion recursesubdirs createallsubdirs
+ Source: "..\tools\ffmpeg\LICENSE.txt"; DestDir: "{app}\tools\ffmpeg"; Flags: ignoreversion
+ Source: "..\tools\ffmpeg\doc\*"; DestDir: "{app}\tools\ffmpeg\doc"; Flags: ignoreversion recursesubdirs createallsubdirs
+diff --git a/rust/src/benchmarks.rs b/rust/src/benchmarks.rs
+index fa15a35..9eaea3d 100644
+--- a/rust/src/benchmarks.rs
++++ b/rust/src/benchmarks.rs
+@@ -10,8 +10,7 @@ use std::{
+     time::{Duration, Instant},
+ };
+ use tokio::{
+-    fs::OpenOptions,
+-    io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
++    io::{AsyncReadExt, AsyncWriteExt},
+     net::TcpListener,
+ };
+ 
+@@ -38,7 +37,13 @@ pub async fn spawn_loopback_fixture(size_bytes: usize) -> Result<(String, tokio:
+                         .and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?)))
+                 });
+                 if let Some((start, end)) = range {
+-                    let end = end.min(payload.len().saturating_sub(1));
++                    if payload.is_empty() || start > end || start >= payload.len() {
++                        let _ = stream
++                            .write_all(b"HTTP/1.1 416 Range Not Satisfiable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
++                            .await;
++                        return;
++                    }
++                    let end = end.min(payload.len() - 1);
+                     let slice = &payload[start..=end];
+                     let header = format!(
+                         "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nAccept-Ranges: bytes\r\nETag: \"bench-v1\"\r\nConnection: close\r\n\r\n",
+@@ -72,14 +77,16 @@ pub async fn measure_segmented_download(
+     segments: usize,
+ ) -> Result<Duration> {
+     let client = reqwest::Client::new();
+-    let file = OpenOptions::new()
+-        .create(true)
+-        .write(true)
+-        .truncate(true)
+-        .open(dest)
+-        .await?;
+-    file.set_len(total_bytes).await?;
+-    drop(file);
++    let dest_buf = dest.to_path_buf();
++    let dest_for_init = dest_buf.clone();
++    let shared_file = tokio::task::spawn_blocking(move || -> Result<std::sync::Arc<std::fs::File>> {
++        if dest_for_init.exists() {
++            std::fs::remove_file(&dest_for_init)?;
++        }
++        let file = crate::segment_engine::create_preallocated_part_file(&dest_for_init, total_bytes)?;
++        Ok(std::sync::Arc::new(file))
++    })
++    .await??;
+ 
+     let plan = crate::segment_engine::plan_segments(total_bytes, segments, false)?;
+     let started = Instant::now();
+@@ -87,7 +94,7 @@ pub async fn measure_segmented_download(
+     for seg in plan {
+         let client = client.clone();
+         let url = url.to_owned();
+-        let dest_buf = dest.to_path_buf();
++        let file = std::sync::Arc::clone(&shared_file);
+         set.spawn(async move {
+             let resp = client
+                 .get(&url)
+@@ -96,9 +103,8 @@ pub async fn measure_segmented_download(
+                 .await?
+                 .error_for_status()?;
+             let bytes = resp.bytes().await?;
+-            let offset = seg.start;
+             tokio::task::spawn_blocking(move || {
+-                crate::segment_engine::write_segment_slice(&dest_buf, offset, &bytes)
++                crate::segment_engine::write_segment_slice(&file, seg, 0, &bytes)
+             })
+             .await??;
+             Ok::<(), anyhow::Error>(())
+@@ -117,11 +123,12 @@ pub fn temp_bench_path(label: &str) -> PathBuf {
+ 
+ /// Measure queue enqueue(50) + claim(8) + pause/cancel lifecycle latency.
+ pub fn measure_queue_ops() -> Result<(Duration, Duration, Duration)> {
+-    use crate::{download::DownloadState, queue::{DownloadCategory, DownloadQueue}};
++    use crate::queue::{DownloadCategory, DownloadQueue};
+     let mut queue = DownloadQueue::new(8)?;
+     let t0 = Instant::now();
+     for i in 0..50 {
+-        queue.enqueue_with_metadata(format!("q-{i}"), i, DownloadCategory::Other)?;
++        let priority = ((i % 21) as i32) - 10;
++        queue.enqueue_with_metadata(format!("q-{i}"), priority, DownloadCategory::Other)?;
+     }
+     let enqueue_50 = t0.elapsed();
+ 
+@@ -137,7 +144,6 @@ pub fn measure_queue_ops() -> Result<(Duration, Duration, Duration)> {
+         queue.pause(id)?;
+         queue.resume(id)?;
+         queue.mark_downloading(id)?;
+-        let _ = DownloadState::Cancelled;
+         queue.cancel(id)?;
+     }
+     let lifecycle_8 = t2.elapsed();
+diff --git a/rust/src/ffmpeg.rs b/rust/src/ffmpeg.rs
+index 08c0054..b0696ca 100644
+--- a/rust/src/ffmpeg.rs
++++ b/rust/src/ffmpeg.rs
+@@ -57,9 +57,15 @@ pub fn build_has_gpl(installation: &FfmpegInstallation) -> bool {
+         .stderr(Stdio::null())
+         .output();
+     match output {
+-        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
+-            .lines()
+-            .any(|line| line.contains("--enable-gpl")),
++        Ok(out) if out.status.success() => {
++            let stdout_has = String::from_utf8_lossy(&out.stdout)
++                .lines()
++                .any(|line| line.contains("--enable-gpl"));
++            let stderr_has = String::from_utf8_lossy(&out.stderr)
++                .lines()
++                .any(|line| line.contains("--enable-gpl"));
++            stdout_has || stderr_has
++        }
+         _ => false,
+     }
+ }
+@@ -69,22 +75,22 @@ fn executable_candidates() -> Vec<PathBuf> {
+     if let Some(configured) = std::env::var_os("KRB_FFMPEG_PATH") {
+         candidates.push(PathBuf::from(configured));
+     }
+-    if let Ok(current) = std::env::current_exe()
+-        && let Some(directory) = current.parent()
+-    {
+-        #[cfg(windows)]
+-        let binary = "ffmpeg.exe";
+-        #[cfg(not(windows))]
+-        let binary = "ffmpeg";
+-        candidates.push(directory.join(binary));
+-        candidates.push(
+-            directory
+-                .join("tools")
+-                .join("ffmpeg")
+-                .join("bin")
+-                .join(binary),
+-        );
+-        candidates.push(directory.join("ffmpeg").join("bin").join(binary));
++    if let Ok(current) = std::env::current_exe() {
++        if let Some(directory) = current.parent() {
++            #[cfg(windows)]
++            let binary = "ffmpeg.exe";
++            #[cfg(not(windows))]
++            let binary = "ffmpeg";
++            candidates.push(directory.join(binary));
++            candidates.push(
++                directory
++                    .join("tools")
++                    .join("ffmpeg")
++                    .join("bin")
++                    .join(binary),
++            );
++            candidates.push(directory.join("ffmpeg").join("bin").join(binary));
++        }
+     }
+     #[cfg(windows)]
+     candidates.push(PathBuf::from("ffmpeg.exe"));
+diff --git a/rust/src/ftp.rs b/rust/src/ftp.rs
+index 0455de0..d2c149f 100644
+--- a/rust/src/ftp.rs
++++ b/rust/src/ftp.rs
+@@ -45,12 +45,13 @@ fn parse_target(raw: &str, allow_plaintext: bool) -> Result<FtpTarget> {
+     };
+ 
+     if parsed.host_str().is_none()
++        || parsed.password().is_some()
+         || parsed.query().is_some()
+         || parsed.fragment().is_some()
+         || parsed.path().is_empty()
+         || parsed.path().ends_with('/')
+     {
+-        bail!("FTP URL must identify one file and cannot contain a query or fragment");
++        bail!("FTP URL must identify one file and cannot contain embedded credentials, a query, or a fragment");
+     }
+ 
+     let host = parsed.host_str().context("FTP host is missing")?.to_owned();
+@@ -264,12 +265,12 @@ mod tests {
+     }
+ 
+     #[test]
+-    fn accepts_explicit_ftps_and_decodes_remote_path() {
+-        let target =
+-            parse_target("ftps://user:pass@example.test/dir/my%20file.zip", false).unwrap();
++    fn accepts_explicit_ftps_and_rejects_embedded_url_passwords() {
++        assert!(parse_target("ftps://user:pass@example.test/dir/my%20file.zip", false).is_err());
++        let target = parse_target("ftps://user@example.test/dir/my%20file.zip", false).unwrap();
+         assert!(target.secure);
+         assert_eq!(target.username, "user");
+-        assert_eq!(target.password, "pass");
++        assert_eq!(target.password, "anonymous@");
+         assert_eq!(target.remote_path, "/dir/my file.zip");
+         assert_eq!(target.port, 21);
+     }
+diff --git a/rust/src/gui.rs b/rust/src/gui.rs
+index 2e625f1..6a3fcd6 100644
+--- a/rust/src/gui.rs
++++ b/rust/src/gui.rs
+@@ -955,10 +955,8 @@ impl DownloaderApp {
+                 ui.monospace(format!("Session pairing token: {token}"));
+             }
+             ui.horizontal(|ui| {
+-                if self.handoff_shutdown.is_none() {
+-                    if ui.button("Start authenticated handoff").clicked() {
+-                        self.start_browser_handoff();
+-                    }
++                if self.handoff_shutdown.is_none() && ui.button("Start authenticated handoff").clicked() {
++                    self.start_browser_handoff();
+                 } else if ui.button("Stop handoff").clicked() {
+                     self.stop_browser_handoff();
+                 }
+@@ -1542,35 +1540,42 @@ impl DownloaderApp {
+     }
+ }
+ 
++impl Drop for DownloaderApp {
++    fn drop(&mut self) {
++        self.stop_browser_handoff();
++    }
++}
++
+ impl eframe::App for DownloaderApp {
+     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
+         self.receive_events();
+         self.refresh_queue_metrics();
+         crate::fonts::install_devanagari_fonts(context);
+         context.set_zoom_factor(crate::ui_helpers::clamp_hidpi_zoom(self.zoom_factor));
+-        if context.input(|i| i.modifiers.ctrl) {
+-            if context.input(|i| i.key_pressed(egui::Key::N)) {
+-                if let Some(crate::ui_helpers::ShortcutAction::NewDownload) =
+-                    crate::ui_helpers::resolve_shortcut("n", true)
+-                {
+-                    self.page = 0;
+-                }
+-            }
+-            if context.input(|i| i.key_pressed(egui::Key::F)) {
+-                if let Some(crate::ui_helpers::ShortcutAction::FocusSearch) =
+-                    crate::ui_helpers::resolve_shortcut("f", true)
+-                {
+-                    self.page = 3;
+-                }
+-            }
+-            if context.input(|i| i.key_pressed(egui::Key::Q)) {
+-                if let Some(crate::ui_helpers::ShortcutAction::Quit) =
+-                    crate::ui_helpers::resolve_shortcut("q", true)
+-                {
+-                    self.stop_browser_handoff();
+-                    context.send_viewport_cmd(egui::ViewportCommand::Close);
+-                }
+-            }
++        if context.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::N))
++            && matches!(
++                crate::ui_helpers::resolve_shortcut("n", true),
++                Some(crate::ui_helpers::ShortcutAction::NewDownload)
++            )
++        {
++            self.page = 0;
++        }
++        if context.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::F))
++            && matches!(
++                crate::ui_helpers::resolve_shortcut("f", true),
++                Some(crate::ui_helpers::ShortcutAction::FocusSearch)
++            )
++        {
++            self.page = 3;
++        }
++        if context.input(|i| i.modifiers.ctrl && i.key_pressed(egui::Key::Q))
++            && matches!(
++                crate::ui_helpers::resolve_shortcut("q", true),
++                Some(crate::ui_helpers::ShortcutAction::Quit)
++            )
++        {
++            self.stop_browser_handoff();
++            context.send_viewport_cmd(egui::ViewportCommand::Close);
+         }
+         match self.theme {
+             UiTheme::Light => context.set_theme(egui::ThemePreference::Light),
+@@ -1757,6 +1762,8 @@ impl eframe::App for DownloaderApp {
+                                 Err(error) => self.status = format!("Could not pause queue: {error}"),
+                             }
+                         }
++                    } else {
++                        self.status = "No active download to pause.".to_owned();
+                     }
+                 }
+                 let cancel_button = ui.add_enabled(
+@@ -1772,6 +1779,8 @@ impl eframe::App for DownloaderApp {
+                             }
+                             Err(error) => self.status = format!("Could not request cancellation: {error}"),
+                         }
++                    } else {
++                        self.status = "No active download to cancel.".to_owned();
+                     }
+                 }
+             });
+@@ -1814,20 +1823,22 @@ impl eframe::App for DownloaderApp {
+                     if !self.confirm_clear_history && ui.button(localized(self.language, "Clear history…", "इतिहास मेटाउनुहोस्…", "इतिहास मिटाएँ…")).clicked() {
+                         self.confirm_clear_history = true;
+                     }
+-                    if self.confirm_clear_history {
+-                        if ui.button(localized(self.language, "Confirm clear", "मेटाउने पुष्टि गर्नुहोस्", "मिटाने की पुष्टि करें")).clicked() {
+-                            match Storage::open(&self.history_db).and_then(|storage| storage.clear_history()) {
+-                                Ok(_) => {
+-                                    self.history.clear();
+-                                    self.status = "Download history cleared.".to_owned();
+-                                }
+-                                Err(error) => self.status = format!("Could not clear history: {error:#}"),
++                    if self.confirm_clear_history
++                        && ui.button(localized(self.language, "Confirm clear", "मेटाउने पुष्टि गर्नुहोस्", "मिटाने की पुष्टि करें")).clicked()
++                    {
++                        match Storage::open(&self.history_db).and_then(|storage| storage.clear_history()) {
++                            Ok(_) => {
++                                self.history.clear();
++                                self.status = "Download history cleared.".to_owned();
+                             }
+-                            self.confirm_clear_history = false;
+-                        }
+-                        if ui.button(localized(self.language, "Keep history", "इतिहास राख्नुहोस्", "इतिहास रखें")).clicked() {
+-                            self.confirm_clear_history = false;
++                            Err(error) => self.status = format!("Could not clear history: {error:#}"),
+                         }
++                        self.confirm_clear_history = false;
++                    }
++                    if self.confirm_clear_history
++                        && ui.button(localized(self.language, "Keep history", "इतिहास राख्नुहोस्", "इतिहास रखें")).clicked()
++                    {
++                        self.confirm_clear_history = false;
+                     }
+                 });
+                 egui::ScrollArea::vertical()
+diff --git a/rust/src/hls.rs b/rust/src/hls.rs
+index d50c8be..d9755be 100644
+--- a/rust/src/hls.rs
++++ b/rust/src/hls.rs
+@@ -166,6 +166,9 @@ pub async fn download_hls_cancellable(
+     timeout_seconds: u64,
+     mut cancellation: tokio::sync::watch::Receiver<bool>,
+ ) -> Result<HlsDownloadReport> {
++    if *cancellation.borrow() {
++        bail!("HLS download cancelled before start");
++    }
+     checked_http_url(playlist_url, false)?;
+     if fs::try_exists(destination).await? {
+         bail!("HLS destination already exists: {}", destination.display());
+diff --git a/rust/src/legacy_import.rs b/rust/src/legacy_import.rs
+index eca2347..8a56d6b 100644
+--- a/rust/src/legacy_import.rs
++++ b/rust/src/legacy_import.rs
+@@ -184,10 +184,10 @@ fn mapped_preferences(settings: &Map<String, Value>) -> Value {
+         .filter(|value| crate::settings::is_valid_local_schedule_timestamp(value))
+         .map(str::to_owned);
+     let mut schedule_stop_at = schedule_stop_at;
+-    if let (Some(start), Some(stop)) = (&schedule_start_at, &schedule_stop_at)
+-        && stop <= start
+-    {
+-        schedule_stop_at = None;
++    if let (Some(start), Some(stop)) = (&schedule_start_at, &schedule_stop_at) {
++        if stop <= start {
++            schedule_stop_at = None;
++        }
+     }
+     json!({
+         "schema_version": crate::settings::CURRENT_SETTINGS_SCHEMA_VERSION,
+diff --git a/rust/src/lib.rs b/rust/src/lib.rs
+index d73bf4c..e05cbd5 100644
+--- a/rust/src/lib.rs
++++ b/rust/src/lib.rs
+@@ -1,5 +1,6 @@
+ //! Reusable core types for the KRB DOWNLOADER Rust edition.
+ 
++pub mod benchmarks;
+ pub mod download;
+ pub mod ffmpeg;
+ pub mod fonts;
+diff --git a/rust/src/loopback.rs b/rust/src/loopback.rs
+index 556e105..85e2de8 100644
+--- a/rust/src/loopback.rs
++++ b/rust/src/loopback.rs
+@@ -45,18 +45,22 @@ fn fill_os_random(buf: &mut [u8]) -> Result<()> {
+     }
+     #[cfg(windows)]
+     {
+-        // Use Windows BCryptGenRandom via windows-sys already in Cargo.toml or RtlGenRandom.
+-        // Fallback: read system high-resolution process+thread entropy mixed with SHA-256 if
+-        // BCrypt feature is absent; in production enable Win32_Security_Cryptography.
+-        use sha2::{Digest, Sha256};
+-        use std::time::{SystemTime, UNIX_EPOCH};
+-        let seed = SystemTime::now()
+-            .duration_since(UNIX_EPOCH)
+-            .unwrap_or_default()
+-            .as_nanos();
+-        let digest = Sha256::digest(format!("{}:{seed}", std::process::id()).as_bytes());
+-        let len = buf.len().min(digest.len());
+-        buf[..len].copy_from_slice(&digest[..len]);
++        use windows_sys::Win32::Security::Cryptography::{
++            BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom,
++        };
++        // SAFETY: `buf` is a valid mutable byte buffer of length `buf.len()`,
++        // null algorithm handle is explicitly permitted with `BCRYPT_USE_SYSTEM_PREFERRED_RNG`.
++        let status = unsafe {
++            BCryptGenRandom(
++                std::ptr::null_mut(),
++                buf.as_mut_ptr(),
++                buf.len() as u32,
++                BCRYPT_USE_SYSTEM_PREFERRED_RNG,
++            )
++        };
++        if status < 0 {
++            bail!("Windows BCryptGenRandom failed with NTSTATUS {status:#x}");
++        }
+         Ok(())
+     }
+     #[cfg(not(any(unix, windows)))]
+@@ -95,14 +99,20 @@ pub fn is_allowed_extension_origin(origin: &str) -> bool {
+     false
+ }
+ 
+-/// Validate a user-selected URL handed off from the browser extension.
++/// Validate a user-selected URL handed off from the browser extension (rejects query strings by default).
+ pub fn validate_handoff_url(raw: &str) -> Result<String> {
++    validate_handoff_url_with_options(raw, false)
++}
++
++/// Validate a browser handoff URL with explicit query-string policy.
++/// Credentials, port 0, fragments, control characters, and non-HTTP(S) schemes are always rejected.
++pub fn validate_handoff_url_with_options(raw: &str, allow_query: bool) -> Result<String> {
+     let trimmed = raw.trim();
+     if trimmed.is_empty() || trimmed.len() > 8192 || trimmed.chars().any(char::is_control) {
+         bail!("Invalid handoff URL");
+     }
+     let parsed = crate::segment_engine::validate_direct_http_url(trimmed)?;
+-    if parsed.query().is_some() {
++    if !allow_query && parsed.query().is_some() {
+         bail!("Signed or query-bearing URLs are rejected by default for privacy");
+     }
+     Ok(parsed.to_string())
+@@ -155,6 +165,9 @@ impl LoopbackServer {
+         let callback = Arc::new(on_handoff);
+ 
+         loop {
++            if *shutdown.borrow() {
++                break;
++            }
+             tokio::select! {
+                 _ = shutdown.changed() => {
+                     if *shutdown.borrow() {
+@@ -192,17 +205,28 @@ async fn handle_connection<F>(
+ where
+     F: Fn(HandoffRequest) + Send + Sync + 'static,
+ {
+-    let mut buffer = vec![0_u8; MAX_REQUEST_BYTES + 1024];
+-    let read_len = stream.read(&mut buffer).await?;
+-    if read_len == 0 || read_len > MAX_REQUEST_BYTES {
+-        write_http_response(&mut stream, 413, "Payload Too Large", expected_origin, r#"{"error":"too_large"}"#).await?;
+-        return Ok(());
+-    }
+-    let raw = String::from_utf8_lossy(&buffer[..read_len]);
+-    let Some((header_part, body_part)) = raw.split_once("\r\n\r\n") else {
++    let mut raw_bytes = Vec::with_capacity(2048);
++    let mut temp = [0_u8; 2048];
++    let header_end = loop {
++        let n = stream.read(&mut temp).await?;
++        if n == 0 {
++            break None;
++        }
++        if raw_bytes.len().saturating_add(n) > MAX_REQUEST_BYTES + 2048 {
++            write_http_response(&mut stream, 413, "Payload Too Large", expected_origin, r#"{"error":"too_large"}"#).await?;
++            return Ok(());
++        }
++        raw_bytes.extend_from_slice(&temp[..n]);
++        if let Some(pos) = raw_bytes.windows(4).position(|w| w == b"\r\n\r\n") {
++            break Some(pos);
++        }
++    };
++    let Some(header_end) = header_end else {
+         write_http_response(&mut stream, 400, "Bad Request", expected_origin, r#"{"error":"malformed"}"#).await?;
+         return Ok(());
+     };
++    let header_part = String::from_utf8_lossy(&raw_bytes[..header_end]).into_owned();
++    let mut body_bytes = raw_bytes[header_end + 4..].to_vec();
+ 
+     let mut lines = header_part.lines();
+     let Some(request_line) = lines.next() else {
+@@ -213,27 +237,30 @@ where
+     let method = parts.next().unwrap_or("");
+     let path = parts.next().unwrap_or("");
+ 
+-    let mut host = "";
+-    let mut origin = "";
+-    let mut auth = "";
++    let mut host = String::new();
++    let mut origin = String::new();
++    let mut auth = String::new();
++    let mut content_type = String::new();
+     let mut content_length: usize = 0;
+     for line in lines {
+         if let Some((name, value)) = line.split_once(':') {
+             let name = name.trim();
+             let value = value.trim();
+             if name.eq_ignore_ascii_case("host") {
+-                host = value;
++                host = value.to_owned();
+             } else if name.eq_ignore_ascii_case("origin") {
+-                origin = value;
++                origin = value.to_owned();
+             } else if name.eq_ignore_ascii_case("authorization") {
+-                auth = value;
++                auth = value.to_owned();
++            } else if name.eq_ignore_ascii_case("content-type") {
++                content_type = value.to_owned();
+             } else if name.eq_ignore_ascii_case("content-length") {
+                 content_length = value.parse().unwrap_or(usize::MAX);
+             }
+         }
+     }
+ 
+-    if host != expected_host || origin != expected_origin {
++    if !host.eq_ignore_ascii_case(expected_host) || origin != expected_origin {
+         write_http_response(&mut stream, 403, "Forbidden", expected_origin, r#"{"error":"origin_or_host_rejected"}"#).await?;
+         return Ok(());
+     }
+@@ -248,10 +275,36 @@ where
+         return Ok(());
+     }
+ 
+-    if content_length > MAX_REQUEST_BYTES || body_part.len() > MAX_REQUEST_BYTES {
++    let media_type = content_type.split(';').next().unwrap_or("").trim();
++    if !media_type.eq_ignore_ascii_case("application/json") {
++        write_http_response(&mut stream, 415, "Unsupported Media Type", expected_origin, r#"{"error":"application_json_required"}"#).await?;
++        return Ok(());
++    }
++
++    if content_length == 0 || content_length > MAX_REQUEST_BYTES {
+         write_http_response(&mut stream, 413, "Payload Too Large", expected_origin, r#"{"error":"too_large"}"#).await?;
+         return Ok(());
+     }
++    if body_bytes.len() > content_length {
++        body_bytes.truncate(content_length);
++    }
++    while body_bytes.len() < content_length {
++        let remaining = content_length - body_bytes.len();
++        let mut chunk = vec![0_u8; remaining.min(2048)];
++        let n = stream.read(&mut chunk).await?;
++        if n == 0 {
++            write_http_response(&mut stream, 400, "Bad Request", expected_origin, r#"{"error":"incomplete_body"}"#).await?;
++            return Ok(());
++        }
++        body_bytes.extend_from_slice(&chunk[..n]);
++    }
++    let body_part = match std::str::from_utf8(&body_bytes) {
++        Ok(text) => text,
++        Err(_) => {
++            write_http_response(&mut stream, 400, "Bad Request", expected_origin, r#"{"error":"invalid_utf8"}"#).await?;
++            return Ok(());
++        }
++    };
+ 
+     let supplied_token = auth.strip_prefix("Bearer ").unwrap_or("");
+     if !constant_time_eq(supplied_token.as_bytes(), expected_token.as_bytes()) {
+@@ -295,9 +348,10 @@ async fn write_http_response(
+ ) -> Result<()> {
+     let response = format!(
+         "HTTP/1.1 {status} {reason}\r\n\
+-         Content-Type: application/json\r\n\
++         Content-Type: application/json; charset=utf-8\r\n\
+          Content-Length: {}\r\n\
+          Access-Control-Allow-Origin: {allowed_origin}\r\n\
++         Vary: Origin\r\n\
+          Access-Control-Allow-Methods: POST, OPTIONS\r\n\
+          Access-Control-Allow-Headers: Authorization, Content-Type\r\n\
+          X-Content-Type-Options: nosniff\r\n\
+diff --git a/rust/src/main.rs b/rust/src/main.rs
+index 4ed2835..5bb8139 100644
+--- a/rust/src/main.rs
++++ b/rust/src/main.rs
+@@ -875,10 +875,14 @@ async fn main() -> Result<()> {
+         return Ok(());
+     }
+ 
++    if (args.resume_queue || args.queue_file.is_some())
++        && args.queue_sha256_file.is_some()
++        && args.expected_sha256.is_some()
++    {
++        bail!("Use either --expected-sha256 or --queue-sha256-file, not both");
++    }
++
+     if args.resume_queue || args.queue_file.is_some() {
+-        if args.queue_sha256_file.is_some() && args.expected_sha256.is_some() {
+-            bail!("Use either --expected-sha256 or --queue-sha256-file, not both");
+-        }
+         if args.output.is_some() {
+             bail!("--output cannot be used with a queue; each job has its own destination");
+         }
+@@ -949,21 +953,21 @@ async fn main() -> Result<()> {
+             (queue, jobs)
+         };
+ 
++        if jobs.is_empty() && args.resume_queue {
++            let database = args
++                .history_db
++                .clone()
++                .context("--history-db is required")?;
++            tokio::task::spawn_blocking(move || -> Result<()> {
++                let storage = Storage::open(database)?;
++                clear_restorable_queue(&storage)
++            })
++            .await
++            .context("Could not clear an empty saved queue")??;
++            println!("There are no unfinished downloads to resume.");
++            return Ok(());
++        }
+         if jobs.is_empty() {
+-            if args.resume_queue {
+-                let database = args
+-                    .history_db
+-                    .clone()
+-                    .context("--history-db is required")?;
+-                tokio::task::spawn_blocking(move || -> Result<()> {
+-                    let storage = Storage::open(database)?;
+-                    clear_restorable_queue(&storage)
+-                })
+-                .await
+-                .context("Could not clear an empty saved queue")??;
+-                println!("There are no unfinished downloads to resume.");
+-                return Ok(());
+-            }
+             bail!("The download queue is empty");
+         }
+         let urls: Vec<String> = jobs.iter().map(|job| job.source_url.clone()).collect();
+@@ -1038,6 +1042,9 @@ async fn main() -> Result<()> {
+         let worker_expected_digest_by_id = expected_digest_by_id.clone();
+         let worker_headers_seed = args.headers.clone();
+         let worker_proxy_seed = args.proxy.clone();
++        let worker_segments_seed = args.segments;
++        let worker_conflict_seed = args.conflict.clone();
++        let worker_per_download_limit_seed = args.per_download_limit;
+         let history_db = args.history_db.clone();
+         let worker_retry_policy = retry_policy;
+         let worker_bandwidth_limiter = bandwidth_limiter.clone();
+@@ -1055,6 +1062,9 @@ async fn main() -> Result<()> {
+                     let history_db = history_db.clone();
+                     let worker_headers = worker_headers_seed.clone();
+                     let worker_proxy = worker_proxy_seed.clone();
++                    let worker_segments = worker_segments_seed;
++                    let worker_conflict = worker_conflict_seed.clone();
++                    let worker_per_download_limit = worker_per_download_limit_seed;
+                     let worker_bandwidth_limiter = worker_bandwidth_limiter.clone();
+                     let worker_cancellation = worker_cancellation_seed.clone();
+                     let worker_pause = worker_pause_seed.clone();
+@@ -1077,10 +1087,10 @@ async fn main() -> Result<()> {
+                                 queue_sha256_file: None,
+                                 headers: worker_headers,
+                                 proxy: worker_proxy,
+-                                segments: 8,
+-                                conflict: "rename".to_owned(),
++                                segments: worker_segments,
++                                conflict: worker_conflict,
+                                 mirrors: Vec::new(),
+-                                per_download_limit: None,
++                                per_download_limit: worker_per_download_limit,
+                                 rollback_legacy_import: false,
+                             },
+                             worker_retry_policy,
+@@ -1106,6 +1116,7 @@ async fn main() -> Result<()> {
+                                 DownloadState::Queued
+                                     | DownloadState::Connecting
+                                     | DownloadState::Downloading
++                                    | DownloadState::Paused
+                                     | DownloadState::Finalizing
+                             )
+                         })
+@@ -1168,7 +1179,6 @@ async fn main() -> Result<()> {
+ }
+ 
+ const SEGMENTED_DOWNLOAD_MIN_SIZE: u64 = 16 * 1024 * 1024;
+-const SEGMENTED_DOWNLOAD_WORKERS: u64 = 4;
+ 
+ /// Attempt a validator-protected multi-range transfer for a fresh large file.
+ /// Returns false when the server does not advertise safe byte-range support.
+@@ -1237,27 +1247,20 @@ async fn download_segmented(
+         update_history(database, entry_id, 0, "downloading", None).await?;
+     }
+ 
+-    let output = OpenOptions::new()
+-        .write(true)
+-        .create_new(true)
+-        .open(temporary)
+-        .await
+-        .with_context(|| {
+-            format!(
+-                "Could not create segmented temporary file: {}",
+-                temporary.display()
+-            )
+-        })?;
+-    output.set_len(total).await?;
+-    output.sync_data().await?;
+-    drop(output);
++    let temp_for_init = temporary.to_path_buf();
++    let shared_file = tokio::task::spawn_blocking(move || -> Result<Arc<std::fs::File>> {
++        let file = krb_downloader::segment_engine::create_preallocated_part_file(&temp_for_init, total)?;
++        Ok(Arc::new(file))
++    })
++    .await
++    .context("Could not create segmented temporary file")??;
+ 
+     let segment_plan = plan_segments(total, segments.max(1), true)?;
++    let planned_segment_count = segment_plan.len();
+     let per_download_bucket = per_download_limit
+         .map(TokenBucket::new)
+         .transpose()?
+         .map(|bucket| Arc::new(Mutex::new(bucket)));
+-    let temp_path = temporary.to_path_buf();
+     let mut tasks = futures_util::stream::FuturesUnordered::new();
+     let total_received = Arc::new(AtomicU64::new(0));
+     for range in segment_plan {
+@@ -1268,7 +1271,7 @@ async fn download_segmented(
+         let url = url.to_owned();
+         let if_range = if_range.clone();
+         let validator = validator.clone();
+-        let temp_path = temp_path.clone();
++        let shared_file = Arc::clone(&shared_file);
+         let total_received = total_received.clone();
+         let limiter = bandwidth_limiter.clone();
+         let per_download_bucket = per_download_bucket.clone();
+@@ -1348,11 +1351,11 @@ async fn download_segmented(
+                 if next > expected_bytes {
+                     bail!("Server sent more bytes than the requested segment length");
+                 }
+-                let write_offset = start + received;
+-                let path_for_write = temp_path.clone();
++                let file_for_write = Arc::clone(&shared_file);
+                 let chunk_vec = chunk.to_vec();
++                let slice_offset = received;
+                 tokio::task::spawn_blocking(move || {
+-                    write_segment_slice(&path_for_write, write_offset, &chunk_vec)
++                    write_segment_slice(&file_for_write, range, slice_offset, &chunk_vec)
+                 })
+                 .await
+                 .context("Positioned segment write task failed")??;
+@@ -1404,8 +1407,9 @@ async fn download_segmented(
+     if let Err(error) = fs::remove_file(temporary).await {
+         eprintln!("Warning: segmented download completed but temporary cleanup failed: {error}");
+     }
++    drop(shared_file);
+     eprintln!(
+-        "\nCompleted with {SEGMENTED_DOWNLOAD_WORKERS} parallel range workers: {}",
++        "\nCompleted with {planned_segment_count} parallel range workers: {}",
+         destination.display()
+     );
+     Ok(true)
+@@ -1422,7 +1426,7 @@ async fn download_one(
+         .url
+         .as_deref()
+         .context("Provide a URL or use --queue-file")?;
+-    let parsed = validate_download_url(url)?;
++    validate_download_url(url)?;
+     let requested_path = output_path(&args, url)?;
+     let conflict_policy = match args.conflict.as_str() {
+         "rename" => ConflictPolicy::Rename,
+@@ -1445,10 +1449,15 @@ async fn download_one(
+             return Ok(());
+         }
+     };
+-    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+-        if !parent.is_dir() {
+-            bail!("Output directory does not exist: {}", parent.display());
+-        }
++    if path
++        .parent()
++        .filter(|p| !p.as_os_str().is_empty())
++        .is_some_and(|parent| !parent.is_dir())
++    {
++        bail!(
++            "Output directory does not exist: {}",
++            path.parent().unwrap_or_else(|| Path::new(".")).display()
++        );
+     }
+     let mirror_list = MirrorList::from_urls(url, &args.mirrors)?;
+ 
+@@ -1510,7 +1519,11 @@ async fn download_one(
+     }
+     let client = client_builder.build()?;
+ 
+-    let _validated_mirrors = &mirror_list;
++    let candidate_urls: Vec<String> = mirror_list
++        .urls()
++        .iter()
++        .map(|candidate| candidate.as_str().to_owned())
++        .collect();
+     if args.expected_sha256.is_none() && !temporary.exists() && !sidecar.exists() {
+         match download_segmented(
+             &client,
+@@ -1627,11 +1640,36 @@ async fn download_one(
+         if sidecar.exists() {
+             bail!("Resume metadata exists without its partial file; refusing an unsafe restart");
+         }
+-        let response = match send_with_retry(client.get(parsed), retry_policy, &mut cancellation)
+-            .await
+-        {
+-            Ok(response) => response,
+-            Err(error) => {
++        let mut last_request_error = None;
++        let mut chosen_response = None;
++        for candidate_url in &candidate_urls {
++            let request = client.get(candidate_url);
++            match send_with_retry(request, retry_policy, &mut cancellation).await {
++                Ok(resp) if resp.status().is_success() => {
++                    chosen_response = Some(resp);
++                    break;
++                }
++                Ok(resp) => {
++                    last_request_error = Some(anyhow::anyhow!(
++                        "Download candidate {candidate_url} returned HTTP {}",
++                        resp.status()
++                    ));
++                }
++                Err(error) => {
++                    if *cancellation.borrow() {
++                        mark_history_cancelled(args.history_db.as_deref(), history_entry_id, 0)
++                            .await?;
++                        return Err(error).context("Download request cancelled");
++                    }
++                    last_request_error = Some(error);
++                }
++            }
++        }
++        let response = match chosen_response {
++            Some(resp) => resp,
++            None => {
++                let error = last_request_error
++                    .unwrap_or_else(|| anyhow::anyhow!("No download candidate URL succeeded"));
+                 if *cancellation.borrow() {
+                     mark_history_cancelled(args.history_db.as_deref(), history_entry_id, 0).await?;
+                 } else {
+@@ -1970,8 +2008,20 @@ async fn download_one(
+         }
+     }
+ 
+-    // Hard-link creation is atomic and fails if the destination already exists.
+-    if let Err(error) = fs::hard_link(&temporary, &path).await {
++    // Finalize atomically: overwrite replaces existing destination only when explicitly requested;
++    // rename/skip use hard_link so an existing destination is never silently overwritten.
++    let overwrite_existing = matches!(conflict_policy, ConflictPolicy::Overwrite);
++    if overwrite_existing {
++        if let Err(error) = fs::rename(&temporary, &path).await {
++            mark_history_failed(
++                args.history_db.as_deref(),
++                history_entry_id,
++                progress.received_bytes,
++            )
++            .await?;
++            return Err(error).context("Could not atomically replace destination file");
++        }
++    } else if let Err(error) = fs::hard_link(&temporary, &path).await {
+         mark_history_failed(
+             args.history_db.as_deref(),
+             history_entry_id,
+@@ -1982,7 +2032,7 @@ async fn download_one(
+             .context("Could not finalize download without overwriting an existing file");
+     }
+ 
+-    // Once the destination hard link exists, the downloaded file is complete.
++    // Once the destination exists, the downloaded file is complete.
+     // Record success before best-effort cleanup so history never stays "downloading".
+     state = state.transition(DownloadState::Completed)?;
+     if let (Some(database_path), Some(entry_id)) = (&args.history_db, history_entry_id) {
+@@ -1995,8 +2045,12 @@ async fn download_one(
+         )
+         .await?;
+     }
+-    if let Err(error) = fs::remove_file(&temporary).await {
+-        eprintln!("Warning: completed file is safe, but temporary link cleanup failed: {error}");
++    if !overwrite_existing {
++        if let Err(error) = fs::remove_file(&temporary).await {
++            eprintln!(
++                "Warning: completed file is safe, but temporary link cleanup failed: {error}"
++            );
++        }
+     }
+     if sidecar.exists() {
+         if let Err(error) = fs::remove_file(&sidecar).await {
+diff --git a/rust/src/media_queue.rs b/rust/src/media_queue.rs
+index d27123f..5bce8f9 100644
+--- a/rust/src/media_queue.rs
++++ b/rust/src/media_queue.rs
+@@ -261,10 +261,10 @@ where
+                 let _ = std::fs::remove_file(&options.output);
+                 return Ok(MediaJobState::Cancelled);
+             }
+-            if let Ok(text) = line
+-                && let Some(progress) = parse_ffmpeg_progress_line(&text, total_duration_us)
+-            {
+-                on_progress(progress);
++            if let Ok(text) = line {
++                if let Some(progress) = parse_ffmpeg_progress_line(&text, total_duration_us) {
++                    on_progress(progress);
++                }
+             }
+         }
+     }
+diff --git a/rust/src/protocols/dash.rs b/rust/src/protocols/dash.rs
+index cb67549..aa07d3b 100644
+--- a/rust/src/protocols/dash.rs
++++ b/rust/src/protocols/dash.rs
+@@ -47,13 +47,17 @@ pub fn parse_finite_unencrypted_mpd(manifest_url: &str, xml: &str) -> Result<Das
+ 
+     let mut reader = Reader::from_str(xml);
+     let mut saw_mpd = false;
+-    let mut mpd_type = String::from("static");
++    // Per ISO/IEC 23009-1 §5.3.1.2, omitted MPD@type defaults to "dynamic" (live),
++    // so require explicit type="static" for finite VOD manifests.
++    let mut mpd_type = String::from("dynamic");
+     let mut base_url_stack: Vec<String> = Vec::new();
+     let mut raw_segment_refs: Vec<String> = Vec::new();
+     let mut has_dynamic_template = false;
+ 
+     loop {
+-        match reader.read_event() {
++        let event = reader.read_event();
++        let is_start = matches!(event, Ok(Event::Start(_)));
++        match event {
+             Ok(Event::Start(ref e)) | Ok(Event::Empty(ref e)) => {
+                 let name = String::from_utf8_lossy(e.name().as_ref()).to_ascii_lowercase();
+                 match name.as_str() {
+@@ -76,10 +80,12 @@ pub fn parse_finite_unencrypted_mpd(manifest_url: &str, xml: &str) -> Result<Das
+                         has_dynamic_template = true;
+                     }
+                     "baseurl" => {
+-                        if let Ok(text) = reader.read_text(e.name()) {
+-                            let trimmed = text.trim().to_owned();
+-                            if !trimmed.is_empty() {
+-                                base_url_stack.push(trimmed);
++                        if is_start {
++                            if let Ok(text) = reader.read_text(e.name()) {
++                                let trimmed = text.trim().to_owned();
++                                if !trimmed.is_empty() {
++                                    base_url_stack.push(trimmed);
++                                }
+                             }
+                         }
+                     }
+diff --git a/rust/src/protocols/sftp.rs b/rust/src/protocols/sftp.rs
+index 1a4e31d..7956028 100644
+--- a/rust/src/protocols/sftp.rs
++++ b/rust/src/protocols/sftp.rs
+@@ -216,6 +216,12 @@ pub async fn download_sftp(
+             .context("Could not seek remote SFTP file to resume offset")?;
+     }
+ 
++    if request.resume_offset == 0 && tokio::fs::try_exists(&part_path).await.unwrap_or(false) {
++        bail!(
++            "Stale SFTP temporary file already exists: {}; refusing to overwrite",
++            part_path.display()
++        );
++    }
+     let mut local_file = OpenOptions::new()
+         .create(true)
+         .write(true)
+@@ -255,15 +261,17 @@ pub async fn download_sftp(
+     local_file.flush().await?;
+     local_file.sync_all().await?;
+     drop(local_file);
++    let _ = remote_file.shutdown().await;
++    drop(remote_file);
+     let _ = sftp.close().await;
+     let _ = handle
+         .disconnect(russh::Disconnect::ByApplication, "done", "en")
+         .await;
+ 
+-    if let Some(expected) = expected_size
+-        && total_written != expected
+-    {
+-        bail!("Incomplete SFTP transfer: expected {expected} bytes, wrote {total_written}");
++    if let Some(expected) = expected_size {
++        if total_written != expected {
++            bail!("Incomplete SFTP transfer: expected {expected} bytes, wrote {total_written}");
++        }
+     }
+ 
+     tokio::fs::rename(&part_path, &request.destination)
+diff --git a/rust/src/queue.rs b/rust/src/queue.rs
+index 7b4d170..a50e2ab 100644
+--- a/rust/src/queue.rs
++++ b/rust/src/queue.rs
+@@ -275,6 +275,28 @@ impl DownloadQueue {
+         Ok(())
+     }
+ 
++    /// Pause a queued or downloading item without discarding its queue slot.
++    pub fn pause(&mut self, id: &str) -> Result<()> {
++        let item = self.item_mut(id)?;
++        let next = match item.state {
++            DownloadState::Queued => DownloadState::Paused,
++            DownloadState::Connecting | DownloadState::Downloading => {
++                DownloadState::Pausing.transition(DownloadState::Paused)?
++            }
++            DownloadState::Paused => return Ok(()),
++            other => bail!("Cannot pause download in state {}", other.label()),
++        };
++        item.state = next;
++        Ok(())
++    }
++
++    /// Resume a paused item back into the queued state so a worker can pick it up.
++    pub fn resume(&mut self, id: &str) -> Result<()> {
++        let item = self.item_mut(id)?;
++        item.state = item.state.transition(DownloadState::Queued)?;
++        Ok(())
++    }
++
+     pub fn complete(&mut self, id: &str) -> Result<()> {
+         let item = self.item_mut(id)?;
+         let finalizing = item.state.transition(DownloadState::Finalizing)?;
+@@ -410,10 +432,10 @@ impl DownloadQueue {
+                         });
+                     }
+                 }
+-                if changed {
+-                    if let Err(error) = checkpoint(self) {
+-                        checkpoint_error.get_or_insert(error);
+-                    }
++                                if changed
++                    && let Err(error) = checkpoint(self)
++                {
++                    checkpoint_error.get_or_insert(error);
+                 }
+             }
+ 
+@@ -739,6 +761,23 @@ mod tests {
+         assert!(queue.move_queued("b", 1).is_err());
+     }
+ 
++    #[test]
++    fn pauses_and_resumes_queued_and_downloading_items() {
++        let mut queue = DownloadQueue::new(1).unwrap();
++        queue.enqueue("job-a").unwrap();
++        queue.pause("job-a").unwrap();
++        assert_eq!(queue.get("job-a").unwrap().state, DownloadState::Paused);
++        queue.resume("job-a").unwrap();
++        assert_eq!(queue.get("job-a").unwrap().state, DownloadState::Queued);
++
++        let started = queue.start_next().unwrap().unwrap();
++        queue.mark_downloading(&started).unwrap();
++        queue.pause(&started).unwrap();
++        assert_eq!(queue.get(&started).unwrap().state, DownloadState::Paused);
++        queue.resume(&started).unwrap();
++        assert_eq!(queue.get(&started).unwrap().state, DownloadState::Queued);
++    }
++
+     #[test]
+     fn rejects_invalid_worker_transitions_and_unknown_ids() {
+         let mut queue = DownloadQueue::new(1).unwrap();
+diff --git a/rust/src/queue_persistence.rs b/rust/src/queue_persistence.rs
+index 4b16e8b..960685d 100644
+--- a/rust/src/queue_persistence.rs
++++ b/rust/src/queue_persistence.rs
+@@ -126,6 +126,7 @@ pub fn save_pending_queue(queue: &DownloadQueue, storage: &Storage) -> Result<()
+                     DownloadState::Queued
+                         | DownloadState::Connecting
+                         | DownloadState::Downloading
++                        | DownloadState::Paused
+                         | DownloadState::Finalizing
+                 )
+             })
+@@ -402,6 +403,7 @@ pub fn save_restorable_queue(
+                 DownloadState::Queued
+                     | DownloadState::Connecting
+                     | DownloadState::Downloading
++                    | DownloadState::Paused
+                     | DownloadState::Finalizing
+             )
+         })
+diff --git a/rust/src/reliability.rs b/rust/src/reliability.rs
+index 6808447..1a9623c 100644
+--- a/rust/src/reliability.rs
++++ b/rust/src/reliability.rs
+@@ -98,10 +98,10 @@ pub fn resolve_data_dir(
+     executable_dir: Option<&Path>,
+     user_data_dir: &Path,
+ ) -> PathBuf {
+-    if let Some(dir) = executable_dir
+-        && dir.join("portable.flag").is_file()
+-    {
+-        return dir.join("data");
++    if let Some(dir) = executable_dir {
++        if dir.join("portable.flag").is_file() {
++            return dir.join("data");
++        }
+     }
+     user_data_dir.to_path_buf()
+ }
+@@ -188,6 +188,29 @@ pub struct UpdateCheckPolicy {
+     pub enabled: bool,
+ }
+ 
++fn decode_fixed_hex<const N: usize>(hex: &str) -> Option<[u8; N]> {
++    if hex.len() != N * 2 {
++        return None;
++    }
++    let mut out = [0_u8; N];
++    let bytes = hex.as_bytes();
++    for i in 0..N {
++        let hi = hex_nibble(bytes[i * 2])?;
++        let lo = hex_nibble(bytes[i * 2 + 1])?;
++        out[i] = (hi << 4) | lo;
++    }
++    Some(out)
++}
++
++fn hex_nibble(byte: u8) -> Option<u8> {
++    match byte {
++        b'0'..=b'9' => Some(byte - b'0'),
++        b'a'..=b'f' => Some(byte - b'a' + 10),
++        b'A'..=b'F' => Some(byte - b'A' + 10),
++        _ => None,
++    }
++}
++
+ impl UpdateCheckPolicy {
+     pub fn validate_manifest_signature(
+         &self,
+@@ -195,14 +218,23 @@ impl UpdateCheckPolicy {
+         detached_signature: &[u8],
+         expected_ed25519_pubkey_hex: &str,
+     ) -> Result<()> {
++        use ed25519_dalek::{Signature, VerifyingKey};
++
+         if !self.enabled {
+             bail!("Update checks are disabled by default in privacy-first mode");
+         }
+-        if manifest.is_empty() || detached_signature.len() != 64 || expected_ed25519_pubkey_hex.len() != 64 {
+-            bail!("Update manifest must carry a valid 64-byte Ed25519 signature and pinned public key");
++        if manifest.is_empty() || detached_signature.len() != 64 {
++            bail!("Update manifest must carry a valid 64-byte Ed25519 signature");
+         }
+-        // Actual cryptographic verification is wired with `ed25519-dalek` (MIT/Apache-2.0)
+-        // once enabled by maintainer; unsigned update payloads are unconditionally refused.
++        let pubkey_bytes: [u8; 32] = decode_fixed_hex(expected_ed25519_pubkey_hex.trim())
++            .context("Pinned Ed25519 public key must be 64 valid hexadecimal characters")?;
++        let verifying_key = VerifyingKey::from_bytes(&pubkey_bytes)
++            .context("Pinned Ed25519 public key is not a valid curve point")?;
++        let signature = Signature::try_from(detached_signature)
++            .context("Detached update signature is malformed")?;
++        verifying_key
++            .verify_strict(manifest, &signature)
++            .context("Ed25519 update manifest signature verification failed")?;
+         Ok(())
+     }
+ }
+@@ -258,5 +290,12 @@ mod tests {
+         let policy = UpdateCheckPolicy::default();
+         assert!(!policy.enabled);
+         assert!(policy.validate_manifest_signature(b"{}", &[0_u8; 64], &"a".repeat(64)).is_err());
++
++        let enabled = UpdateCheckPolicy { enabled: true };
++        // Zeroed/invalid Ed25519 public key and signature must be rejected cryptographically.
++        assert!(enabled.validate_manifest_signature(b"{}", &[0_u8; 64], &"a".repeat(64)).is_err());
++        // Small-order identity point (RFC 8032 test vector) must be rejected by verify_strict.
++        let identity_hex = "0100000000000000000000000000000000000000000000000000000000000000";
++        assert!(enabled.validate_manifest_signature(b"update-manifest", &[0_u8; 64], identity_hex).is_err());
+     }
+ }
+diff --git a/rust/src/schedule.rs b/rust/src/schedule.rs
+index 644a874..68e2cc9 100644
+--- a/rust/src/schedule.rs
++++ b/rust/src/schedule.rs
+@@ -62,10 +62,10 @@ impl ScheduleWindow {
+         if let Some(stop) = &self.stop_at {
+             parse_local_timestamp(stop)?;
+         }
+-        if let (Some(start), Some(stop)) = (&self.start_at, &self.stop_at)
+-            && stop <= start
+-        {
+-            bail!("Schedule stop time must be strictly later than schedule start time");
++        if let (Some(start), Some(stop)) = (&self.start_at, &self.stop_at) {
++            if stop <= start {
++                bail!("Schedule stop time must be strictly later than schedule start time");
++            }
+         }
+         Ok(())
+     }
+@@ -74,15 +74,15 @@ impl ScheduleWindow {
+     pub fn allows_start(&self, now_local: &str) -> Result<bool> {
+         parse_local_timestamp(now_local)?;
+         self.validate()?;
+-        if let Some(start) = &self.start_at
+-            && now_local < start.as_str()
+-        {
+-            return Ok(false);
++        if let Some(start) = &self.start_at {
++            if now_local < start.as_str() {
++                return Ok(false);
++            }
+         }
+-        if let Some(stop) = &self.stop_at
+-            && now_local >= stop.as_str()
+-        {
+-            return Ok(false);
++        if let Some(stop) = &self.stop_at {
++            if now_local >= stop.as_str() {
++                return Ok(false);
++            }
+         }
+         Ok(true)
+     }
+diff --git a/rust/src/segment_engine.rs b/rust/src/segment_engine.rs
+index af36dec..ff41ac7 100644
+--- a/rust/src/segment_engine.rs
++++ b/rust/src/segment_engine.rs
+@@ -414,6 +414,14 @@ impl MirrorList {
+         Ok(Self { urls })
+     }
+ 
++    /// Construct a validated mirror list from one primary URL and zero or more alternate mirrors.
++    pub fn from_urls(primary: &str, mirrors: &[String]) -> Result<Self> {
++        let mut combined = Vec::with_capacity(1 + mirrors.len());
++        combined.push(primary.to_owned());
++        combined.extend(mirrors.iter().cloned());
++        Self::new(&combined)
++    }
++
+     pub fn urls(&self) -> &[Url] {
+         &self.urls
+     }
+@@ -455,10 +463,10 @@ pub fn validate_destination_precheck(destination: &Path) -> Result<()> {
+     if !parent.is_dir() {
+         bail!("Destination parent path is not a directory: {}", parent.display());
+     }
+-    if let Ok(meta) = std::fs::symlink_metadata(destination)
+-        && (meta.file_type().is_symlink() || !meta.is_file())
+-    {
+-        bail!("Destination must be a regular file, not a symlink or directory");
++    if let Ok(meta) = std::fs::symlink_metadata(destination) {
++        if meta.file_type().is_symlink() || !meta.is_file() {
++            bail!("Destination must be a regular file, not a symlink or directory");
++        }
+     }
+     Ok(())
+ }
+@@ -501,6 +509,11 @@ impl TokenBucket {
+             Duration::from_secs_f64(deficit / self.rate_bytes_per_sec as f64)
+         }
+     }
++
++    /// Consume `bytes` from this token bucket, returning the wait duration before sending.
++    pub fn consume(&mut self, bytes: u64) -> Duration {
++        self.reserve_delay(bytes.min(usize::MAX as u64) as usize)
++    }
+ }
+ 
+ /// Registry for simultaneous global and per-download bandwidth limiters.
+@@ -566,10 +579,10 @@ impl BandwidthRegistry {
+ 
+ /// Create or open a pre-allocated partial file safely without following symlinks.
+ pub fn create_preallocated_part_file(part_path: &Path, total_bytes: u64) -> Result<std::fs::File> {
+-    if let Ok(meta) = std::fs::symlink_metadata(part_path)
+-        && (meta.file_type().is_symlink() || !meta.is_file())
+-    {
+-        bail!("Partial path must be a regular file, not a symlink");
++    if let Ok(meta) = std::fs::symlink_metadata(part_path) {
++        if meta.file_type().is_symlink() || !meta.is_file() {
++            bail!("Partial path must be a regular file, not a symlink");
++        }
+     }
+     let file = OpenOptions::new()
+         .create(true)
+diff --git a/rust/src/settings.rs b/rust/src/settings.rs
+index 24a455e..8be1c7e 100644
+--- a/rust/src/settings.rs
++++ b/rust/src/settings.rs
+@@ -150,20 +150,20 @@ impl AppSettings {
+         if self.max_bandwidth_bytes_per_second == Some(0) {
+             bail!("Bandwidth limit must be greater than zero, or disabled");
+         }
+-        if let Some(start) = &self.schedule_start_at
+-            && !is_valid_local_schedule_timestamp(start)
+-        {
+-            bail!("Schedule start time must use valid YYYY-MM-DD HH:MM format");
++        if let Some(start) = &self.schedule_start_at {
++            if !is_valid_local_schedule_timestamp(start) {
++                bail!("Schedule start time must use valid YYYY-MM-DD HH:MM format");
++            }
+         }
+-        if let Some(stop) = &self.schedule_stop_at
+-            && !is_valid_local_schedule_timestamp(stop)
+-        {
+-            bail!("Schedule stop time must use valid YYYY-MM-DD HH:MM format");
++        if let Some(stop) = &self.schedule_stop_at {
++            if !is_valid_local_schedule_timestamp(stop) {
++                bail!("Schedule stop time must use valid YYYY-MM-DD HH:MM format");
++            }
+         }
+-        if let (Some(start), Some(stop)) = (&self.schedule_start_at, &self.schedule_stop_at)
+-            && stop <= start
+-        {
+-            bail!("Schedule stop time must be after schedule start time");
++        if let (Some(start), Some(stop)) = (&self.schedule_start_at, &self.schedule_stop_at) {
++            if stop <= start {
++                bail!("Schedule stop time must be after schedule start time");
++            }
+         }
+         Ok(())
+     }
+diff --git a/rust/tests/segmented.rs b/rust/tests/segmented.rs
+index 26e74f2..1da2c9c 100644
+--- a/rust/tests/segmented.rs
++++ b/rust/tests/segmented.rs
+@@ -88,10 +88,25 @@ fn cli_downloads_large_validator_protected_files_with_parallel_ranges() {
+         }
+     });
+ 
+-    let output = Command::new(env!("CARGO_BIN_EXE_krb-downloader"))
++    let mut cmd = Command::new(env!("CARGO_BIN_EXE_krb-downloader"));
++    for key in [
++        "HTTP_PROXY",
++        "HTTPS_PROXY",
++        "ALL_PROXY",
++        "http_proxy",
++        "https_proxy",
++        "all_proxy",
++        "NO_PROXY",
++        "no_proxy",
++    ] {
++        cmd.env_remove(key);
++    }
++    let output = cmd
+         .arg(&url)
+         .arg("--output")
+         .arg(&destination)
++        .arg("--segments")
++        .arg("4")
+         .output()
+         .unwrap();
+     server.join().unwrap();

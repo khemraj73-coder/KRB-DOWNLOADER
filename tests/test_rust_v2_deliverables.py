@@ -21,8 +21,9 @@ def test_cargo_deny_toml_valid_and_forbids_copyleft() -> None:
     assert not any(
         token in lic for lic in allowed for token in forbidden_tokens
     ), f"Copyleft licence found in allow list: {allowed}"
+    assert not data["licenses"].get("clarify"), "deny.toml must not carry unverified license-file clarify hashes"
     denied_crates = {entry["name"] for entry in data["bans"]["deny"]}
-    assert {"openssl", "openssl-sys", "native-tls"}.issubset(denied_crates)
+    assert {"openssl", "openssl-sys", "native-tls", "aws-lc-sys"}.issubset(denied_crates)
 
 
 def test_rust_workflow_patch_pins_actions_to_sha_and_avoids_eol_actions() -> None:
@@ -73,7 +74,7 @@ def test_benchmarks_doc_marks_unmeasured_rust_results_honestly() -> None:
     assert "scripts/benchmark_baseline.py" in text
 
 
-def test_milestones_1_to_3_patches_and_verified_ofl_font_present() -> None:
+def test_milestones_0_to_4_patches_and_verified_ofl_font_present() -> None:
     expected_patches = [
         "01-harden-rust-workflows.patch",
         "02-fix-security-and-parity-gaps.patch",
@@ -81,6 +82,7 @@ def test_milestones_1_to_3_patches_and_verified_ofl_font_present() -> None:
         "04-milestone2-protocols-and-media.patch",
         "05-milestone3-power-tools-ux-reliability.patch",
         "06-integration-bins-benchmarks-and-fuzz.patch",
+        "07-compile-security-msrv-and-parity-fixes.patch",
     ]
     for name in expected_patches:
         patch_file = PATCH_DIR / name
@@ -103,36 +105,48 @@ def test_milestones_1_to_3_patches_and_verified_ofl_font_present() -> None:
 
 def test_m1_m2_cargo_additions_valid_and_copyleft_free() -> None:
     text = (PATCH_DIR / "cargo-additions-m1-m2.toml").read_text(encoding="utf-8")
-    # Strip TOML comments before parsing.
     cleaned = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#"))
     parsed = tomllib.loads(cleaned)
     deps = parsed["dependencies"]
-    dev_deps = parsed["dev-dependencies"]
-    all_dep_names = set(deps) | set(dev_deps)
-    assert {"rustybuzz", "russh", "russh-sftp", "quick-xml", "keyring", "rustls", "proptest"}.issubset(
-        all_dep_names
-    )
+    all_dep_names = set(deps)
+    assert {
+        "egui",
+        "ed25519-dalek",
+        "rustybuzz",
+        "russh",
+        "russh-sftp",
+        "quick-xml",
+        "keyring",
+        "rustls",
+        "webpki-roots",
+    }.issubset(all_dep_names)
     assert "openssl" not in all_dep_names
     assert "openssl-sys" not in all_dep_names
     assert "libtorrent-sys" not in all_dep_names
+    assert "proptest" not in all_dep_names
 
 
 def test_milestones_1_to_3_preserve_security_and_legal_boundaries() -> None:
     p03 = (PATCH_DIR / "03-milestone1-engine-and-parity.patch").read_text(encoding="utf-8", errors="ignore")
     p04 = (PATCH_DIR / "04-milestone2-protocols-and-media.patch").read_text(encoding="utf-8", errors="ignore")
     p05 = (PATCH_DIR / "05-milestone3-power-tools-ux-reliability.patch").read_text(encoding="utf-8", errors="ignore")
+    p07 = (PATCH_DIR / "07-compile-security-msrv-and-parity-fixes.patch").read_text(encoding="utf-8", errors="ignore")
     assert "127.0.0.1" in p03 and "constant_time_eq" in p03
     assert "NotoSansDevanagari-Regular.ttf" in p03
     assert "ContentProtection" in p04 and "cenc:" in p04 and "russh_sftp" in p04
     assert "confirmed_by_user" in p05 and "strip_secrets_from_json" in p05
-    for content in (p03, p04, p05):
+    assert "verify_strict" in p07 and "BCryptGenRandom" in p07
+    for content in (p03, p04, p05, p07):
         assert "librqbit" not in content
         assert "libtorrent" not in content
 
 
-def test_apply_all_script_refuses_non_rust_branch(tmp_path: Path) -> None:
+def test_apply_all_script_refuses_non_rust_branch_and_lists_all_seven_patches(tmp_path: Path) -> None:
     script = PATCH_DIR / "apply_all_on_rust_branch.sh"
     assert script.is_file()
+    script_text = script.read_text(encoding="utf-8")
+    for idx in range(1, 8):
+        assert f"0{idx}-" in script_text
     git_bin = shutil.which("git")
     bash_bin = shutil.which("bash")
     assert git_bin is not None

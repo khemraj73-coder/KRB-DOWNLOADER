@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Safely apply ALL prepared KRB DOWNLOADER Rust 2.x patches (Milestones 0-3) onto branch `rust-v2-rewrite`.
+# Safely apply ALL prepared KRB DOWNLOADER Rust 2.x patches (Milestones 0-4 + compile/MSRV/security fixes)
+# onto branch `rust-v2-rewrite`.
 #
 # Usage:
 #   ./docs/rust-v2-patches/apply_all_on_rust_branch.sh            # Dry-run check only (default)
-#   ./docs/rust-v2-patches/apply_all_on_rust_branch.sh --apply    # Apply patches 01..05 + cargo-deny.toml
+#   ./docs/rust-v2-patches/apply_all_on_rust_branch.sh --apply    # Apply patches 01..07 + cargo-deny.toml
 
 set -euo pipefail
 
@@ -39,6 +40,7 @@ PATCHES=(
   "$SCRIPT_DIR/04-milestone2-protocols-and-media.patch"
   "$SCRIPT_DIR/05-milestone3-power-tools-ux-reliability.patch"
   "$SCRIPT_DIR/06-integration-bins-benchmarks-and-fuzz.patch"
+  "$SCRIPT_DIR/07-compile-security-msrv-and-parity-fixes.patch"
 )
 DENY_SRC="$SCRIPT_DIR/cargo-deny.toml"
 DENY_DST="rust/deny.toml"
@@ -50,11 +52,12 @@ for p in "${PATCHES[@]}"; do
   echo "  OK: $(basename "$p")"
 done
 echo "  OK: $(basename "$DENY_SRC") -> $DENY_DST"
-echo "  NOTE: Review and merge verified MSRV <= 1.85.1 crates from $(basename "$ADDITIONS") into rust/Cargo.toml."
+echo "  OK: rust/Cargo.toml dependencies (including pure-Rust keyring/rustls/suppaftp/tokio-sync/windows-sys) are applied by patch 07."
+echo "  REF: $(basename "$ADDITIONS")"
 
 if [[ "$MODE" == "dry-run" ]]; then
   echo ""
-  echo "Dry-run check succeeded for all 6 patches (Milestones 0-3 + integration/benchmarks/fuzz). Re-run with --apply to apply onto '$CURRENT_BRANCH'."
+  echo "Dry-run check succeeded for all 7 patches (Milestones 0-4 + compile/security/MSRV fixes). Re-run with --apply to apply onto '$CURRENT_BRANCH'."
   exit 0
 fi
 
@@ -64,10 +67,9 @@ done
 cp "$DENY_SRC" "$DENY_DST"
 
 echo ""
-echo "Applied Milestones 0-3 patches successfully onto '$CURRENT_BRANCH'. Next verification steps (requires Rust 1.85.1+):"
-echo "  1. Merge dependencies from $ADDITIONS into rust/Cargo.toml and refresh Cargo.lock."
-echo "  2. cd rust && cargo fmt --all -- --check"
-echo "  3. cargo clippy --locked --all-targets -- -D warnings"
-echo "  4. cargo test --locked --all-targets"
-echo "  5. cargo audit --file Cargo.lock"
-echo "  6. cargo deny --locked --config deny.toml check licenses bans sources"
+echo "Applied all 7 patches and rust/deny.toml successfully onto '$CURRENT_BRANCH'. Next verification steps (requires Rust 1.85.1+):"
+echo "  1. cd rust && cargo generate-lockfile && cargo fmt --all -- --check"
+echo "  2. cargo clippy --locked --all-targets -- -D warnings"
+echo "  3. cargo test --locked --all-targets"
+echo "  4. cargo audit --file Cargo.lock"
+echo "  5. cargo deny --locked --config deny.toml check licenses bans sources"
