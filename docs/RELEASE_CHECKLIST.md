@@ -7,7 +7,9 @@ Do not publish a v1.0 tag or announce Windows distribution until every required 
 - [x] CI run 560 passed on commit `0def974` across Python 3.12–3.15 and the Windows build job, including pytest, Ruff, dependency-notice and documentation checks, executable build, Inno Setup installer compilation and checksum generation.
 - [x] Security audit run 2 passed on commit `dae939a`: CodeQL security-extended analysis and `pip-audit` dependency vulnerability audit both succeeded.
 - [x] CI run 561 for commit `dae939a` completed successfully (all five jobs, including the Windows build).
-- [x] CI run 563 and Security audit run 4 both completed successfully on commit `6051ea7` (current `main` before the 0.2.0 release-prep commit).
+- [x] CI run 563 and Security audit run 4 both completed successfully on commit `6051ea7`.
+- [x] `v0.2.0` release commit `5796224` passed CI run `50582861738` (Python 3.12–3.15 and Windows build), Security audit run `50582861698` and scheduled Security audit run `50795359082`, and published release assets `KRB-DOWNLOADER-Setup.exe` and `SHA256SUMS.txt` on `2026-12-20`.
+- [x] CI, release and security workflows are SHA-pinned with least-privilege permissions, job timeouts, headless zero-dependency install checks, Ruff Bandit security rules (`S`), dependency/licence inventory generation (`scripts/audit_dependencies.py`), workflow policy checks (`scripts/check_workflows.py`) and `.github/dependabot.yml` (see [RUST_AND_CI_AUDIT_2026-12-24.md](RUST_AND_CI_AUDIT_2026-12-24.md)).
 - [x] Browser extension permission-scope tests are included in the automated pytest suite; real browser pairing remains a manual gate.
 - [ ] Review CodeQL findings and retain reviewer disposition; a successful workflow is not a substitute for triage or independent penetration testing.
 - [ ] Verify the published installer SHA-256 against `SHA256SUMS.txt` and confirm accurate version metadata. CI/release workflows now generate this checksum file automatically.

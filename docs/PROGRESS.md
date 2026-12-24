@@ -1,12 +1,12 @@
 # Project progress
 
-Last updated: 2026-12-20
+Last updated: 2026-12-24
 
 ## Overall status
 
-<em>Pre-release; not v1.0.</em> The repository contains a working implementation path for the HTTP/HTTPS engine, queue, Nepali-first desktop shell, FTP/FTPS and finite plain-HLS adapters, optional browser link handoff, and Windows packaging. Do not publish a v1.0 release until current-head CI, Windows manual QA, installer verification, and the human security/licence review are complete.
+<em>Pre-release; not v1.0.</em> The repository contains a working implementation path for the HTTP/HTTPS engine, queue, Nepali-first desktop shell, FTP/FTPS and finite plain-HLS adapters, optional browser link handoff, and Windows packaging. `v0.2.0` was released on `2026-12-20` (commit `5796224`). Do not publish a v1.0 release until current-head CI, Windows manual QA, installer verification, and the human security/licence review are complete.
 
-The current GitHub Actions run is the authority for automated status. A previous green run does not validate later commits. Local verification on Windows with Python 3.12 (2026-12-20) passed: 165 tests, Ruff, licence-notice and documentation checks.
+The current GitHub Actions run is the authority for automated status. A previous green run does not validate later commits. On `v0.2.0` (`5796224`), GitHub Actions CI run `50582861738` and Security audit run `50582861698` (plus scheduled run `50795359082`) all passed. Subsequent CI, dependency, supply-chain security and Rust 2.x Draft PR #2 audit updates on branch `arena/a07f3a92-krb-downloader` are recorded in [CI, dependency, security and Rust 2.x audit — 2026-12-24](RUST_AND_CI_AUDIT_2026-12-24.md).
 
 ## Phase checklist
 
@@ -121,4 +121,5 @@ The current GitHub Actions run is the authority for automated status. A previous
 - Installer signing, trademark/legal review and clean-VM/real-browser/manual validation.
 - Release workflows now generate `Output/SHA256SUMS.txt`; verify the checksum against the published installer during release sign-off.
 - Do not tag or announce v1.0 while any critical automated or human gate remains open.
-- Documentation link/version checks are now part of both CI and tag-release workflows. CI run 563 and Security audit run 4 both completed successfully on commit `6051ea7`; later commits still require their own current-head validation.
+- Documentation link/version checks are now part of both CI and tag-release workflows. CI run 563 and Security audit run 4 both completed successfully on commit `6051ea7`; `v0.2.0` release commit `5796224` subsequently passed CI run `50582861738`, Security audit run `50582861698` and scheduled Security audit run `50795359082`.
+- CI, release and security workflows have been hardened with SHA-pinned Node.js 24-compatible actions (`checkout@v7.0.1`, `setup-python@v7.1.0`, `upload-artifact@v7.0.2`, `codeql-action@v4.39.7`, `action-gh-release@v3.1.0`), least-privilege `permissions:`, per-job `timeout-minutes`, a zero-dependency `headless-install` CI job, Ruff Bandit security linting (`S`), `scripts/audit_dependencies.py` dependency/licence inventory checks, `scripts/check_workflows.py`, and `.github/dependabot.yml`. Full evidence and the read-only audit of Draft PR #2 (`rust-v2-rewrite`) are recorded in [RUST_AND_CI_AUDIT_2026-12-24.md](RUST_AND_CI_AUDIT_2026-12-24.md).

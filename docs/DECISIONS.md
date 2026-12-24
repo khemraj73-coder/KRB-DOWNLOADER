@@ -44,3 +44,9 @@ The core implementation, automated local tests and Windows packaging workflow ar
 
 ## 2026-12-12 — documentation integrity gate
 Validate repository-local Markdown links and ensure CITATION.cff version matches the single application version source in CI and the Windows release workflow. This catches broken contributor/release navigation and stale citation metadata before packaging. It does not replace manual legal, licence or platform review.
+
+## 2026-12-24 — CI supply-chain hardening and dependency/licence automation
+Pin all GitHub Actions in `.github/workflows/` to verified immutable commit SHAs, enforce least-privilege `permissions:` and per-job `timeout-minutes`, add a dedicated zero-dependency `headless-install` CI check, enable Ruff Bandit security rules (`S`), add `scripts/audit_dependencies.py` (JSON dependency/licence inventory with strict no-GPL/LGPL bundle enforcement) and `scripts/check_workflows.py`, and add `.github/dependabot.yml` for weekly `pip` and `github-actions` updates. Upgrade `softprops/action-gh-release` to `v3.1.0` for verified asset digests and enforce tag-to-`__version__` consistency on tag releases.
+
+## 2026-12-24 — keep Python main stable while auditing Draft PR #2 (rust-v2-rewrite)
+Keep Python `main` as the stable application and rollback path. Do not merge `rust-v2-rewrite` or publish a Rust cutover release while parity and manual Windows/browser/legal gates remain open. Record Draft PR #2 CI failures (`action_required` bot-pushed runs, `macos-latest` runner capacity timeout, deprecated Node.js 20 actions, `RemoteSource::parse` port-0 validation gap and outdated Cargo crates) in `docs/RUST_AND_CI_AUDIT_2026-12-24.md`.

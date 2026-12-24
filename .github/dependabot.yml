@@ -1,0 +1,35 @@
+version: 2
+updates:
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "04:00"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "python"
+    groups:
+      dev-and-build:
+        patterns:
+          - "pytest*"
+          - "ruff*"
+          - "cx-Freeze*"
+          - "wheel*"
+          - "setuptools*"
+      gui-runtime:
+        patterns:
+          - "customtkinter*"
+          - "darkdetect*"
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "04:30"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "ci"
