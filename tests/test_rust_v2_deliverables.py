@@ -43,7 +43,9 @@ def test_apply_script_refuses_non_rust_branch(tmp_path: Path) -> None:
     script = PATCH_DIR / "apply_on_rust_branch.sh"
     assert script.is_file()
     git_bin = shutil.which("git")
+    bash_bin = shutil.which("bash")
     assert git_bin is not None
+    assert bash_bin is not None
     repo = tmp_path / "other-repo"
     repo.mkdir()
     subprocess.run([git_bin, "init", "-q", "-b", "main"], cwd=repo, check=True)  # noqa: S603
@@ -54,7 +56,7 @@ def test_apply_script_refuses_non_rust_branch(tmp_path: Path) -> None:
     subprocess.run([git_bin, "commit", "-q", "-m", "init"], cwd=repo, check=True)  # noqa: S603
 
     proc = subprocess.run(  # noqa: S603
-        [str(script), "--dry-run"],
+        [bash_bin, str(script), "--dry-run"],
         cwd=repo,
         capture_output=True,
         text=True,
