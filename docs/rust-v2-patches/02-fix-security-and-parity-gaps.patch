@@ -1,0 +1,952 @@
+diff --git a/installer/rust/KRB-DOWNLOADER.iss b/installer/rust/KRB-DOWNLOADER.iss
+index 8a655fce1a8b105aa48481d9ecba491600147610..94c1dd491be712c573c4de90097ec5c5845bdcfe 100644
+--- a/installer/rust/KRB-DOWNLOADER.iss
++++ b/installer/rust/KRB-DOWNLOADER.iss
+@@ -7,7 +7,7 @@
+ #define AppExeName "krb-downloader.exe"
+ 
+ [Setup]
+-AppId={{E1D4D7C8-7A8B-4C13-9C24-3B7E9A2F6D51}
++AppId={{7D1B60A1-2F4E-4B36-9D5A-8C1F9F2D6B31}
+ AppName={#AppName}
+ AppVersion={#AppVersion}
+ AppPublisher={#AppPublisher}
+diff --git a/rust/src/download.rs b/rust/src/download.rs
+index bf7f83a6600adaa1f7d791fc273e8afb238e6cd6..8f32c0447e730ac7a80d3634a4d112ef254ba5ce 100644
+--- a/rust/src/download.rs
++++ b/rust/src/download.rs
+@@ -6,6 +6,9 @@ pub enum DownloadState {
+     Queued,
+     Connecting,
+     Downloading,
++    Pausing,
++    Paused,
++    Cancelling,
+     Finalizing,
+     Completed,
+     Failed,
+@@ -16,20 +19,41 @@ impl DownloadState {
+     /// Validate and apply a lifecycle transition.
+     pub fn transition(self, next: Self) -> Result<Self> {
+         use DownloadState::{
+-            Cancelled, Completed, Connecting, Downloading, Failed, Finalizing, Queued,
++            Cancelled, Cancelling, Completed, Connecting, Downloading, Failed, Finalizing, Paused,
++            Pausing, Queued,
+         };
+ 
+         let allowed = matches!(
+             (self, next),
+             (Queued, Connecting)
++                | (Queued, Paused)
++                | (Queued, Cancelling)
+                 | (Queued, Cancelled)
+                 | (Queued, Failed)
+                 | (Connecting, Downloading)
++                | (Connecting, Pausing)
++                | (Connecting, Paused)
++                | (Connecting, Cancelling)
+                 | (Connecting, Cancelled)
+                 | (Connecting, Failed)
+-                | (Downloading, Finalizing)
++                | (Downloading, Pausing)
++                | (Downloading, Paused)
++                | (Downloading, Cancelling)
+                 | (Downloading, Cancelled)
++                | (Downloading, Finalizing)
+                 | (Downloading, Failed)
++                | (Pausing, Paused)
++                | (Pausing, Cancelling)
++                | (Pausing, Cancelled)
++                | (Pausing, Failed)
++                | (Paused, Queued)
++                | (Paused, Connecting)
++                | (Paused, Downloading)
++                | (Paused, Cancelling)
++                | (Paused, Cancelled)
++                | (Paused, Failed)
++                | (Cancelling, Cancelled)
++                | (Cancelling, Failed)
+                 | (Finalizing, Completed)
+                 | (Finalizing, Failed)
+         );
+@@ -45,6 +69,9 @@ impl DownloadState {
+             Self::Queued => "Queued",
+             Self::Connecting => "Connecting",
+             Self::Downloading => "Downloading",
++            Self::Pausing => "Pausing",
++            Self::Paused => "Paused",
++            Self::Cancelling => "Cancelling",
+             Self::Finalizing => "Finalizing",
+             Self::Completed => "Completed",
+             Self::Failed => "Failed",
+@@ -158,4 +185,25 @@ mod tests {
+         let progress = DownloadProgress::new(Some(0));
+         assert_eq!(progress.percent(), None);
+     }
++
++    #[test]
++    fn supports_pause_resume_and_cancelling_transitions() {
++        let paused = DownloadState::Downloading
++            .transition(DownloadState::Pausing)
++            .unwrap()
++            .transition(DownloadState::Paused)
++            .unwrap();
++        assert_eq!(paused, DownloadState::Paused);
++        assert_eq!(paused.label(), "Paused");
++        assert_eq!(
++            paused.transition(DownloadState::Downloading).unwrap(),
++            DownloadState::Downloading
++        );
++        let cancelled = DownloadState::Paused
++            .transition(DownloadState::Cancelling)
++            .unwrap()
++            .transition(DownloadState::Cancelled)
++            .unwrap();
++        assert_eq!(cancelled, DownloadState::Cancelled);
++    }
+ }
+diff --git a/rust/src/ffmpeg.rs b/rust/src/ffmpeg.rs
+index 21c7be836e03a3d7ccd8eb0d3966c20f2268141e..08c0054e353983ef1493905a3d412a4f91735f9f 100644
+--- a/rust/src/ffmpeg.rs
++++ b/rust/src/ffmpeg.rs
+@@ -33,7 +33,9 @@ impl Default for ConvertOptions {
+         Self {
+             input: PathBuf::new(),
+             output: PathBuf::new(),
+-            video_codec: "libx264".to_owned(),
++            // Default to an LGPL-compatible codec so the bundled LGPL-only FFmpeg
++            // build works out of the box without requiring GPL-only libx264.
++            video_codec: "mpeg4".to_owned(),
+             audio_codec: "aac".to_owned(),
+             crf: 23,
+             preset: "medium".to_owned(),
+@@ -42,6 +44,26 @@ impl Default for ConvertOptions {
+     }
+ }
+ 
++/// Returns true when the requested video codec requires a GPL-enabled FFmpeg build.
++pub fn is_gpl_only_video_codec(codec: &str) -> bool {
++    matches!(codec, "libx264" | "libx265")
++}
++
++/// Probe whether an FFmpeg build was configured with `--enable-gpl`.
++pub fn build_has_gpl(installation: &FfmpegInstallation) -> bool {
++    let output = Command::new(&installation.executable)
++        .args(["-hide_banner", "-buildconf"])
++        .stdout(Stdio::piped())
++        .stderr(Stdio::null())
++        .output();
++    match output {
++        Ok(out) if out.status.success() => String::from_utf8_lossy(&out.stdout)
++            .lines()
++            .any(|line| line.contains("--enable-gpl")),
++        _ => false,
++    }
++}
++
+ fn executable_candidates() -> Vec<PathBuf> {
+     let mut candidates = Vec::new();
+     if let Some(configured) = std::env::var_os("KRB_FFMPEG_PATH") {
+@@ -197,6 +219,13 @@ where
+     F: FnMut(&str),
+ {
+     validate_options(options)?;
++    if is_gpl_only_video_codec(&options.video_codec) && !build_has_gpl(installation) {
++        bail!(
++            "Codec '{}' requires a GPL-enabled FFmpeg build, but {} is LGPL-only. Choose 'mpeg4' or 'copy', or configure KRB_FFMPEG_PATH to a user-installed full FFmpeg build.",
++            options.video_codec,
++            installation.executable.display()
++        );
++    }
+     let arguments = build_arguments(options);
+     let mut child = Command::new(&installation.executable)
+         .args(&arguments)
+@@ -247,9 +276,12 @@ mod tests {
+     #[test]
+     fn default_options_use_common_compatible_codecs() {
+         let options = ConvertOptions::default();
+-        assert_eq!(options.video_codec, "libx264");
++        assert_eq!(options.video_codec, "mpeg4");
+         assert_eq!(options.audio_codec, "aac");
+         assert_eq!(options.crf, 23);
++        assert!(!is_gpl_only_video_codec(&options.video_codec));
++        assert!(is_gpl_only_video_codec("libx264"));
++        assert!(is_gpl_only_video_codec("libx265"));
+     }
+ 
+     #[test]
+diff --git a/rust/src/gui.rs b/rust/src/gui.rs
+index 55e76c49c03927ce378bb7c2ec171db65760f0dd..dac718513589732c700abaeddd23745a5c4907ff 100644
+--- a/rust/src/gui.rs
++++ b/rust/src/gui.rs
+@@ -1416,9 +1416,9 @@ impl eframe::App for DownloaderApp {
+         self.receive_events();
+         self.refresh_queue_metrics();
+         match self.theme {
+-            UiTheme::Light => context.set_visuals(egui::Visuals::light()),
+-            UiTheme::Dark => context.set_visuals(egui::Visuals::dark()),
+-            UiTheme::System => context.set_visuals(egui::Visuals::default()),
++            UiTheme::Light => context.set_theme(egui::ThemePreference::Light),
++            UiTheme::Dark => context.set_theme(egui::ThemePreference::Dark),
++            UiTheme::System => context.set_theme(egui::ThemePreference::System),
+         }
+         context.request_repaint_after(std::time::Duration::from_millis(250));
+ 
+diff --git a/rust/src/legacy_import.rs b/rust/src/legacy_import.rs
+index 57cc3d7425106ef925d1515987d089338d636097..eca2347f64da1c20a17644896d68ad6dc4afc99b 100644
+--- a/rust/src/legacy_import.rs
++++ b/rust/src/legacy_import.rs
+@@ -154,17 +154,54 @@ fn mapped_preferences(settings: &Map<String, Value>) -> Value {
+         .and_then(Value::as_i64)
+         .unwrap_or(3)
+         .clamp(1, 16) as u8;
++    let segments = settings
++        .get("segments")
++        .and_then(Value::as_i64)
++        .unwrap_or(8)
++        .clamp(1, 32) as u8;
+     let bandwidth = settings
+         .get("speed_limit_bps")
+         .and_then(Value::as_i64)
+         .unwrap_or(0)
+         .clamp(0, 1_000_000_000) as u64;
++    let download_directory = settings
++        .get("download_directory")
++        .and_then(Value::as_str)
++        .unwrap_or("")
++        .to_owned();
++    let clipboard_monitor = settings
++        .get("clipboard_monitor")
++        .and_then(Value::as_bool)
++        .unwrap_or(false);
++    let schedule_start_at = settings
++        .get("schedule_start_at")
++        .and_then(Value::as_str)
++        .filter(|value| crate::settings::is_valid_local_schedule_timestamp(value))
++        .map(str::to_owned);
++    let schedule_stop_at = settings
++        .get("schedule_stop_at")
++        .and_then(Value::as_str)
++        .filter(|value| crate::settings::is_valid_local_schedule_timestamp(value))
++        .map(str::to_owned);
++    let mut schedule_stop_at = schedule_stop_at;
++    if let (Some(start), Some(stop)) = (&schedule_start_at, &schedule_stop_at)
++        && stop <= start
++    {
++        schedule_stop_at = None;
++    }
+     json!({
++        "schema_version": crate::settings::CURRENT_SETTINGS_SCHEMA_VERSION,
+         "theme": if theme == "light" { "light" } else { "dark" },
+         "language": match language { "ne" => "nepali", "hi" => "hindi", _ => "english" },
+         "max_concurrent_downloads": concurrency,
++        "segments": segments,
+         "retry_attempts": 3,
+-        "max_bandwidth_bytes_per_second": if bandwidth == 0 { None } else { Some(bandwidth) }
++        "max_bandwidth_bytes_per_second": if bandwidth == 0 { None } else { Some(bandwidth) },
++        "download_directory": download_directory,
++        "onboarding_completed": true,
++        "clipboard_monitor": clipboard_monitor,
++        "schedule_start_at": schedule_start_at,
++        "schedule_stop_at": schedule_stop_at
+     })
+ }
+ 
+@@ -489,8 +526,9 @@ mod tests {
+ 
+         fs::write(
+             &settings_path,
+-            r#"{"language":"ne","theme":"dark","max_concurrent":5,"speed_limit_bps":0,"download_directory":"D:/Downloads","api_token":"must-not-import","integrations":{"refresh_token":"nested-secret","label":"safe"}}"#,
+-        ).unwrap();
++            r#"{"language":"ne","theme":"dark","max_concurrent":5,"segments":8,"speed_limit_bps":0,"download_directory":"D:/Downloads","clipboard_monitor":true,"schedule_start_at":"2026-12-25 01:00","schedule_stop_at":"2026-12-25 06:00","api_token":"must-not-import","integrations":{"refresh_token":"nested-secret","label":"safe"}}"#,
++        )
++        .unwrap();
+ 
+         let legacy = Connection::open(&history_path).unwrap();
+         legacy
+@@ -586,8 +624,14 @@ mod tests {
+         assert_eq!(loaded.language, crate::settings::UiLanguage::Nepali);
+         assert_eq!(loaded.theme, crate::settings::UiTheme::Dark);
+         assert_eq!(loaded.max_concurrent_downloads, 5);
++        assert_eq!(loaded.segments, 8);
+         assert_eq!(loaded.retry_attempts, 3);
+         assert_eq!(loaded.max_bandwidth_bytes_per_second, None);
++        assert_eq!(loaded.download_directory, "D:/Downloads");
++        assert!(loaded.onboarding_completed);
++        assert!(loaded.clipboard_monitor);
++        assert_eq!(loaded.schedule_start_at.as_deref(), Some("2026-12-25 01:00"));
++        assert_eq!(loaded.schedule_stop_at.as_deref(), Some("2026-12-25 06:00"));
+         drop(storage);
+         drop(target);
+ 
+diff --git a/rust/src/main.rs b/rust/src/main.rs
+index 6f1612c5964fcacf13d54fb711029e3d909cc917..dec549986f39442af00fe935ba3ab0fed0b039b5 100644
+--- a/rust/src/main.rs
++++ b/rust/src/main.rs
+@@ -16,7 +16,7 @@ use krb_downloader::{
+ };
+ use reqwest::{
+     StatusCode,
+-    header::{ETAG, LAST_MODIFIED},
++    header::{ACCEPT_ENCODING, CONTENT_ENCODING, ETAG, HeaderMap, HeaderValue, LAST_MODIFIED},
+ };
+ use sha2::{Digest, Sha256};
+ use std::{
+@@ -104,6 +104,7 @@ fn parse_custom_headers(values: &[String]) -> Result<reqwest::header::HeaderMap>
+         "content-length",
+         "transfer-encoding",
+         "connection",
++        "accept-encoding",
+         "proxy-authorization",
+     ];
+     let mut headers = HeaderMap::new();
+@@ -179,6 +180,40 @@ async fn verify_sha256(temporary: &Path, sidecar: &Path, expected: &str) -> Resu
+     Ok(actual)
+ }
+ 
++fn is_windows_reserved_name(name: &str) -> bool {
++    let stem = name
++        .split('.')
++        .next()
++        .unwrap_or("")
++        .trim_matches([' ', '.'])
++        .to_ascii_uppercase();
++    matches!(
++        stem.as_str(),
++        "CON"
++            | "PRN"
++            | "AUX"
++            | "NUL"
++            | "COM1"
++            | "COM2"
++            | "COM3"
++            | "COM4"
++            | "COM5"
++            | "COM6"
++            | "COM7"
++            | "COM8"
++            | "COM9"
++            | "LPT1"
++            | "LPT2"
++            | "LPT3"
++            | "LPT4"
++            | "LPT5"
++            | "LPT6"
++            | "LPT7"
++            | "LPT8"
++            | "LPT9"
++    )
++}
++
+ fn safe_filename(value: &str) -> String {
+     let cleaned: String = value
+         .chars()
+@@ -192,23 +227,53 @@ fn safe_filename(value: &str) -> String {
+         .collect();
+     let cleaned = cleaned.trim_matches([' ', '.']);
+     if cleaned.is_empty() || cleaned == "." || cleaned == ".." {
+-        "download".to_owned()
++        return "download".to_owned();
++    }
++    let bounded: String = cleaned.chars().take(240).collect();
++    if is_windows_reserved_name(&bounded) {
++        format!("_{bounded}")
+     } else {
+-        cleaned.chars().take(240).collect()
++        bounded
+     }
+ }
+ 
+ fn validate_download_url(raw: &str) -> Result<url::Url> {
++    if raw.is_empty() || raw.len() > 8192 || raw.chars().any(char::is_control) {
++        bail!("Download URL is empty, too long, or contains control characters");
++    }
+     let parsed = url::Url::parse(raw).context("Invalid URL")?;
+     if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+         bail!("A valid HTTP or HTTPS URL is required");
+     }
+-    if !parsed.username().is_empty() || parsed.password().is_some() {
++    let authority_has_userinfo = raw
++        .split_once("://")
++        .and_then(|(_, remainder)| remainder.split(['/', '?', '#']).next())
++        .is_some_and(|authority| authority.contains('@'));
++    if authority_has_userinfo || !parsed.username().is_empty() || parsed.password().is_some() {
+         bail!("Credentials embedded in URLs are not accepted");
+     }
++    if parsed.port() == Some(0) {
++        bail!("URL port must be between 1 and 65535");
++    }
++    if parsed.fragment().is_some() {
++        bail!("URL fragments are not accepted");
++    }
+     Ok(parsed)
+ }
+ 
++fn validate_identity_encoding(headers: &HeaderMap) -> Result<()> {
++    if let Some(encoding) = headers
++        .get(CONTENT_ENCODING)
++        .and_then(|value| value.to_str().ok())
++    {
++        let normalized = encoding.trim().to_ascii_lowercase();
++        if !normalized.is_empty() && normalized != "identity" {
++            bail!("Encoded HTTP responses ({normalized}) are not supported");
++        }
++    }
++    Ok(())
++}
++
+ fn output_path(args: &Args, raw_url: &str) -> Result<PathBuf> {
+     if let Some(path) = &args.output {
+         return Ok(path.clone());
+@@ -1082,6 +1147,7 @@ async fn download_segmented(
+     use reqwest::header::{ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, IF_RANGE, RANGE};
+ 
+     let head = send_with_retry(client.head(url), retry_policy, &mut cancellation).await?;
++    validate_identity_encoding(head.headers())?;
+     if head.status() != StatusCode::OK
+         || head
+             .headers()
+@@ -1166,6 +1232,7 @@ async fn download_segmented(
+             if response.status() != StatusCode::PARTIAL_CONTENT {
+                 bail!("Server did not honor byte range {start}-{end}");
+             }
++            validate_identity_encoding(response.headers())?;
+             let expected_range = format!("bytes {start}-{end}/{total}");
+             let actual_range = response
+                 .headers()
+@@ -1333,8 +1400,9 @@ async fn download_one(
+         None
+     };
+ 
+-    let custom_headers = parse_custom_headers(&args.headers)?;
+-    let has_custom_headers = !custom_headers.is_empty();
++    let mut default_headers = parse_custom_headers(&args.headers)?;
++    let has_custom_headers = !default_headers.is_empty();
++    default_headers.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
+     let mut client_builder = reqwest::Client::builder()
+         .timeout(Duration::from_secs(args.timeout.clamp(1, 600)))
+         .redirect(reqwest::redirect::Policy::custom(move |attempt| {
+@@ -1357,11 +1425,8 @@ async fn download_one(
+                 attempt.follow()
+             }
+         }))
++        .default_headers(default_headers)
+         .user_agent(concat!("KRB-DOWNLOADER/", env!("CARGO_PKG_VERSION")));
+-
+-    if !custom_headers.is_empty() {
+-        client_builder = client_builder.default_headers(custom_headers);
+-    }
+     if let Some(proxy) = &args.proxy {
+         let proxy_url = validate_proxy_url(proxy)?;
+         client_builder = client_builder.proxy(reqwest::Proxy::all(proxy_url.as_str())?);
+@@ -1455,6 +1520,7 @@ async fn download_one(
+                 return Err(error).context("Resume request failed");
+             }
+         };
++        validate_identity_encoding(response.headers())?;
+         let total = match validate_resume_response(response.status(), response.headers(), &metadata)
+         {
+             Ok(total) => total,
+@@ -1500,6 +1566,7 @@ async fn download_one(
+             mark_history_failed(args.history_db.as_deref(), history_entry_id, 0).await?;
+             bail!("A new download must start with HTTP 200; received {status}");
+         }
++        validate_identity_encoding(response.headers())?;
+         let total = response.content_length();
+         let validator = response_validator(response.headers());
+         let file = OpenOptions::new()
+@@ -2434,4 +2501,31 @@ mod tests {
+ 
+         fs::remove_dir_all(directory).await.unwrap();
+     }
++
++    #[test]
++    fn rejects_unsafe_download_urls_and_reserved_headers() {
++        assert!(validate_download_url("https://example.com:0/file.bin").is_err());
++        assert!(validate_download_url("https://example.com/file.bin#frag").is_err());
++        assert!(validate_download_url("https://@example.com/file.bin").is_err());
++        assert!(validate_download_url("https://example.com/bad\nname.bin").is_err());
++        assert!(parse_custom_headers(&["Accept-Encoding: gzip".to_owned()]).is_err());
++    }
++
++    #[test]
++    fn sanitizes_windows_reserved_device_names() {
++        assert_eq!(safe_filename("CON"), "_CON");
++        assert_eq!(safe_filename("nul.txt"), "_nul.txt");
++        assert_eq!(safe_filename("com1.tar.gz"), "_com1.tar.gz");
++        assert_eq!(safe_filename("report.pdf"), "report.pdf");
++    }
++
++    #[test]
++    fn rejects_non_identity_content_encoding() {
++        let mut headers = HeaderMap::new();
++        assert!(validate_identity_encoding(&headers).is_ok());
++        headers.insert(CONTENT_ENCODING, HeaderValue::from_static("identity"));
++        assert!(validate_identity_encoding(&headers).is_ok());
++        headers.insert(CONTENT_ENCODING, HeaderValue::from_static("gzip"));
++        assert!(validate_identity_encoding(&headers).is_err());
++    }
+ }
+diff --git a/rust/src/queue.rs b/rust/src/queue.rs
+index 94b9c12dcd86222f3bdb8024d9b89fbb7aa646e8..7b4d170d412d481a07cdc2d5b433975db2133390 100644
+--- a/rust/src/queue.rs
++++ b/rust/src/queue.rs
+@@ -1,15 +1,75 @@
+ use anyhow::{Context, Result, bail};
++use std::cmp::Reverse;
+ 
+ use crate::{download::DownloadState, settings::AppSettings};
+ 
+ /// Maximum supported number of simultaneous downloads.
+ pub const MAX_CONCURRENT_DOWNLOADS: usize = 16;
+ 
++/// Minimum and maximum supported queue priority values.
++pub const MIN_QUEUE_PRIORITY: i32 = -10;
++pub const MAX_QUEUE_PRIORITY: i32 = 10;
++
++/// Supported automatic download categories (matching Python main).
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
++pub enum DownloadCategory {
++    Documents,
++    Images,
++    Video,
++    Audio,
++    Archives,
++    Programs,
++    #[default]
++    Other,
++}
++
++impl DownloadCategory {
++    /// Infer a category from a destination or remote filename extension.
++    pub fn from_filename(name: &str) -> Self {
++        let ext = std::path::Path::new(name)
++            .extension()
++            .and_then(|value| value.to_str())
++            .map(str::to_ascii_lowercase);
++        match ext.as_deref() {
++            Some(
++                "pdf" | "doc" | "docx" | "txt" | "rtf" | "odt" | "csv" | "xls" | "xlsx" | "ppt" | "pptx",
++            ) => Self::Documents,
++            Some(
++                "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico" | "tiff" | "heic",
++            ) => Self::Images,
++            Some("mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" | "ts" | "m3u8") => Self::Video,
++            Some("mp3" | "flac" | "wav" | "ogg" | "opus" | "m4a" | "aac") => Self::Audio,
++            Some("zip" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "7z" | "rar" | "iso") => {
++                Self::Archives
++            }
++            Some("exe" | "msi" | "msix" | "deb" | "rpm" | "dmg" | "pkg" | "appimage" | "apk") => {
++                Self::Programs
++            }
++            _ => Self::Other,
++        }
++    }
++
++    pub fn label(self) -> &'static str {
++        match self {
++            Self::Documents => "Documents",
++            Self::Images => "Images",
++            Self::Video => "Video",
++            Self::Audio => "Audio",
++            Self::Archives => "Archives",
++            Self::Programs => "Programs",
++            Self::Other => "Other",
++        }
++    }
++}
++
+ /// One item tracked by the in-memory scheduler.
+ #[derive(Debug, Clone, PartialEq, Eq)]
+ pub struct QueueItem {
+     pub id: String,
+     pub state: DownloadState,
++    pub priority: i32,
++    pub category: DownloadCategory,
++    sequence: u64,
+ }
+ 
+ /// Outcome reported by one completed worker.
+@@ -29,6 +89,7 @@ pub struct QueueOutcome {
+ pub struct DownloadQueue {
+     items: Vec<QueueItem>,
+     max_concurrent: usize,
++    next_sequence: u64,
+ }
+ 
+ impl DownloadQueue {
+@@ -40,6 +101,7 @@ impl DownloadQueue {
+         Ok(Self {
+             items: Vec::new(),
+             max_concurrent,
++            next_sequence: 0,
+         })
+     }
+ 
+@@ -127,15 +189,32 @@ impl DownloadQueue {
+                     item.state,
+                     DownloadState::Connecting
+                         | DownloadState::Downloading
++                        | DownloadState::Pausing
++                        | DownloadState::Cancelling
+                         | DownloadState::Finalizing
+                 )
+             })
+             .count()
+     }
+ 
+-    /// Add a job to the FIFO tail. IDs remain reserved for the queue lifetime,
+-    /// including after a job reaches a terminal state.
++    /// Add a job to the FIFO tail with default priority (0) and `Other` category.
++    /// IDs remain reserved for the queue lifetime, including after a job reaches a terminal state.
+     pub fn enqueue(&mut self, id: impl Into<String>) -> Result<()> {
++        self.enqueue_with_metadata(id, 0, DownloadCategory::Other)
++    }
++
++    /// Add a job with explicit priority (-10..=10) and category.
++    pub fn enqueue_with_metadata(
++        &mut self,
++        id: impl Into<String>,
++        priority: i32,
++        category: DownloadCategory,
++    ) -> Result<()> {
++        if !(MIN_QUEUE_PRIORITY..=MAX_QUEUE_PRIORITY).contains(&priority) {
++            bail!(
++                "Queue priority must be between {MIN_QUEUE_PRIORITY} and {MAX_QUEUE_PRIORITY}"
++            );
++        }
+         let id = id.into();
+         if id.trim().is_empty() {
+             bail!("Queue item ID cannot be empty");
+@@ -143,25 +222,49 @@ impl DownloadQueue {
+         if self.items.iter().any(|item| item.id == id) {
+             bail!("Duplicate queue item ID: {id}");
+         }
++        let sequence = self.next_sequence;
++        self.next_sequence = self.next_sequence.saturating_add(1);
+         self.items.push(QueueItem {
+             id,
+             state: DownloadState::Queued,
++            priority,
++            category,
++            sequence,
+         });
+         Ok(())
+     }
+ 
+-    /// Start the oldest queued item if a worker slot is available.
++    /// Update priority for a waiting item (-10..=10).
++    pub fn set_priority(&mut self, id: &str, priority: i32) -> Result<()> {
++        if !(MIN_QUEUE_PRIORITY..=MAX_QUEUE_PRIORITY).contains(&priority) {
++            bail!(
++                "Queue priority must be between {MIN_QUEUE_PRIORITY} and {MAX_QUEUE_PRIORITY}"
++            );
++        }
++        let item = self.item_mut(id)?;
++        if item.state != DownloadState::Queued {
++            bail!("Only queued items can change priority");
++        }
++        item.priority = priority;
++        Ok(())
++    }
++
++    /// Start the highest-priority waiting item (FIFO tie-break) if a worker slot is available.
+     pub fn start_next(&mut self) -> Result<Option<String>> {
+         if self.active_count() >= self.max_concurrent {
+             return Ok(None);
+         }
+-        let Some(item) = self
++        let Some(index) = self
+             .items
+-            .iter_mut()
+-            .find(|item| item.state == DownloadState::Queued)
++            .iter()
++            .enumerate()
++            .filter(|(_, item)| item.state == DownloadState::Queued)
++            .max_by_key(|(_, item)| (item.priority, Reverse(item.sequence)))
++            .map(|(index, _)| index)
+         else {
+             return Ok(None);
+         };
++        let item = &mut self.items[index];
+         item.state = item.state.transition(DownloadState::Connecting)?;
+         Ok(Some(item.id.clone()))
+     }
+@@ -576,6 +679,27 @@ mod tests {
+         queue.enqueue("same").unwrap();
+         assert!(queue.enqueue("same").is_err());
+         assert!(queue.set_max_concurrent(0).is_err());
++        assert!(queue.enqueue_with_metadata("bad-prio", 11, DownloadCategory::Other).is_err());
++    }
++
++    #[test]
++    fn orders_queued_items_by_priority_with_fifo_tie_break_and_categorizes_files() {
++        let mut queue = DownloadQueue::new(3).unwrap();
++        queue
++            .enqueue_with_metadata("low", -1, DownloadCategory::Archives)
++            .unwrap();
++        queue
++            .enqueue_with_metadata("normal-1", 0, DownloadCategory::Documents)
++            .unwrap();
++        queue
++            .enqueue_with_metadata("high", 5, DownloadCategory::Video)
++            .unwrap();
++
++        assert_eq!(queue.start_next().unwrap().as_deref(), Some("high"));
++        assert_eq!(queue.start_next().unwrap().as_deref(), Some("normal-1"));
++        assert_eq!(queue.start_next().unwrap().as_deref(), Some("low"));
++        assert_eq!(DownloadCategory::from_filename("movie.mp4"), DownloadCategory::Video);
++        assert_eq!(DownloadCategory::from_filename("report.PDF"), DownloadCategory::Documents);
+     }
+ 
+     #[test]
+diff --git a/rust/src/settings.rs b/rust/src/settings.rs
+index 31e172ec0dc64b0b661186e557083ecf97b9d68c..24a455e343cb24bfae7fd5fcc73c9b84ca6f2a01 100644
+--- a/rust/src/settings.rs
++++ b/rust/src/settings.rs
+@@ -6,6 +6,49 @@ use serde::{Deserialize, Serialize};
+ use crate::storage::Storage;
+ 
+ const SETTINGS_KEY: &str = "app.preferences";
++pub const CURRENT_SETTINGS_SCHEMA_VERSION: u32 = 1;
++
++/// Validate a local schedule timestamp formatted as `YYYY-MM-DD HH:MM`.
++pub fn is_valid_local_schedule_timestamp(value: &str) -> bool {
++    let bytes = value.as_bytes();
++    if bytes.len() != 16
++        || bytes[4] != b'-'
++        || bytes[7] != b'-'
++        || bytes[10] != b' '
++        || bytes[13] != b':'
++    {
++        return false;
++    }
++    let parse_u32 = |slice: &[u8]| -> Option<u32> {
++        let text = std::str::from_utf8(slice).ok()?;
++        if !text.bytes().all(|b| b.is_ascii_digit()) {
++            return None;
++        }
++        text.parse::<u32>().ok()
++    };
++    let (Some(year), Some(month), Some(day), Some(hour), Some(minute)) = (
++        parse_u32(&bytes[0..4]),
++        parse_u32(&bytes[5..7]),
++        parse_u32(&bytes[8..10]),
++        parse_u32(&bytes[11..13]),
++        parse_u32(&bytes[14..16]),
++    ) else {
++        return false;
++    };
++    if !(1970..=9999).contains(&year) || !(1..=12).contains(&month) || hour > 23 || minute > 59 {
++        return false;
++    }
++    let max_day = match month {
++        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
++        4 | 6 | 9 | 11 => 30,
++        2 => {
++            let leap = (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0);
++            if leap { 29 } else { 28 }
++        }
++        _ => return false,
++    };
++    (1..=max_day).contains(&day)
++}
+ 
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+ #[serde(rename_all = "lowercase")]
+@@ -25,32 +68,52 @@ pub enum UiLanguage {
+     Hindi,
+ }
+ 
++fn default_schema_version() -> u32 {
++    CURRENT_SETTINGS_SCHEMA_VERSION
++}
++
++fn default_segments() -> u8 {
++    8
++}
++
+ /// User preferences shared by the future CLI and desktop front ends.
+ /// Optional bandwidth is expressed in bytes per second; None means unlimited.
+ #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+ #[serde(default)]
+ pub struct AppSettings {
++    pub schema_version: u32,
+     pub theme: UiTheme,
+     pub language: UiLanguage,
+     pub max_concurrent_downloads: u8,
++    pub segments: u8,
+     pub retry_attempts: u8,
+     pub max_bandwidth_bytes_per_second: Option<u64>,
+     /// Optional default directory for downloads; empty keeps the current directory behavior.
+     pub download_directory: String,
+     /// Whether the user has acknowledged the first-run safety and alpha notice.
+     pub onboarding_completed: bool,
++    /// Opt-in clipboard monitoring (always off by default for privacy).
++    pub clipboard_monitor: bool,
++    /// Optional local schedule window `YYYY-MM-DD HH:MM`.
++    pub schedule_start_at: Option<String>,
++    pub schedule_stop_at: Option<String>,
+ }
+ 
+ impl Default for AppSettings {
+     fn default() -> Self {
+         Self {
++            schema_version: CURRENT_SETTINGS_SCHEMA_VERSION,
+             theme: UiTheme::System,
+             language: UiLanguage::English,
+             max_concurrent_downloads: 3,
++            segments: default_segments(),
+             retry_attempts: 3,
+             max_bandwidth_bytes_per_second: None,
+             download_directory: String::new(),
+             onboarding_completed: false,
++            clipboard_monitor: false,
++            schedule_start_at: None,
++            schedule_stop_at: None,
+         }
+     }
+ }
+@@ -58,9 +121,12 @@ impl Default for AppSettings {
+ impl AppSettings {
+     /// Load saved preferences, or return defaults on a first run.
+     pub fn load(storage: &Storage) -> Result<Self> {
+-        let settings = storage
++        let mut settings = storage
+             .get_setting::<Self>(SETTINGS_KEY)?
+             .unwrap_or_default();
++        if settings.schema_version == 0 {
++            settings.schema_version = default_schema_version();
++        }
+         settings.validate()?;
+         Ok(settings)
+     }
+@@ -75,12 +141,30 @@ impl AppSettings {
+         if !(1..=16).contains(&self.max_concurrent_downloads) {
+             bail!("Maximum concurrent downloads must be between 1 and 16");
+         }
++        if !(1..=32).contains(&self.segments) {
++            bail!("Segment count must be between 1 and 32");
++        }
+         if !(1..=5).contains(&self.retry_attempts) {
+             bail!("Retry attempts must be between 1 and 5");
+         }
+         if self.max_bandwidth_bytes_per_second == Some(0) {
+             bail!("Bandwidth limit must be greater than zero, or disabled");
+         }
++        if let Some(start) = &self.schedule_start_at
++            && !is_valid_local_schedule_timestamp(start)
++        {
++            bail!("Schedule start time must use valid YYYY-MM-DD HH:MM format");
++        }
++        if let Some(stop) = &self.schedule_stop_at
++            && !is_valid_local_schedule_timestamp(stop)
++        {
++            bail!("Schedule stop time must use valid YYYY-MM-DD HH:MM format");
++        }
++        if let (Some(start), Some(stop)) = (&self.schedule_start_at, &self.schedule_stop_at)
++            && stop <= start
++        {
++            bail!("Schedule stop time must be after schedule start time");
++        }
+         Ok(())
+     }
+ }
+@@ -124,13 +208,18 @@ mod tests {
+         let path = test_database();
+         let storage = Storage::open(&path).unwrap();
+         let settings = AppSettings {
++            schema_version: CURRENT_SETTINGS_SCHEMA_VERSION,
+             theme: UiTheme::Dark,
+             language: UiLanguage::Nepali,
+             max_concurrent_downloads: 5,
++            segments: 8,
+             retry_attempts: 4,
+             max_bandwidth_bytes_per_second: Some(2_000_000),
+             download_directory: "D:/Downloads".to_owned(),
+             onboarding_completed: true,
++            clipboard_monitor: true,
++            schedule_start_at: Some("2026-12-25 01:00".to_owned()),
++            schedule_stop_at: Some("2026-12-25 06:00".to_owned()),
+         };
+ 
+         settings.save(&storage).unwrap();
+@@ -175,6 +264,18 @@ mod tests {
+         };
+         assert!(invalid_bandwidth.save(&storage).is_err());
+ 
++        let invalid_segments = AppSettings {
++            segments: 33,
++            ..AppSettings::default()
++        };
++        assert!(invalid_segments.save(&storage).is_err());
++
++        let invalid_schedule = AppSettings {
++            schedule_start_at: Some("2026-02-30 25:00".to_owned()),
++            ..AppSettings::default()
++        };
++        assert!(invalid_schedule.save(&storage).is_err());
++
+         drop(storage);
+         let _ = std::fs::remove_file(&path);
+         let _ = std::fs::remove_file(path.with_extension("sqlite3-wal"));
+diff --git a/rust/src/transfer.rs b/rust/src/transfer.rs
+index f2ccc20ac51a50a3dd9bafc2b314ec3e54a3adb7..2fdd4228087883e8f85de744c1f797aaa79e4e7c 100644
+--- a/rust/src/transfer.rs
++++ b/rust/src/transfer.rs
+@@ -52,12 +52,15 @@ impl RemoteSource {
+             .and_then(|(_, remainder)| remainder.split(['/', '?', '#']).next())
+             .is_some_and(|authority| authority.contains('@'));
+         if url.host_str().is_none()
++            || url.port() == Some(0)
+             || authority_has_userinfo
+             || !url.username().is_empty()
+             || url.password().is_some()
+             || url.fragment().is_some()
+         {
+-            bail!("Transfer URL must have a host and cannot contain credentials or a fragment");
++            bail!(
++                "Transfer URL must have a host and cannot contain credentials, port 0, or a fragment"
++            );
+         }
+         let is_hls_playlist = url.path().to_ascii_lowercase().ends_with(".m3u8");
+         let kind = match url.scheme() {
+@@ -128,11 +131,15 @@ impl TransferJob {
+     ) -> Result<Self> {
+         let id = id.into();
+         let destination = destination.into();
+-        if id.trim().is_empty() {
+-            bail!("Transfer job ID cannot be empty");
++        if id.trim().is_empty() || id.chars().any(char::is_control) {
++            bail!("Transfer job ID cannot be empty or contain control characters");
+         }
+-        if destination.as_os_str().is_empty() || destination.file_name().is_none() {
+-            bail!("Transfer destination must identify a file");
++        let dest_name = destination
++            .file_name()
++            .and_then(|name| name.to_str())
++            .ok_or_else(|| anyhow::anyhow!("Transfer destination must identify a file"))?;
++        if dest_name.chars().any(char::is_control) {
++            bail!("Transfer destination must identify a valid filename without control characters");
+         }
+         let kind = source.kind();
+         Ok(Self {
+@@ -178,6 +185,8 @@ mod tests {
+         assert!(RemoteSource::parse("https://@example.com/file.zip").is_err());
+         assert!(RemoteSource::parse("file:///tmp/video.mp4").is_err());
+         assert!(RemoteSource::parse("https://example.com/file#fragment").is_err());
++        assert!(RemoteSource::parse("https://example.com:0/file.bin").is_err());
++        assert!(RemoteSource::parse("https://@example.com/file.zip").is_err());
+     }
+ 
+     #[test]
+@@ -186,7 +195,9 @@ mod tests {
+         assert!(RemoteSource::parse("ftps://example.com/file.zip?token=x").is_err());
+         let source = RemoteSource::parse("https://example.com/file.zip").unwrap();
+         assert!(TransferJob::new(" ", source.clone(), "/tmp/file.zip").is_err());
++        assert!(TransferJob::new("job\n1", source.clone(), "/tmp/file.zip").is_err());
+         assert!(TransferJob::new("job-1", source.clone(), "/").is_err());
++        assert!(TransferJob::new("job-1", source.clone(), "/tmp/bad\nname.zip").is_err());
+         let job = TransferJob::new("job-1", source, "/tmp/file.zip").unwrap();
+         assert_eq!(job.kind, TransferKind::Https);
+         assert_eq!(job.id, "job-1");
