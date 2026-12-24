@@ -55,31 +55,29 @@ jobs:
       - name: Audit installed direct and transitive dependencies
         shell: bash
         run: |
-          python - <<'PY'
-          import subprocess, sys
-          proc = subprocess.run(
-              [sys.executable, "-m", "pip_audit", "--skip-editable", "--desc"],
-              capture_output=True,
-              text=True,
-              check=False,
-          )
-          combined = (proc.stdout + "\n" + proc.stderr).strip()
-          print(combined)
-          if proc.returncode != 0:
-              clean = " | ".join(line.strip() for line in combined.splitlines() if line.strip())
-              clean = clean.replace("%", "%25")[:800]
-              print(f"::error::pip-audit failed (rc={proc.returncode}): {clean}")
-              sys.exit(proc.returncode)
-          PY
+          mkdir -p Output
+          set +e
+          python -m pip list > Output/pip-list.txt 2>&1
+          python -m pip_audit --skip-editable --desc > Output/pip-audit.log 2>&1
+          rc=$?
+          cat Output/pip-audit.log
+          if [ "$rc" -ne 0 ]; then
+            first_lines=$(head -n 15 Output/pip-audit.log | tr -cd '\11\12\15\40-\176' | tr '\r\n' '  ' | cut -c1-600)
+            echo "::error::pip-audit exit $rc :: $first_lines"
+            exit "$rc"
+          fi
           python -m pip_audit --skip-editable --desc --format=markdown >> "$GITHUB_STEP_SUMMARY"
           python -m pip_audit --skip-editable --format=cyclonedx-json --output Output/sbom.cdx.json
       - name: Generate dependency and licence inventory
         run: python scripts/audit_dependencies.py --strict-licenses --output Output/dependency-inventory.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
         with:
           name: KRB-DOWNLOADER-Dependency-Inventory
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
           path: |
             Output/dependency-inventory.json
             Output/sbom.cdx.json
+            Output/pip-audit.log
+            Output/pip-list.txt
