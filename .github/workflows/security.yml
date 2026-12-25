@@ -5,32 +5,76 @@ on:
   schedule:
     - cron: "23 4 * * 1"
   workflow_dispatch:
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
-  security-events: write
-  actions: read
+
 jobs:
   codeql:
     name: CodeQL static analysis
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: github/codeql-action/init@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: python
           queries: security-extended
-      - uses: github/codeql-action/analyze@v4
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: "/language:python"
+
   dependency-audit:
-    name: Python dependency vulnerability audit
+    name: Python dependency vulnerability and licence audit
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
       - name: Install project and audit tool
         run: |
-          python -m pip install --upgrade pip pip-audit
+          python -m pip install --upgrade pip setuptools pip-audit
           python -m pip install -e ".[dev,gui,build]"
+          python -m pip check
+      - name: Static security linting (Ruff Bandit rules)
+        run: python -m ruff check --select S .
+      - name: Validate dependency notices and workflow security policy
+        run: |
+          python scripts/check_licenses.py
+          python scripts/check_workflows.py
       - name: Audit installed direct and transitive dependencies
-        run: python -m pip_audit
+        shell: bash
+        run: |
+          mkdir -p Output
+          set +e
+          python -m pip_audit --skip-editable --desc > Output/pip-audit.log 2>&1
+          rc=$?
+          cat Output/pip-audit.log
+          if [ "$rc" -ne 0 ]; then
+            first_lines=$(head -n 15 Output/pip-audit.log | tr -cd '\11\12\15\40-\176' | tr '\r\n' '  ' | cut -c1-600)
+            echo "::error::pip-audit exit $rc :: $first_lines"
+            exit "$rc"
+          fi
+          python -m pip_audit --skip-editable --desc --format=markdown >> "$GITHUB_STEP_SUMMARY"
+          python -m pip_audit --skip-editable --format=cyclonedx-json --output Output/sbom.cdx.json
+      - name: Generate dependency and licence inventory
+        run: python scripts/audit_dependencies.py --strict-licenses --output Output/dependency-inventory.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: KRB-DOWNLOADER-Dependency-Inventory
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            Output/dependency-inventory.json
+            Output/sbom.cdx.json

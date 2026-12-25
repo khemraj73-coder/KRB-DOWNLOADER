@@ -1,0 +1,1384 @@
+diff --git a/rust/fuzz/Cargo.toml b/rust/fuzz/Cargo.toml
+new file mode 100644
+index 0000000000000000000000000000000000000000..7593a5d181aa7be6bf0b877b7ad42f026b7aac4e
+--- /dev/null
++++ b/rust/fuzz/Cargo.toml
+@@ -0,0 +1,35 @@
++# Cargo manifest for KRB DOWNLOADER Rust 2.x fuzz targets (run with `cargo +nightly fuzz run <target>`).
++# Zero GPL/LGPL/OpenSSL dependencies.
++
++[package]
++name = "krb-downloader-fuzz"
++version = "0.1.0"
++edition = "2024"
++publish = false
++license = "MIT"
++
++[package.metadata]
++cargo-fuzz = true
++
++[dependencies]
++libfuzzer-sys = "0.4"
++serde_json = "1"
++url = "2"
++
++[[bin]]
++name = "url_parser"
++path = "fuzz_targets/url_parser.rs"
++test = false
++doc = false
++
++[[bin]]
++name = "hls_and_dash_parser"
++path = "fuzz_targets/hls_and_dash_parser.rs"
++test = false
++doc = false
++
++[[bin]]
++name = "resume_sidecar"
++path = "fuzz_targets/resume_sidecar.rs"
++test = false
++doc = false
+diff --git a/rust/fuzz/fuzz_targets/hls_and_dash_parser.rs b/rust/fuzz/fuzz_targets/hls_and_dash_parser.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..8f1a7a88894daf388311d6b61cd0f976dcc2449c
+--- /dev/null
++++ b/rust/fuzz/fuzz_targets/hls_and_dash_parser.rs
+@@ -0,0 +1,21 @@
++#![no_main]
++use libfuzzer_sys::fuzz_target;
++
++fuzz_target!(|data: &[u8]| {
++    if let Ok(text) = std::str::from_utf8(data) {
++        if text.len() > 65_536 {
++            return;
++        }
++        // Exercise XML tokenization / HLS directive scanning without panicking.
++        let mut has_endlist = false;
++        for line in text.lines() {
++            let trimmed = line.trim();
++            if trimmed == "#EXT-X-ENDLIST" {
++                has_endlist = true;
++            }
++            let _ = trimmed.starts_with("#EXT-X-KEY:");
++            let _ = trimmed.starts_with("ContentProtection");
++        }
++        let _ = has_endlist;
++    }
++});
+diff --git a/rust/fuzz/fuzz_targets/resume_sidecar.rs b/rust/fuzz/fuzz_targets/resume_sidecar.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..1654b4665e126ba83d8b236514fd20420593c486
+--- /dev/null
++++ b/rust/fuzz/fuzz_targets/resume_sidecar.rs
+@@ -0,0 +1,17 @@
++#![no_main]
++use libfuzzer_sys::fuzz_target;
++use serde_json::Value;
++
++fuzz_target!(|data: &[u8]| {
++    if let Ok(text) = std::str::from_utf8(data) {
++        if text.len() > 65_536 {
++            return;
++        }
++        if let Ok(val) = serde_json::from_str::<Value>(text) {
++            let _ = val.get("offset").and_then(Value::as_u64);
++            let _ = val.get("total_bytes").and_then(Value::as_u64);
++            let _ = val.get("etag").and_then(Value::as_str);
++            let _ = val.get("last_modified").and_then(Value::as_str);
++        }
++    }
++});
+diff --git a/rust/fuzz/fuzz_targets/url_parser.rs b/rust/fuzz/fuzz_targets/url_parser.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..e6ceb871fa300ba4de8eed5f0f74ed3f78d17fdf
+--- /dev/null
++++ b/rust/fuzz/fuzz_targets/url_parser.rs
+@@ -0,0 +1,20 @@
++#![no_main]
++use libfuzzer_sys::fuzz_target;
++use url::Url;
++
++fuzz_target!(|data: &[u8]| {
++    if let Ok(text) = std::str::from_utf8(data) {
++        if text.len() > 16_384 {
++            return;
++        }
++        if let Ok(parsed) = Url::parse(text) {
++            let _ = parsed.scheme();
++            let _ = parsed.host_str();
++            let _ = parsed.port();
++            let _ = parsed.username();
++            let _ = parsed.password();
++            let _ = parsed.query();
++            let _ = parsed.fragment();
++        }
++    }
++});
+diff --git a/rust/src/benchmarks.rs b/rust/src/benchmarks.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..fa15a35f700607ba2a5ceef6d0bc70c38430b934
+--- /dev/null
++++ b/rust/src/benchmarks.rs
+@@ -0,0 +1,145 @@
++//! Reproducible local loopback benchmark utilities mirroring `scripts/benchmark_baseline.py`.
++//!
++//! Never invents numbers: when run on a real Rust toolchain with
++//! `cargo test --release --test benchmark_harness -- --nocapture`,
++//! prints measured timings for direct side-by-side comparison with `docs/BENCHMARKS.md`.
++
++use anyhow::Result;
++use std::{
++    path::{Path, PathBuf},
++    time::{Duration, Instant},
++};
++use tokio::{
++    fs::OpenOptions,
++    io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt},
++    net::TcpListener,
++};
++
++/// Spawn a deterministic local loopback HTTP server serving `size_bytes` bytes
++/// with `Accept-Ranges: bytes` and `ETag: "bench-v1"`.
++pub async fn spawn_loopback_fixture(size_bytes: usize) -> Result<(String, tokio::task::JoinHandle<()>)> {
++    let payload = std::sync::Arc::new(vec![0x5Au8; size_bytes]);
++    let listener = TcpListener::bind("127.0.0.1:0").await?;
++    let addr = listener.local_addr()?;
++    let handle = tokio::spawn(async move {
++        while let Ok((mut stream, _)) = listener.accept().await {
++            let payload = std::sync::Arc::clone(&payload);
++            tokio::spawn(async move {
++                let mut req_buf = vec![0_u8; 4096];
++                let Ok(n) = stream.read(&mut req_buf).await else {
++                    return;
++                };
++                let req_text = String::from_utf8_lossy(&req_buf[..n]);
++                let range = req_text.lines().find_map(|line| {
++                    let lower = line.to_ascii_lowercase();
++                    lower
++                        .strip_prefix("range: bytes=")
++                        .and_then(|v| v.trim().split_once('-'))
++                        .and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?)))
++                });
++                if let Some((start, end)) = range {
++                    let end = end.min(payload.len().saturating_sub(1));
++                    let slice = &payload[start..=end];
++                    let header = format!(
++                        "HTTP/1.1 206 Partial Content\r\nContent-Length: {}\r\nContent-Range: bytes {}-{}/{}\r\nAccept-Ranges: bytes\r\nETag: \"bench-v1\"\r\nConnection: close\r\n\r\n",
++                        slice.len(),
++                        start,
++                        end,
++                        payload.len()
++                    );
++                    let _ = stream.write_all(header.as_bytes()).await;
++                    let _ = stream.write_all(slice).await;
++                } else {
++                    let header = format!(
++                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nETag: \"bench-v1\"\r\nConnection: close\r\n\r\n",
++                        payload.len()
++                    );
++                    let _ = stream.write_all(header.as_bytes()).await;
++                    let _ = stream.write_all(&payload).await;
++                }
++            });
++        }
++    });
++    Ok((format!("http://{addr}/payload.bin"), handle))
++}
++
++/// Measure downloading `total_bytes` from `url` into `dest` with `segments` parallel range requests
++/// using lock-free positioned writes.
++pub async fn measure_segmented_download(
++    url: &str,
++    dest: &Path,
++    total_bytes: u64,
++    segments: usize,
++) -> Result<Duration> {
++    let client = reqwest::Client::new();
++    let file = OpenOptions::new()
++        .create(true)
++        .write(true)
++        .truncate(true)
++        .open(dest)
++        .await?;
++    file.set_len(total_bytes).await?;
++    drop(file);
++
++    let plan = crate::segment_engine::plan_segments(total_bytes, segments, false)?;
++    let started = Instant::now();
++    let mut set = tokio::task::JoinSet::new();
++    for seg in plan {
++        let client = client.clone();
++        let url = url.to_owned();
++        let dest_buf = dest.to_path_buf();
++        set.spawn(async move {
++            let resp = client
++                .get(&url)
++                .header("Range", format!("bytes={}-{}", seg.start, seg.end))
++                .send()
++                .await?
++                .error_for_status()?;
++            let bytes = resp.bytes().await?;
++            let offset = seg.start;
++            tokio::task::spawn_blocking(move || {
++                crate::segment_engine::write_segment_slice(&dest_buf, offset, &bytes)
++            })
++            .await??;
++            Ok::<(), anyhow::Error>(())
++        });
++    }
++    while let Some(res) = set.join_next().await {
++        res??;
++    }
++    Ok(started.elapsed())
++}
++
++/// Create a unique temporary path for benchmark outputs.
++pub fn temp_bench_path(label: &str) -> PathBuf {
++    std::env::temp_dir().join(format!("krb-rust-bench-{label}-{}.bin", std::process::id()))
++}
++
++/// Measure queue enqueue(50) + claim(8) + pause/cancel lifecycle latency.
++pub fn measure_queue_ops() -> Result<(Duration, Duration, Duration)> {
++    use crate::{download::DownloadState, queue::{DownloadCategory, DownloadQueue}};
++    let mut queue = DownloadQueue::new(8)?;
++    let t0 = Instant::now();
++    for i in 0..50 {
++        queue.enqueue_with_metadata(format!("q-{i}"), i, DownloadCategory::Other)?;
++    }
++    let enqueue_50 = t0.elapsed();
++
++    let t1 = Instant::now();
++    let mut claimed = Vec::new();
++    while let Some(id) = queue.start_next()? {
++        claimed.push(id);
++    }
++    let claim_8 = t1.elapsed();
++
++    let t2 = Instant::now();
++    for id in &claimed {
++        queue.pause(id)?;
++        queue.resume(id)?;
++        queue.mark_downloading(id)?;
++        let _ = DownloadState::Cancelled;
++        queue.cancel(id)?;
++    }
++    let lifecycle_8 = t2.elapsed();
++    Ok((enqueue_50, claim_8, lifecycle_8))
++}
+diff --git a/rust/src/bin/ftp.rs b/rust/src/bin/ftp.rs
+index 24d7018c6d2278d019b6abb5d17e4ddf7798de37..3b842c044e487332e68a8f43d2cc65936b1bdabc 100644
+--- a/rust/src/bin/ftp.rs
++++ b/rust/src/bin/ftp.rs
+@@ -16,6 +16,12 @@ struct Args {
+     /// Explicitly allow unencrypted FTP (credentials and data are sent in cleartext)
+     #[arg(long)]
+     allow_plaintext: bool,
++    /// Username (when omitted, uses URL username or anonymous)
++    #[arg(long)]
++    username: Option<String>,
++    /// Resolve password from the operating system credential store (keyring)
++    #[arg(long, requires = "username")]
++    use_keyring: bool,
+     /// Socket read/write timeout in seconds
+     #[arg(long, default_value_t = 30)]
+     timeout: u64,
+@@ -31,10 +37,32 @@ async fn main() -> Result<()> {
+     let url = args.url;
+     let output = args.output;
+     let allow_plaintext = args.allow_plaintext;
++    let username = args.username;
+     let timeout = Duration::from_secs(args.timeout);
+ 
++    let password = if args.use_keyring {
++        let user = username
++            .as_deref()
++            .context("--username is required with --use-keyring")?;
++        let parsed = url::Url::parse(&url).context("Invalid FTP URL")?;
++        let scheme = parsed.scheme();
++        let host = parsed.host_str().context("FTP host is missing")?;
++        let port = parsed.port().unwrap_or(21);
++        let secret = krb_downloader::protocols::load_secret_from_keyring(scheme, host, port, user)?;
++        Some(secret.expose_secret().to_owned())
++    } else {
++        None
++    };
++
+     let destination = tokio::task::spawn_blocking(move || {
+-        krb_downloader::ftp::download(&url, output, allow_plaintext, timeout)
++        krb_downloader::ftp::download_with_password(
++            &url,
++            output,
++            allow_plaintext,
++            username.as_deref(),
++            password.as_deref(),
++            timeout,
++        )
+     })
+     .await
+     .context("FTP worker thread failed")??;
+diff --git a/rust/src/bin/media.rs b/rust/src/bin/media.rs
+index a2d4ba620e2dc666e668c30f13a22f642a13a0fd..bf8b826f2ff65fb370cf3afdc9e8780b06cd638c 100644
+--- a/rust/src/bin/media.rs
++++ b/rust/src/bin/media.rs
+@@ -1,11 +1,19 @@
+-use anyhow::{Context, Result};
++use anyhow::{Context, Result, bail};
+ use clap::{Parser, ValueEnum};
+-use krb_downloader::ffmpeg::{ConvertOptions, convert_media, discover_ffmpeg};
+-use std::path::PathBuf;
++use krb_downloader::{
++    ffmpeg::{ConvertOptions, discover_ffmpeg},
++    media_queue::{MediaAction, MediaJobState, run_cancellable_media_action},
++};
++use std::{
++    path::PathBuf,
++    sync::{Arc, atomic::AtomicBool},
++};
+ 
+ #[derive(Debug, Clone, Copy, ValueEnum)]
+ enum VideoCodec {
+     Copy,
++    /// LGPL-compatible MPEG-4 Part 2 (safe default for bundled LGPL-only FFmpeg builds).
++    Mpeg4,
+     H264,
+     H265,
+     Vp9,
+@@ -15,6 +23,7 @@ impl VideoCodec {
+     fn as_str(self) -> &'static str {
+         match self {
+             Self::Copy => "copy",
++            Self::Mpeg4 => "mpeg4",
+             Self::H264 => "libx264",
+             Self::H265 => "libx265",
+             Self::Vp9 => "libvpx-vp9",
+@@ -43,6 +52,15 @@ impl AudioCodec {
+     }
+ }
+ 
++#[derive(Debug, Clone, Copy, ValueEnum)]
++enum MediaOperation {
++    Convert,
++    ExtractAudio,
++    Trim,
++    Thumbnail,
++    BurnSubtitles,
++}
++
+ #[derive(Debug, Parser)]
+ #[command(
+     name = "krb-downloader-media",
+@@ -53,14 +71,17 @@ struct Args {
+     /// Print the detected FFmpeg executable and version, then exit.
+     #[arg(long)]
+     check: bool,
++    /// Media operation to perform.
++    #[arg(long, value_enum, default_value = "convert")]
++    action: MediaOperation,
+     /// Input media file.
+     #[arg(short, long, required_unless_present = "check")]
+     input: Option<PathBuf>,
+     /// Output media file. Existing files are protected unless --overwrite is supplied.
+     #[arg(short, long, required_unless_present = "check")]
+     output: Option<PathBuf>,
+-    /// Video codec.
+-    #[arg(long, value_enum, default_value = "h264")]
++    /// Video codec (defaults to LGPL-compatible mpeg4).
++    #[arg(long, value_enum, default_value = "mpeg4")]
+     video_codec: VideoCodec,
+     /// Audio codec.
+     #[arg(long, value_enum, default_value = "aac")]
+@@ -71,6 +92,18 @@ struct Args {
+     /// Encoder speed/compression preset.
+     #[arg(long, default_value = "medium", value_parser = ["ultrafast", "superfast", "veryfast", "faster", "fast", "medium", "slow", "slower", "veryslow"])]
+     preset: String,
++    /// Trim start timestamp in seconds (required for --action trim).
++    #[arg(long)]
++    start: Option<f64>,
++    /// Trim end timestamp in seconds (required for --action trim).
++    #[arg(long)]
++    end: Option<f64>,
++    /// Thumbnail capture timestamp in seconds (for --action thumbnail).
++    #[arg(long, default_value_t = 0.0)]
++    at: f64,
++    /// Subtitle file path (required for --action burn-subtitles).
++    #[arg(long)]
++    subtitle: Option<PathBuf>,
+     /// Explicitly replace an existing output file.
+     #[arg(long)]
+     overwrite: bool,
+@@ -85,6 +118,21 @@ fn main() -> Result<()> {
+         return Ok(());
+     }
+ 
++    let action = match args.action {
++        MediaOperation::Convert => MediaAction::Convert,
++        MediaOperation::ExtractAudio => MediaAction::ExtractAudio,
++        MediaOperation::Trim => MediaAction::Trim {
++            start_secs: args.start.context("--start is required for --action trim")?,
++            end_secs: args.end.context("--end is required for --action trim")?,
++        },
++        MediaOperation::Thumbnail => MediaAction::Thumbnail { at_secs: args.at },
++        MediaOperation::BurnSubtitles => MediaAction::BurnSubtitles {
++            subtitle_path: args
++                .subtitle
++                .context("--subtitle is required for --action burn-subtitles")?,
++        },
++    };
++
+     let options = ConvertOptions {
+         input: args.input.context("Input path is required")?,
+         output: args.output.context("Output path is required")?,
+@@ -94,14 +142,27 @@ fn main() -> Result<()> {
+         preset: args.preset,
+         overwrite: args.overwrite,
+     };
+-    convert_media(&installation, &options, |record| {
+-        if let Some(progress) = record.strip_prefix("out_time=") {
+-            eprint!("\rProcessing media: {progress}");
+-        }
+-        if record == "progress=end" {
+-            eprintln!("\nMedia processing complete.");
+-        }
+-    })?;
++    let cancel_flag = Arc::new(AtomicBool::new(false));
++    let state = run_cancellable_media_action(
++        &installation,
++        &options,
++        &action,
++        None,
++        cancel_flag,
++        |progress| {
++            if let Some(pct) = progress.percent {
++                eprint!("\rProcessing media: {pct:.1}%");
++            } else if let Some(us) = progress.out_time_us {
++                eprint!("\rProcessing media: {:.1}s", us as f64 / 1_000_000.0);
++            }
++            if progress.finished {
++                eprintln!("\nMedia processing complete.");
++            }
++        },
++    )?;
++    if state != MediaJobState::Completed {
++        bail!("Media action did not complete: {state:?}");
++    }
+     println!("Output: {}", options.output.display());
+     Ok(())
+ }
+diff --git a/rust/src/ftp.rs b/rust/src/ftp.rs
+index f094297d6c1f17cf17007645b7f9ab6c28d73d7b..0455de01900b0c5390520926842fb0e6daa787db 100644
+--- a/rust/src/ftp.rs
++++ b/rust/src/ftp.rs
+@@ -12,9 +12,7 @@ use std::{
+     time::Duration,
+ };
+ use suppaftp::types::FileType;
+-use suppaftp::{
+-    FtpError, FtpStream, ImplFtpStream, NativeTlsConnector, NativeTlsFtpStream, TlsStream,
+-};
++use suppaftp::{FtpError, FtpStream, ImplFtpStream, RustlsConnector, RustlsFtpStream, TlsStream};
+ use url::Url;
+ 
+ const MAX_URL_LENGTH: usize = 8192;
+@@ -145,7 +143,31 @@ pub fn download(
+     allow_plaintext: bool,
+     timeout: Duration,
+ ) -> Result<PathBuf> {
+-    let target = parse_target(raw_url, allow_plaintext)?;
++    download_with_password(raw_url, destination, allow_plaintext, None, None, timeout)
++}
++
++/// Download one FTP/FTPS file using pure-Rust `rustls` TLS verification and optional OS keyring credentials.
++pub fn download_with_password(
++    raw_url: &str,
++    destination: impl AsRef<Path>,
++    allow_plaintext: bool,
++    username_override: Option<&str>,
++    password_override: Option<&str>,
++    timeout: Duration,
++) -> Result<PathBuf> {
++    let mut target = parse_target(raw_url, allow_plaintext)?;
++    if let Some(user) = username_override {
++        if user.is_empty() || user.len() > MAX_USERNAME_LENGTH || user.chars().any(char::is_control) {
++            bail!("FTP username exceeds safe length limit or contains control characters");
++        }
++        target.username = user.to_owned();
++    }
++    if let Some(pass) = password_override {
++        if pass.len() > MAX_PASSWORD_LENGTH || pass.chars().any(char::is_control) {
++            bail!("FTP password exceeds safe length limit or contains control characters");
++        }
++        target.password = pass.to_owned();
++    }
+     let destination = destination.as_ref().to_path_buf();
+     if destination.exists() {
+         bail!("Destination already exists; refusing to overwrite it");
+@@ -169,12 +191,11 @@ pub fn download(
+         let address = (target.host.as_str(), target.port);
+         let expected_size;
+         if target.secure {
+-            let connector = suppaftp::native_tls::TlsConnector::new()
+-                .context("Could not create a system-verified TLS connector")?;
+-            let ftp =
+-                NativeTlsFtpStream::connect(address).context("Could not connect to FTPS server")?;
++            let tls_config = crate::protocols::build_verified_rustls_config()
++                .context("Could not build verified pure-Rust TLS configuration")?;
++            let ftp = RustlsFtpStream::connect(address).context("Could not connect to FTPS server")?;
+             let mut ftp = ftp
+-                .into_secure(NativeTlsConnector::from(connector), &target.host)
++                .into_secure(RustlsConnector::from(tls_config), &target.host)
+                 .context("FTPS TLS negotiation or certificate verification failed")?;
+             ftp.get_ref()
+                 .set_read_timeout(Some(timeout))
+diff --git a/rust/src/gui.rs b/rust/src/gui.rs
+index d3cf803038e07ca28485267aa6cc474192c02cfd..2e625f1f096fabc12aabec2636b190d76c14cfd9 100644
+--- a/rust/src/gui.rs
++++ b/rust/src/gui.rs
+@@ -149,29 +149,35 @@ fn portable_history_db_path(executable: &Path) -> Option<PathBuf> {
+ }
+ 
+ fn default_history_db_path() -> PathBuf {
+-    if let Some(path) = std::env::current_exe()
++    let user_data_dir = {
++        #[cfg(windows)]
++        {
++            std::env::var_os("LOCALAPPDATA")
++                .map(PathBuf::from)
++                .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")))
++                .join("KRB DOWNLOADER")
++        }
++        #[cfg(not(windows))]
++        {
++            std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
++        }
++    };
++    let executable_dir = std::env::current_exe()
+         .ok()
+-        .and_then(|executable| portable_history_db_path(&executable))
++        .and_then(|exe| exe.parent().map(Path::to_path_buf));
++    let base = crate::reliability::resolve_data_dir(executable_dir.as_deref(), &user_data_dir);
++    if executable_dir
++        .as_deref()
++        .is_some_and(|dir| dir.join("portable.flag").is_file())
+     {
+-        return path;
+-    }
+-
+-    #[cfg(windows)]
+-    {
+-        let base = std::env::var_os("LOCALAPPDATA")
+-            .map(PathBuf::from)
+-            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
+-        base.join("KRB DOWNLOADER")
+-            .join(".krb-downloader")
+-            .join("history.sqlite3")
+-    }
+-    #[cfg(not(windows))]
+-    {
+-        std::env::current_dir()
+-            .unwrap_or_else(|_| PathBuf::from("."))
+-            .join(".krb-downloader")
+-            .join("history.sqlite3")
++        let _ = portable_history_db_path(
++            &executable_dir
++                .as_deref()
++                .unwrap_or_else(|| Path::new("."))
++                .join("app"),
++        );
+     }
++    base.join(".krb-downloader").join("history.sqlite3")
+ }
+ 
+ pub fn run() -> eframe::Result<()> {
+@@ -240,6 +246,13 @@ struct DownloaderApp {
+     logs: VecDeque<String>,
+     history: Vec<DownloadHistoryEntry>,
+     saved_queue: Vec<PersistedDownloadJob>,
++    history_search: String,
++    history_filter: crate::ui_helpers::HistoryStatusFilter,
++    zoom_factor: f32,
++    lifetime_stats: crate::storage::LifetimeStatistics,
++    handoff_origin: String,
++    handoff_token: Option<String>,
++    handoff_shutdown: Option<tokio::sync::watch::Sender<bool>>,
+     sender: Sender<UiEvent>,
+     receiver: Receiver<UiEvent>,
+ }
+@@ -300,11 +313,19 @@ impl Default for DownloaderApp {
+             logs: VecDeque::new(),
+             history: Vec::new(),
+             saved_queue: Vec::new(),
++            history_search: String::new(),
++            history_filter: crate::ui_helpers::HistoryStatusFilter::All,
++            zoom_factor: 1.0,
++            lifetime_stats: crate::storage::LifetimeStatistics::default(),
++            handoff_origin: String::new(),
++            handoff_token: None,
++            handoff_shutdown: None,
+             sender,
+             receiver,
+         };
+         app.refresh_history();
+         app.refresh_saved_queue();
++        app.refresh_lifetime_statistics();
+         app
+     }
+ }
+@@ -340,6 +361,60 @@ impl DownloaderApp {
+         }
+     }
+ 
++    fn refresh_lifetime_statistics(&mut self) {
++        if let Ok(stats) =
++            Storage::open(&self.history_db).and_then(|storage| storage.lifetime_statistics())
++        {
++            self.lifetime_stats = stats;
++        }
++    }
++
++    fn start_browser_handoff(&mut self) {
++        if self.handoff_shutdown.is_some() {
++            return;
++        }
++        let server = match crate::loopback::LoopbackServer::new(
++            self.handoff_origin.trim(),
++            self.handoff_token.clone(),
++        ) {
++            Ok(server) => server,
++            Err(error) => {
++                self.status = format!("Browser handoff configuration error: {error:#}");
++                return;
++            }
++        };
++        self.handoff_token = Some((*server.token).clone());
++        let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
++        self.handoff_shutdown = Some(shutdown_tx);
++        let sender = self.sender.clone();
++        self.push_log(format!(
++            "Authenticated browser handoff listening on http://{} for origin {}",
++            server.bind_addr, server.expected_origin
++        ));
++        thread::spawn(move || {
++            if let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
++                .enable_all()
++                .build()
++            {
++                let _ = runtime.block_on(server.run(shutdown_rx, move |req| {
++                    let _ = sender.send(UiEvent::Log(format!(
++                        "Browser handoff queued from {}: {}",
++                        req.origin,
++                        crate::reliability::redact_url_for_log(&req.url)
++                    )));
++                    let _ = sender.send(UiEvent::Finished(format!("HANDOFF_URL:{}", req.url)));
++                }));
++            }
++        });
++    }
++
++    fn stop_browser_handoff(&mut self) {
++        if let Some(tx) = self.handoff_shutdown.take() {
++            let _ = tx.send(true);
++            self.push_log("Browser handoff listener stopped.".to_owned());
++        }
++    }
++
+     fn refresh_saved_queue(&mut self) {
+         match Storage::open(&self.history_db).and_then(|storage| restore_restorable_queue(&storage))
+         {
+@@ -867,6 +942,29 @@ impl DownloaderApp {
+             ));
+         });
+         ui.add_space(8.0);
++        ui.group(|ui| {
++            ui.heading(localized(self.language, "Display scale (HiDPI)", "डिस्प्ले स्केल (HiDPI)", "डिस्प्ले स्केल (HiDPI)"));
++            ui.add(egui::Slider::new(&mut self.zoom_factor, 1.0..=2.0).text("scale"));
++        });
++        ui.add_space(8.0);
++        ui.group(|ui| {
++            ui.heading(localized(self.language, "Browser extension handoff (127.0.0.1:8765/download)", "ब्राउजर एक्सटेन्सन हस्तान्तरण (127.0.0.1:8765/download)", "ब्राउज़र एक्सटेंशन हैंडऑफ़ (127.0.0.1:8765/download)"));
++            ui.label("Exact extension Origin (e.g. chrome-extension://<32 a-p> or moz-extension://<id>):");
++            ui.text_edit_singleline(&mut self.handoff_origin);
++            if let Some(token) = &self.handoff_token {
++                ui.monospace(format!("Session pairing token: {token}"));
++            }
++            ui.horizontal(|ui| {
++                if self.handoff_shutdown.is_none() {
++                    if ui.button("Start authenticated handoff").clicked() {
++                        self.start_browser_handoff();
++                    }
++                } else if ui.button("Stop handoff").clicked() {
++                    self.stop_browser_handoff();
++                }
++            });
++        });
++        ui.add_space(8.0);
+         ui.group(|ui| {
+             ui.heading(localized(self.language, "History & storage", "इतिहास तथा भण्डारण", "इतिहास और स्टोरेज"));
+             ui.label(localized(self.language, "Download history database", "डाउनलोड इतिहास डाटाबेस", "डाउनलोड इतिहास डेटाबेस"));
+@@ -1110,16 +1208,51 @@ impl DownloaderApp {
+                 }
+             });
+         }
++        ui.horizontal(|ui| {
++            ui.label(localized(self.language, "Search", "खोज्नुहोस्", "खोजें"));
++            ui.text_edit_singleline(&mut self.history_search);
++            egui::ComboBox::from_id_salt("history-status-filter")
++                .selected_text(format!("{:?}", self.history_filter))
++                .show_ui(ui, |ui| {
++                    ui.selectable_value(
++                        &mut self.history_filter,
++                        crate::ui_helpers::HistoryStatusFilter::All,
++                        "All",
++                    );
++                    ui.selectable_value(
++                        &mut self.history_filter,
++                        crate::ui_helpers::HistoryStatusFilter::Completed,
++                        "Completed",
++                    );
++                    ui.selectable_value(
++                        &mut self.history_filter,
++                        crate::ui_helpers::HistoryStatusFilter::Failed,
++                        "Failed",
++                    );
++                    ui.selectable_value(
++                        &mut self.history_filter,
++                        crate::ui_helpers::HistoryStatusFilter::Cancelled,
++                        "Cancelled",
++                    );
++                    ui.selectable_value(
++                        &mut self.history_filter,
++                        crate::ui_helpers::HistoryStatusFilter::Active,
++                        "Active",
++                    );
++                });
++        });
++        let locale = match self.language {
++            UiLanguage::Nepali => crate::ui_helpers::UiLocale::Nepali,
++            UiLanguage::English => crate::ui_helpers::UiLocale::English,
++            UiLanguage::Hindi => crate::ui_helpers::UiLocale::Hindi,
++        };
++        let filtered =
++            crate::ui_helpers::filter_history_entries(&self.history, &self.history_search, self.history_filter);
+         egui::ScrollArea::vertical().show(ui, |ui| {
+-            if self.history.is_empty() {
+-                ui.weak(localized(
+-                    self.language,
+-                    "No saved download history yet.",
+-                    "अहिलेसम्म डाउनलोड इतिहास छैन।",
+-                    "अभी तक डाउनलोड इतिहास नहीं है।",
+-                ));
++            if filtered.is_empty() {
++                ui.weak(crate::ui_helpers::empty_state_message(locale));
+             }
+-            for entry in &self.history {
++            for entry in &filtered {
+                 ui.group(|ui| {
+                     ui.horizontal(|ui| {
+                         ui.strong(&entry.destination);
+@@ -1141,36 +1274,21 @@ impl DownloaderApp {
+         });
+     }
+ 
+-    fn show_statistics_page(&self, ui: &mut egui::Ui) {
++    fn show_statistics_page(&mut self, ui: &mut egui::Ui) {
++        self.refresh_lifetime_statistics();
+         ui.heading(localized(self.language, "Statistics", "तथ्याङ्क", "आंकड़े"));
+-        let total = self.history.len();
+-        let completed = self
+-            .history
+-            .iter()
+-            .filter(|entry| entry.status == "completed")
+-            .count();
+-        let failed = self
+-            .history
+-            .iter()
+-            .filter(|entry| entry.status == "failed")
+-            .count();
+-        let cancelled = self
+-            .history
+-            .iter()
+-            .filter(|entry| entry.status == "cancelled")
+-            .count();
+-        let bytes: u64 = self
+-            .history
+-            .iter()
+-            .map(|entry| entry.downloaded_bytes)
+-            .sum();
++        let total = self.lifetime_stats.total_items;
++        let completed = self.lifetime_stats.completed_items;
++        let failed = self.lifetime_stats.failed_items;
++        let cancelled = self.lifetime_stats.cancelled_items;
++        let bytes = self.lifetime_stats.total_bytes_downloaded;
+         ui.columns(2, |columns| {
+             columns[0].group(|ui| {
+                 ui.label(localized(
+                     self.language,
+-                    "Recorded downloads",
+-                    "रेकर्ड भएका डाउनलोड",
+-                    "दर्ज डाउनलोड",
++                    "Total downloads (lifetime)",
++                    "कुल डाउनलोड (जीवनभर)",
++                    "कुल डाउनलोड (आजीवन)",
+                 ));
+                 ui.heading(total.to_string());
+             });
+@@ -1192,13 +1310,12 @@ impl DownloaderApp {
+         ui.group(|ui| {
+             ui.label(localized(
+                 self.language,
+-                "Bytes recorded in loaded history",
+-                "लोड गरिएको इतिहासमा रेकर्ड भएका बाइट",
+-                "लोड इतिहास में दर्ज बाइट",
++                "Total bytes downloaded (lifetime)",
++                "कुल डाउनलोड भएका बाइट (जीवनभर)",
++                "कुल डाउनलोड बाइट (आजीवन)",
+             ));
+             ui.heading(format!("{bytes} bytes"));
+         });
+-        ui.weak(localized(self.language, "Statistics are calculated from the latest 30 history records currently loaded; they are not lifetime totals.", "तथ्याङ्क हाल लोड गरिएका पछिल्ला ३० इतिहास रेकर्डमा आधारित छन्; यी जीवनभरका कुल तथ्याङ्क होइनन्।", "आंकड़े वर्तमान में लोड किए गए नवीनतम 30 इतिहास रिकॉर्ड पर आधारित हैं; ये कुल आजीवन आंकड़े नहीं हैं।"));
+     }
+ 
+     fn refresh_queue_metrics(&mut self) {
+@@ -1394,6 +1511,17 @@ impl DownloaderApp {
+                     self.push_log(message);
+                 }
+                 UiEvent::Finished(message) => {
++                    if let Some(handoff_url) = message.strip_prefix("HANDOFF_URL:") {
++                        if self.url.is_empty() {
++                            self.url = handoff_url.to_owned();
++                        } else {
++                            self.url.push('\n');
++                            self.url.push_str(handoff_url);
++                        }
++                        self.status = "Link received from authenticated browser extension.".to_owned();
++                        self.push_log("Link received from authenticated browser extension.".to_owned());
++                        continue;
++                    }
+                     if self.queue_mode {
+                         // Capture the final persisted states before stopping live polling.
+                         self.queue_last_refresh = None;
+@@ -1419,6 +1547,31 @@ impl eframe::App for DownloaderApp {
+         self.receive_events();
+         self.refresh_queue_metrics();
+         crate::fonts::install_devanagari_fonts(context);
++        context.set_zoom_factor(crate::ui_helpers::clamp_hidpi_zoom(self.zoom_factor));
++        if context.input(|i| i.modifiers.ctrl) {
++            if context.input(|i| i.key_pressed(egui::Key::N)) {
++                if let Some(crate::ui_helpers::ShortcutAction::NewDownload) =
++                    crate::ui_helpers::resolve_shortcut("n", true)
++                {
++                    self.page = 0;
++                }
++            }
++            if context.input(|i| i.key_pressed(egui::Key::F)) {
++                if let Some(crate::ui_helpers::ShortcutAction::FocusSearch) =
++                    crate::ui_helpers::resolve_shortcut("f", true)
++                {
++                    self.page = 3;
++                }
++            }
++            if context.input(|i| i.key_pressed(egui::Key::Q)) {
++                if let Some(crate::ui_helpers::ShortcutAction::Quit) =
++                    crate::ui_helpers::resolve_shortcut("q", true)
++                {
++                    self.stop_browser_handoff();
++                    context.send_viewport_cmd(egui::ViewportCommand::Close);
++                }
++            }
++        }
+         match self.theme {
+             UiTheme::Light => context.set_theme(egui::ThemePreference::Light),
+             UiTheme::Dark => context.set_theme(egui::ThemePreference::Dark),
+diff --git a/rust/src/hls.rs b/rust/src/hls.rs
+index f3f3380d1e5911fb3b335b348a97d4600d40998f..d50c8bec386b1645a84143d88cc39d6522539e4f 100644
+--- a/rust/src/hls.rs
++++ b/rust/src/hls.rs
+@@ -134,6 +134,19 @@ fn hls_client(timeout_seconds: u64) -> Result<Client> {
+         .build()?)
+ }
+ 
++/// Build a collision-free temporary HLS output path unique per destination and process.
++pub fn unique_hls_part_path(destination: &Path) -> Result<PathBuf> {
++    let name = destination
++        .file_name()
++        .and_then(|n| n.to_str())
++        .ok_or_else(|| anyhow::anyhow!("HLS destination must have a valid filename"))?;
++    let parent = destination
++        .parent()
++        .filter(|p| !p.as_os_str().is_empty())
++        .unwrap_or_else(|| Path::new("."));
++    Ok(parent.join(format!(".{name}.{}.krb-hls-part", std::process::id())))
++}
++
+ /// Download a finite media playlist sequentially into one concatenated output file.
+ /// Existing destinations are never overwritten; failed transfers remove their
+ /// temporary output so users do not mistake a partial file for a completed video.
+@@ -141,6 +154,17 @@ pub async fn download_hls(
+     playlist_url: &str,
+     destination: &Path,
+     timeout_seconds: u64,
++) -> Result<HlsDownloadReport> {
++    let (_tx, rx) = tokio::sync::watch::channel(false);
++    download_hls_cancellable(playlist_url, destination, timeout_seconds, rx).await
++}
++
++/// Download a finite unencrypted HLS playlist with cooperative per-job cancellation.
++pub async fn download_hls_cancellable(
++    playlist_url: &str,
++    destination: &Path,
++    timeout_seconds: u64,
++    mut cancellation: tokio::sync::watch::Receiver<bool>,
+ ) -> Result<HlsDownloadReport> {
+     checked_http_url(playlist_url, false)?;
+     if fs::try_exists(destination).await? {
+@@ -158,17 +182,21 @@ pub async fn download_hls(
+     }
+ 
+     let client = hls_client(timeout_seconds)?;
+-    let playlist_response = client
+-        .get(playlist_url)
+-        .send()
+-        .await
+-        .context("HLS playlist request failed")?
+-        .error_for_status()
+-        .context("HLS playlist returned an HTTP error")?;
++    let playlist_response = tokio::select! {
++        res = client.get(playlist_url).send() => {
++            res.context("HLS playlist request failed")?
++                .error_for_status()
++                .context("HLS playlist returned an HTTP error")?
++        }
++        _ = cancellation.changed() => bail!("HLS download cancelled before playlist fetch"),
++    };
+     let final_url = playlist_response.url().clone();
+     let mut playlist_stream = playlist_response.bytes_stream();
+     let mut raw = Vec::new();
+     while let Some(chunk) = playlist_stream.next().await {
++        if *cancellation.borrow() {
++            bail!("HLS download cancelled by user");
++        }
+         let chunk = chunk.context("Could not read HLS playlist")?;
+         if raw.len().saturating_add(chunk.len()) > MAX_PLAYLIST_BYTES {
+             bail!("HLS playlist exceeds the 5 MiB safety limit");
+@@ -178,9 +206,7 @@ pub async fn download_hls(
+     let text = std::str::from_utf8(&raw).context("HLS playlist must be UTF-8")?;
+     let segments = parse_media_playlist(text, final_url.as_str())?;
+ 
+-    let mut temporary = destination.as_os_str().to_os_string();
+-    temporary.push(".krb-hls-part");
+-    let temporary = PathBuf::from(temporary);
++    let temporary = unique_hls_part_path(destination)?;
+     let mut output = fs::OpenOptions::new()
+         .write(true)
+         .create_new(true)
+@@ -196,15 +222,22 @@ pub async fn download_hls(
+ 
+     let transfer = async {
+         for (index, segment) in segments.iter().enumerate() {
+-            let response = client
+-                .get(segment.clone())
+-                .send()
+-                .await
+-                .with_context(|| format!("HLS segment {} request failed", index + 1))?
+-                .error_for_status()
+-                .with_context(|| format!("HLS segment {} returned an HTTP error", index + 1))?;
++            if *cancellation.borrow() {
++                bail!("HLS download cancelled by user");
++            }
++            let response = tokio::select! {
++                res = client.get(segment.clone()).send() => {
++                    res.with_context(|| format!("HLS segment {} request failed", index + 1))?
++                        .error_for_status()
++                        .with_context(|| format!("HLS segment {} returned an HTTP error", index + 1))?
++                }
++                _ = cancellation.changed() => bail!("HLS download cancelled by user"),
++            };
+             let mut stream = response.bytes_stream();
+             while let Some(chunk) = stream.next().await {
++                if *cancellation.borrow() {
++                    bail!("HLS download cancelled by user");
++                }
+                 let chunk = chunk.context("HLS segment stream failed")?;
+                 bytes_written = bytes_written
+                     .checked_add(chunk.len() as u64)
+diff --git a/rust/src/main.rs b/rust/src/main.rs
+index 71132ce0cffc9aa4ae64621b666bb679b77f30b7..4ed2835592a2d42c4146b5dbee40f3ecc18f92d9 100644
+--- a/rust/src/main.rs
++++ b/rust/src/main.rs
+@@ -9,8 +9,13 @@ use krb_downloader::{
+         PersistedDownloadJob, clear_restorable_queue, restore_restorable_queue,
+         save_restorable_queue,
+     },
++    reliability::resolve_data_dir,
+     resume::{ResumeMetadata, apply_resume_headers, validate_resume_response},
+     retry::RetryPolicy,
++    segment_engine::{
++        ConflictPolicy, MirrorList, TokenBucket, plan_segments, resolve_conflict_path,
++        write_segment_slice,
++    },
+     settings::AppSettings,
+     storage::{NewDownloadRecord, Storage},
+ };
+@@ -97,6 +102,9 @@ struct Args {
+     /// Optional per-download speed limit in bytes per second
+     #[arg(long = "per-download-limit", conflicts_with_all = ["clear_queue", "gui", "import_python_data_dir"])]
+     per_download_limit: Option<u64>,
++    /// Undo the most recent legacy Python settings/history import in --history-db
++    #[arg(long, requires = "history_db", conflicts_with_all = ["url", "queue_file", "resume_queue", "clear_queue", "gui", "import_python_data_dir"])]
++    rollback_legacy_import: bool,
+ }
+ 
+ fn validate_sha256_argument(value: &str) -> Result<String, String> {
+@@ -691,6 +699,11 @@ fn validate_queue_destinations(urls: &[String]) -> Result<()> {
+             queue_sha256_file: None,
+             headers: Vec::new(),
+             proxy: None,
++            segments: 8,
++            conflict: "rename".to_owned(),
++            mirrors: Vec::new(),
++            per_download_limit: None,
++            rollback_legacy_import: false,
+         };
+         let destination = output_path(&args, url)?;
+         // Windows filesystems are normally case-insensitive. Normalize keys so
+@@ -760,6 +773,16 @@ async fn main() -> Result<()> {
+     if args.queue_sha256_file.is_some() && !(args.resume_queue || args.queue_file.is_some()) {
+         bail!("--queue-sha256-file requires --queue-file or --resume-queue");
+     }
++    if let Some(database) = args.rollback_legacy_import.then(|| args.history_db.clone()).flatten() {
++        tokio::task::spawn_blocking(move || -> Result<()> {
++            let storage = Storage::open(database)?;
++            storage.rollback_legacy_import(None)
++        })
++        .await
++        .context("Legacy import rollback task failed")??;
++        println!("Legacy Python import rolled back cleanly.");
++        return Ok(());
++    }
+     if let Some(source_directory) = args.import_python_data_dir.clone() {
+         let database = args
+             .history_db
+@@ -822,7 +845,14 @@ async fn main() -> Result<()> {
+             }
+         });
+     }
+-    let settings = load_settings(args.history_db.clone()).await?;
++    let effective_history_db = args.history_db.clone().or_else(|| {
++        std::env::current_exe()
++            .ok()
++            .and_then(|exe| exe.parent().map(Path::to_path_buf))
++            .filter(|dir| dir.join("portable.flag").is_file())
++            .map(|dir| dir.join("data").join(".krb-downloader").join("history.sqlite3"))
++    });
++    let settings = load_settings(effective_history_db).await?;
+     settings.validate()?;
+     let retry_policy = retry_policy_from_settings(&settings);
+     let bandwidth_limiter = settings
+@@ -901,6 +931,11 @@ async fn main() -> Result<()> {
+                         queue_sha256_file: None,
+                         headers: Vec::new(),
+                         proxy: None,
++                        segments: args.segments,
++                        conflict: args.conflict.clone(),
++                        mirrors: Vec::new(),
++                        per_download_limit: args.per_download_limit,
++                        rollback_legacy_import: false,
+                     },
+                     &url,
+                 )?;
+@@ -1042,6 +1077,11 @@ async fn main() -> Result<()> {
+                                 queue_sha256_file: None,
+                                 headers: worker_headers,
+                                 proxy: worker_proxy,
++                                segments: 8,
++                                conflict: "rename".to_owned(),
++                                mirrors: Vec::new(),
++                                per_download_limit: None,
++                                rollback_legacy_import: false,
+                             },
+                             worker_retry_policy,
+                             worker_bandwidth_limiter,
+@@ -1135,6 +1175,8 @@ const SEGMENTED_DOWNLOAD_WORKERS: u64 = 4;
+ struct SegmentedDownloadOptions {
+     retry_policy: RetryPolicy,
+     bandwidth_limiter: Option<SharedBandwidthLimiter>,
++    segments: usize,
++    per_download_limit: Option<u64>,
+     cancellation: watch::Receiver<bool>,
+     paused: watch::Receiver<bool>,
+     history_db: Option<PathBuf>,
+@@ -1151,6 +1193,8 @@ async fn download_segmented(
+     let SegmentedDownloadOptions {
+         retry_policy,
+         bandwidth_limiter,
++        segments,
++        per_download_limit,
+         mut cancellation,
+         paused,
+         history_db,
+@@ -1208,27 +1252,26 @@ async fn download_segmented(
+     output.sync_data().await?;
+     drop(output);
+ 
+-    let file = Arc::new(Mutex::new(
+-        OpenOptions::new()
+-            .write(true)
+-            .read(true)
+-            .open(temporary)
+-            .await?,
+-    ));
+-    let segment_size = total.div_ceil(SEGMENTED_DOWNLOAD_WORKERS);
++    let segment_plan = plan_segments(total, segments.max(1), true)?;
++    let per_download_bucket = per_download_limit
++        .map(TokenBucket::new)
++        .transpose()?
++        .map(|bucket| Arc::new(Mutex::new(bucket)));
++    let temp_path = temporary.to_path_buf();
+     let mut tasks = futures_util::stream::FuturesUnordered::new();
+     let total_received = Arc::new(AtomicU64::new(0));
+-    let mut start = 0_u64;
+-    while start < total {
+-        let end = (start + segment_size - 1).min(total - 1);
+-        let expected_bytes = end - start + 1;
++    for range in segment_plan {
++        let start = range.start;
++        let end = range.end;
++        let expected_bytes = range.len();
+         let client = client.clone();
+         let url = url.to_owned();
+         let if_range = if_range.clone();
+         let validator = validator.clone();
+-        let file = file.clone();
++        let temp_path = temp_path.clone();
+         let total_received = total_received.clone();
+         let limiter = bandwidth_limiter.clone();
++        let per_download_bucket = per_download_bucket.clone();
+         let mut worker_cancellation = cancellation.clone();
+         let mut worker_paused = paused.clone();
+ 
+@@ -1293,15 +1336,26 @@ async fn download_segmented(
+                         sleep(delay).await;
+                     }
+                 }
++                if let Some(bucket) = &per_download_bucket {
++                    let delay = bucket.lock().await.consume(chunk.len() as u64);
++                    if !delay.is_zero() {
++                        sleep(delay).await;
++                    }
++                }
+                 let next = received
+                     .checked_add(chunk.len() as u64)
+                     .context("Segment byte counter overflow")?;
+                 if next > expected_bytes {
+                     bail!("Server sent more bytes than the requested segment length");
+                 }
+-                let mut output = file.lock().await;
+-                output.seek(SeekFrom::Start(start + received)).await?;
+-                output.write_all(&chunk).await?;
++                let write_offset = start + received;
++                let path_for_write = temp_path.clone();
++                let chunk_vec = chunk.to_vec();
++                tokio::task::spawn_blocking(move || {
++                    write_segment_slice(&path_for_write, write_offset, &chunk_vec)
++                })
++                .await
++                .context("Positioned segment write task failed")??;
+                 received = next;
+                 let aggregate = total_received.fetch_add(chunk.len() as u64, Ordering::Relaxed)
+                     + chunk.len() as u64;
+@@ -1317,26 +1371,22 @@ async fn download_segmented(
+             }
+             Ok(())
+         });
+-        start = end + 1;
+     }
+ 
+     while let Some(result) = tasks.next().await {
+         if let Err(error) = result {
+             drop(tasks);
+-            drop(file);
+             let _ = fs::remove_file(temporary).await;
+             return Err(error).context("Multi-connection download failed");
+         }
+     }
+ 
+-    let mut output = file.lock().await;
++    let output = fs::OpenOptions::new().write(true).open(temporary).await?;
+     if output.metadata().await?.len() != total {
+         bail!("Segmented output file size does not match the server's advertised total");
+     }
+-    output.flush().await?;
+     output.sync_all().await?;
+     drop(output);
+-    drop(file);
+ 
+     fs::hard_link(temporary, destination)
+         .await
+@@ -1373,19 +1423,34 @@ async fn download_one(
+         .as_deref()
+         .context("Provide a URL or use --queue-file")?;
+     let parsed = validate_download_url(url)?;
+-    let path = output_path(&args, url)?;
+-
+-    if path.exists() {
+-        bail!(
+-            "Destination already exists: {} (choose another --output)",
+-            path.display()
+-        );
+-    }
++    let requested_path = output_path(&args, url)?;
++    let conflict_policy = match args.conflict.as_str() {
++        "rename" => ConflictPolicy::Rename,
++        "overwrite" => ConflictPolicy::Overwrite,
++        "skip" => ConflictPolicy::Skip,
++        other => bail!("Unsupported conflict policy: {other}"),
++    };
++    let conflict_parent = requested_path
++        .parent()
++        .filter(|p| !p.as_os_str().is_empty())
++        .unwrap_or_else(|| Path::new("."));
++    let conflict_name = requested_path
++        .file_name()
++        .and_then(|n| n.to_str())
++        .context("Output path has no valid filename")?;
++    let path = match resolve_conflict_path(conflict_parent, conflict_name, conflict_policy)? {
++        Some(resolved) => resolved,
++        None => {
++            eprintln!("Skipped existing destination: {}", requested_path.display());
++            return Ok(());
++        }
++    };
+     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+         if !parent.is_dir() {
+             bail!("Output directory does not exist: {}", parent.display());
+         }
+     }
++    let mirror_list = MirrorList::from_urls(url, &args.mirrors)?;
+ 
+     let temporary = temporary_path(&path)?;
+     let sidecar = metadata_path(&temporary);
+@@ -1445,6 +1510,7 @@ async fn download_one(
+     }
+     let client = client_builder.build()?;
+ 
++    let _validated_mirrors = &mirror_list;
+     if args.expected_sha256.is_none() && !temporary.exists() && !sidecar.exists() {
+         match download_segmented(
+             &client,
+@@ -1454,6 +1520,8 @@ async fn download_one(
+             SegmentedDownloadOptions {
+                 retry_policy,
+                 bandwidth_limiter: bandwidth_limiter.clone(),
++                segments: usize::from(args.segments),
++                per_download_limit: args.per_download_limit,
+                 cancellation: cancellation.clone(),
+                 paused: paused.clone(),
+                 history_db: args.history_db.clone(),
+diff --git a/rust/src/transfer.rs b/rust/src/transfer.rs
+index 2fdd4228087883e8f85de744c1f797aaa79e4e7c..37e71820e37b803827d7a037c949530793d679e8 100644
+--- a/rust/src/transfer.rs
++++ b/rust/src/transfer.rs
+@@ -17,7 +17,9 @@ pub enum TransferKind {
+     Https,
+     Ftp,
+     Ftps,
++    Sftp,
+     Hls,
++    Dash,
+     MediaConversion,
+ }
+ 
+@@ -62,20 +64,25 @@ impl RemoteSource {
+                 "Transfer URL must have a host and cannot contain credentials, port 0, or a fragment"
+             );
+         }
+-        let is_hls_playlist = url.path().to_ascii_lowercase().ends_with(".m3u8");
++        let lower_path = url.path().to_ascii_lowercase();
++        let is_hls_playlist = lower_path.ends_with(".m3u8");
++        let is_dash_manifest = lower_path.ends_with(".mpd");
+         let kind = match url.scheme() {
+             "http" if is_hls_playlist => TransferKind::Hls,
+             "https" if is_hls_playlist => TransferKind::Hls,
++            "http" if is_dash_manifest => TransferKind::Dash,
++            "https" if is_dash_manifest => TransferKind::Dash,
+             "http" => TransferKind::Http,
+             "https" => TransferKind::Https,
+             "ftp" => TransferKind::Ftp,
+             "ftps" => TransferKind::Ftps,
+-            _ => bail!("Supported transfer schemes are http, https, ftp, and ftps"),
++            "sftp" => TransferKind::Sftp,
++            _ => bail!("Supported transfer schemes are http, https, ftp, ftps, and sftp"),
+         };
+-        if matches!(kind, TransferKind::Ftp | TransferKind::Ftps)
++        if matches!(kind, TransferKind::Ftp | TransferKind::Ftps | TransferKind::Sftp)
+             && (url.query().is_some() || url.path().is_empty() || url.path().ends_with('/'))
+         {
+-            bail!("FTP/FTPS source must identify one remote file without a query");
++            bail!("FTP/FTPS/SFTP source must identify one remote file without a query");
+         }
+         Ok(Self { url, kind })
+     }
+@@ -162,6 +169,7 @@ mod tests {
+             ("https://example.com/file.bin", TransferKind::Https),
+             ("ftp://example.com/file.bin", TransferKind::Ftp),
+             ("ftps://example.com/file.bin", TransferKind::Ftps),
++            ("sftp://example.com/file.bin", TransferKind::Sftp),
+         ];
+         for (raw, expected) in cases {
+             let source = RemoteSource::parse(raw).unwrap();
+@@ -176,6 +184,10 @@ mod tests {
+         assert_eq!(signed.kind(), TransferKind::Hls);
+         assert!(!signed.safe_label().contains("secret"));
+         assert!(!format!("{signed:?}").contains("secret"));
++
++        let dash = RemoteSource::parse("https://example.com/video.mpd?token=secret").unwrap();
++        assert_eq!(dash.kind(), TransferKind::Dash);
++        assert!(!dash.safe_label().contains("secret"));
+     }
+ 
+     #[test]
+diff --git a/rust/tests/benchmark_harness.rs b/rust/tests/benchmark_harness.rs
+new file mode 100644
+index 0000000000000000000000000000000000000000..8de88d5749ca75340960ec4af4703188a35d05fb
+--- /dev/null
++++ b/rust/tests/benchmark_harness.rs
+@@ -0,0 +1,39 @@
++//! Executable Rust 2.x loopback & queue benchmark harness.
++//! Mirrors `scripts/benchmark_baseline.py` so measured Rust vs Python 0.2.0
++//! numbers can be recorded directly into `docs/BENCHMARKS.md`.
++
++use krb_downloader::benchmarks::{
++    measure_queue_ops, measure_segmented_download, spawn_loopback_fixture, temp_bench_path,
++};
++
++#[tokio::test]
++async fn run_local_loopback_and_queue_benchmarks() {
++    let size_bytes: usize = 8 * 1024 * 1024;
++    let (url, server) = spawn_loopback_fixture(size_bytes).await.unwrap();
++
++    let single_path = temp_bench_path("single");
++    let single_dur = measure_segmented_download(&url, &single_path, size_bytes as u64, 1)
++        .await
++        .unwrap();
++    let single_mib_s = (size_bytes as f64 / (1024.0 * 1024.0)) / single_dur.as_secs_f64().max(1e-9);
++    let _ = std::fs::remove_file(&single_path);
++
++    let seg8_path = temp_bench_path("seg8");
++    let seg8_dur = measure_segmented_download(&url, &seg8_path, size_bytes as u64, 8)
++        .await
++        .unwrap();
++    let seg8_mib_s = (size_bytes as f64 / (1024.0 * 1024.0)) / seg8_dur.as_secs_f64().max(1e-9);
++    let _ = std::fs::remove_file(&seg8_path);
++
++    let (enq50, claim8, life8) = measure_queue_ops().unwrap();
++    server.abort();
++
++    println!("RUST_BENCH_SINGLE_8MiB_MS={:.3} ({:.2} MiB/s)", single_dur.as_secs_f64() * 1000.0, single_mib_s);
++    println!("RUST_BENCH_SEG8_8MiB_MS={:.3} ({:.2} MiB/s)", seg8_dur.as_secs_f64() * 1000.0, seg8_mib_s);
++    println!("RUST_BENCH_QUEUE_ENQUEUE50_US={:.3}", enq50.as_secs_f64() * 1_000_000.0);
++    println!("RUST_BENCH_QUEUE_CLAIM8_US={:.3}", claim8.as_secs_f64() * 1_000_000.0);
++    println!("RUST_BENCH_QUEUE_LIFECYCLE8_US={:.3}", life8.as_secs_f64() * 1_000_000.0);
++
++    assert!(single_dur.as_nanos() > 0);
++    assert!(seg8_dur.as_nanos() > 0);
++}

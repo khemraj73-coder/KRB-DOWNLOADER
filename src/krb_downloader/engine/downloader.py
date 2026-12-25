@@ -155,8 +155,9 @@ def _open(url: str, headers: dict[str, str] | None = None, timeout: float = 30,
         **(headers or {}),
         "User-Agent": f"KRB-DOWNLOADER/{__version__}",
     }
-    request = urllib.request.Request(url, headers=merged)
-    return opener.open(request, timeout=timeout) if opener else urllib.request.urlopen(
+    # Scheme is restricted to HTTP/HTTPS by callers and SafeRedirectHandler.
+    request = urllib.request.Request(url, headers=merged)  # noqa: S310
+    return opener.open(request, timeout=timeout) if opener else urllib.request.urlopen(  # noqa: S310
         request, timeout=timeout
     )
 

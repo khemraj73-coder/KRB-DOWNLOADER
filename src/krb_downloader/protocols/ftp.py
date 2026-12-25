@@ -54,8 +54,10 @@ class FTPDownloader:
                 or len(remote_path) > 4096
                 or any(ord(char) < 32 or ord(char) == 127 for char in user + password)):
             raise DownloadError("FTP credentials or remote path exceed safe limits.")
-        client = (ftplib.FTP_TLS(context=ssl.create_default_context())
-                  if scheme == "ftps" else ftplib.FTP())
+        # FTPS enforces verified TLS and protected data channels; plain FTP
+        # reaches this line only when allow_plaintext=True was explicitly passed.
+        client = (ftplib.FTP_TLS(context=ssl.create_default_context())  # noqa: S321
+                  if scheme == "ftps" else ftplib.FTP())  # noqa: S321
         transferred = 0
         try:
             client.connect(parsed.hostname, port or 21, timeout=self.timeout)

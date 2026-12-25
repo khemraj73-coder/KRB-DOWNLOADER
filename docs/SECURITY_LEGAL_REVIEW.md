@@ -11,6 +11,7 @@ This document separates automated evidence from maintainer and qualified-reviewe
 - `.github/workflows/security.yml` runs CodeQL security-extended analysis and `pip-audit` against installed direct and transitive Python dependencies on pushes, pull requests, manual dispatch and a weekly schedule.
 - Browser extension tests assert Manifest V3, the minimal `contextMenus`/`storage` permissions, loopback-only host permission and no tab/webRequest page interception.
 - Existing tests cover redirect/header handling, FTP security, loopback origin/token controls, queue persistence and protocol input validation.
+- Local automated protocol, FTPS TLS certificate rejection, HLS encrypted/DRM/live/master refusal, loopback browser-handoff security, and query/credential URL history-exclusion checks pass via `scripts/verify_local_protocols.py` and `scripts/verify_python_migration_compat.py` (strictly local `127.0.0.1` fixtures; does not replace independent external server testing or manual browser/Windows review).
 
 ## Review scope and required evidence
 

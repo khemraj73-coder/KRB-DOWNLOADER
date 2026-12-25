@@ -15,7 +15,8 @@ MAX_SEGMENTS = 10_000
 
 
 def _request(url: str, timeout: float):
-    request = urllib.request.Request(url, headers={
+    # Callers restrict URLs to credential-free HTTP/HTTPS; SafeRedirectHandler enforces redirects.
+    request = urllib.request.Request(url, headers={  # noqa: S310
         "Accept-Encoding": "identity",
         "User-Agent": f"KRB-DOWNLOADER/{__version__}",
     })
