@@ -223,3 +223,12 @@ def test_patch_08_enforces_sha_pins_read_only_permissions_and_zero_git_push() ->
     assert uses_refs
     for ref in uses_refs:
         assert sha_ref.match(ref), f"Unpinned action in patch 08: {ref}"
+
+
+def test_patch_09_and_repo_workflows_directory_pass_verifier() -> None:
+    p09 = (PATCH_DIR / "09-sync-workflows-and-rust-ci-hardening.patch").read_text(encoding="utf-8")
+    assert "libx11-dev" in p09
+    assert "libgl1-mesa-dev" in p09
+    assert "HTTP_PROXY:" in p09
+    assert verifier.verify_workflow_directory(ROOT / ".github/workflows") == []
+

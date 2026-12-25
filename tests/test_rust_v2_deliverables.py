@@ -85,6 +85,7 @@ def test_milestones_0_to_4_patches_and_verified_ofl_font_present() -> None:
         "06-integration-bins-benchmarks-and-fuzz.patch",
         "07-compile-security-msrv-and-parity-fixes.patch",
         "08-rust-ci-verification-and-benchmark-gate.patch",
+        "09-sync-workflows-and-rust-ci-hardening.patch",
     ]
     for name in expected_patches:
         patch_file = PATCH_DIR / name
@@ -143,11 +144,11 @@ def test_milestones_1_to_3_preserve_security_and_legal_boundaries() -> None:
         assert "libtorrent" not in content
 
 
-def test_apply_all_script_refuses_non_rust_branch_and_lists_all_eight_patches(tmp_path: Path) -> None:
+def test_apply_all_script_refuses_non_rust_branch_and_lists_all_nine_patches(tmp_path: Path) -> None:
     script = PATCH_DIR / "apply_all_on_rust_branch.sh"
     assert script.is_file()
     script_text = script.read_text(encoding="utf-8")
-    for idx in range(1, 9):
+    for idx in range(1, 10):
         assert f"0{idx}-" in script_text
     git_bin = shutil.which("git")
     bash_bin = shutil.which("bash")
@@ -183,3 +184,25 @@ def test_patch_08_and_execution_runbook_present_and_safe() -> None:
     assert "UNVERIFIED" in runbook or "NOT MEASURED" in runbook
     assert "cargo generate-lockfile" in runbook
     assert "compare_benchmarks.py" in runbook
+
+
+def test_patch_09_fixes_rust_yml_linux_headers_and_syncs_hardened_workflows() -> None:
+    p09 = (PATCH_DIR / "09-sync-workflows-and-rust-ci-hardening.patch").read_text(encoding="utf-8")
+    assert ".github/workflows/rust.yml" in p09
+    for pkg in ("libx11-dev", "libxcursor-dev", "libxrandr-dev", "libxi-dev", "libgl1-mesa-dev"):
+        assert pkg in p09
+    assert "HTTP_PROXY:" in p09
+    for wf in (".github/workflows/ci.yml", ".github/workflows/release.yml", ".github/workflows/security.yml"):
+        assert wf in p09
+
+
+def test_pr_and_issue_templates_include_verification_and_privacy_guidance() -> None:
+    pr_tpl = (ROOT / ".github/PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
+    assert "check_workflows.py" in pr_tpl
+    assert "check_parity_matrix.py" in pr_tpl
+    assert "verify_local_protocols.py" in pr_tpl
+    bug_tpl = (ROOT / ".github/ISSUE_TEMPLATE/bug_report.yml").read_text(encoding="utf-8")
+    assert "signed URLs" in bug_tpl
+    assert "privacy" in bug_tpl.lower()
+    feat_tpl = (ROOT / ".github/ISSUE_TEMPLATE/feature_request.yml").read_text(encoding="utf-8")
+    assert "licence" in feat_tpl.lower() or "license" in feat_tpl.lower()

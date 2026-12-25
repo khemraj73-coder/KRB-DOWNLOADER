@@ -3,19 +3,19 @@
 
 # Rust 2.x Execution & Verification Runbook (Step 4)
 
-This runbook is the exact, deterministic operating procedure for applying prepared patches `01`–`08` onto `rust-v2-rewrite`, resolving the stale `rust/Cargo.lock`, running every Rust verification gate (`fmt`, `clippy`, `test`, CLI smoke, `cargo audit`, `cargo deny`, fuzz compile, Windows installer), and capturing honest same-machine Rust 2.x benchmark measurements against the Python `0.2.0` baseline.
+This runbook is the exact, deterministic operating procedure for applying prepared patches `01`–`09` onto `rust-v2-rewrite`, resolving the stale `rust/Cargo.lock`, running every Rust verification gate (`fmt`, `clippy`, `test`, CLI smoke, `cargo audit`, `cargo deny`, fuzz compile, Windows installer), and capturing honest same-machine Rust 2.x benchmark measurements against the Python `0.2.0` baseline.
 
 ---
 
-## 1. Honest Verification Status (As of 2026-12-24)
+## 1. Honest Verification Status (As of 2026-12-25)
 
 No Rust toolchain (`rustc`/`cargo`) is present in this Arena sandbox, and outbound network access to `crates.io` is blocked. Accordingly, **no Rust compilation, lint, test, audit, or Rust benchmark result has been fabricated or claimed as passing.**
 
 | Verification Gate | Status | Evidence / Notes |
 |---|---|---|
-| Sequential patch application `01`–`08` onto `rust-v2-rewrite@8ce63c8` | **VERIFIED (clean-room)** | `scripts/verify_rust_patches.py --repo-root . --base-ref FETCH_HEAD` applies `01..08` + `cargo-deny.toml` cleanly with zero errors |
+| Sequential patch application `01`–`09` onto `rust-v2-rewrite@8ce63c8` | **VERIFIED (clean-room)** | `scripts/verify_rust_patches.py --repo-root . --base-ref origin/rust-v2-rewrite` applies `01..09` + `cargo-deny.toml` cleanly, verifies all 43 Rust files, and validates all 7 `.github/workflows/*.yml` files with 0 policy errors |
 | Static Rust syntax, balanced delimiters, MSRV `1.85.1`, struct literals, cross-module symbols, upstream crate APIs (`russh`, `russh-sftp`, `suppaftp`, `rustls`, `quick-xml`, `keyring`, `egui`, `rustybuzz`, `windows-sys`) | **VERIFIED (static)** | Audited against upstream source on `api.github.com` |
-| Workflow hygiene (SHA-pinned `uses:`, `permissions: contents: read`, `timeout-minutes`, zero `git push`) | **VERIFIED (static)** | Validated via `scripts/check_workflows.py` & `scripts/verify_rust_patches.py` |
+| Workflow hygiene across all 7 workflows (`ci.yml`, `release.yml`, `security.yml`, `rust.yml`, `rust-release.yml`, `windows-installer.yml`, `rust-verify.yml`) | **VERIFIED (static)** | Validated via `scripts/check_workflows.py` & `scripts/verify_rust_patches.py` (0 policy errors after Patch `09`) |
 | Python `0.2.0` baseline measurements | **VERIFIED (measured)** | `docs/BENCHMARKS.md` (Linux x86_64, Python `3.12.3`) |
 | `cargo generate-lockfile` & refreshed `rust/Cargo.lock` | **UNVERIFIED** | Existing `rust/Cargo.lock` on `8ce63c8` is stale after patches `01..07`; guaranteed to fail `--locked` until regenerated |
 | `cargo fmt --all -- --check` | **UNVERIFIED** | Requires Rust `1.85.1+` with `rustfmt` |
@@ -33,14 +33,14 @@ No Rust toolchain (`rustc`/`cargo`) is present in this Arena sandbox, and outbou
 ## 2. Pre-Flight Preconditions
 
 1. **Keep `main` untouched as the stable Python `0.2.0` release and rollback path.**
-2. Ensure `scripts/benchmark_baseline.py` and `scripts/compare_benchmarks.py` (from PR #3 on `main`) are present in your checkout before running same-machine benchmark comparison.
+2. Patch `09-sync-workflows-and-rust-ci-hardening.patch` already syncs the hardened CI/security/release workflows and verification scripts onto `rust-v2-rewrite`, so `scripts/benchmark_baseline.py`, `scripts/compare_benchmarks.py`, `scripts/check_workflows.py`, and `scripts/check_parity_matrix.py` are present immediately after applying `01..09`.
 3. Explicitly switch to `rust-v2-rewrite` on a clean working tree:
    ```bash
    git fetch origin
    git checkout rust-v2-rewrite
    git pull --ff-only origin rust-v2-rewrite
    ```
-4. Confirm Rust `1.85.1+` (MSRV target: `1.85.1`) and OS build headers (Linux only — pure-Rust stack requires **no** `libssl-dev`, **no** `libdbus-1-dev`, **no** `libappindicator3-dev`, and **no** `libgtk-3-dev`):
+4. Confirm Rust `1.85.1+` (MSRV target: `1.85.1`) and OS build headers (Linux only — pure-Rust stack requires **no** `libssl-dev`, **no** `libdbus-1-dev`, **no** `libappindicator3-dev`, and **no** `libgtk-3-dev`; also installed automatically in `rust.yml` and `rust-verify.yml` after patches `08` and `09`):
    ```bash
    rustc --version   # must be >= 1.85.1
    cargo --version
@@ -51,7 +51,7 @@ No Rust toolchain (`rustc`/`cargo`) is present in this Arena sandbox, and outbou
 
 ---
 
-## 3. Applying Patches `01`–`08`
+## 3. Applying Patches `01`–`09`
 
 Always run dry-run verification first, then apply:
 
@@ -59,7 +59,7 @@ Always run dry-run verification first, then apply:
 # Dry-run check (refuses to run unless current branch is rust-v2-rewrite)
 ./docs/rust-v2-patches/apply_all_on_rust_branch.sh --dry-run
 
-# Apply patches 01..08 and install rust/deny.toml
+# Apply patches 01..09 and install rust/deny.toml
 ./docs/rust-v2-patches/apply_all_on_rust_branch.sh --apply
 ```
 
@@ -69,7 +69,7 @@ Alternatively, use the 1-command stdlib gate runner `scripts/run_rust_v2_gates.p
 # Inspect environment & planned gates safely without modifying anything
 python3 scripts/run_rust_v2_gates.py --dry-run
 
-# On rust-v2-rewrite with Rust 1.85.1+: apply 01..08, regenerate Cargo.lock, run fmt/clippy/test/smoke/audit/deny/fuzz/benchmarks
+# On rust-v2-rewrite with Rust 1.85.1+: apply 01..09, regenerate Cargo.lock, run fmt/clippy/test/smoke/audit/deny/fuzz/benchmarks
 python3 scripts/run_rust_v2_gates.py --apply-patches --out-json rust-v2-report.json --out-md rust-v2-report.md
 ```
 
@@ -96,7 +96,7 @@ Commit the applied patches, refreshed `rust/Cargo.lock`, and any `rustfmt` adjus
 ### Path B — GitHub Actions Read-Only Bootstrap (No Local Rust Toolchain)
 
 1. Ensure `scripts/benchmark_baseline.py` and `scripts/compare_benchmarks.py` exist on the checked-out branch (for same-machine benchmark comparison).
-2. Commit and push the applied `01..08` patches onto `rust-v2-rewrite`.
+2. Commit and push the applied `01..09` patches onto `rust-v2-rewrite`.
 3. In GitHub Actions, run workflow **`Rust 2.x Verification & Benchmark Gate`** (`rust-verify.yml`) via **Run workflow** with **`bootstrap_lockfile_and_fmt = true`**.
    - This job has `permissions: contents: read` and **never runs `git push`**.
    - It generates `rust/Cargo.lock` and `rustfmt.patch` inside the ephemeral runner and uploads artifact `rust-bootstrap-lockfile-and-fmt`.
