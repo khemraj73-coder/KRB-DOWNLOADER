@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Safely apply ALL prepared KRB DOWNLOADER Rust 2.x patches (Milestones 0-4 + compile/MSRV/security fixes + CI verification & benchmark gate)
+# Safely apply ALL prepared KRB DOWNLOADER Rust 2.x patches (Milestones 0-4 + compile/MSRV/security fixes + CI verification/benchmark gate + workflow sync & Linux X11 headers)
 # onto branch `rust-v2-rewrite`.
 #
 # Usage:
 #   ./docs/rust-v2-patches/apply_all_on_rust_branch.sh            # Dry-run check only (default)
-#   ./docs/rust-v2-patches/apply_all_on_rust_branch.sh --apply    # Apply patches 01..08 + cargo-deny.toml
+#   ./docs/rust-v2-patches/apply_all_on_rust_branch.sh --apply    # Apply patches 01..09 + cargo-deny.toml
 
 set -euo pipefail
 
@@ -42,6 +42,7 @@ PATCHES=(
   "$SCRIPT_DIR/06-integration-bins-benchmarks-and-fuzz.patch"
   "$SCRIPT_DIR/07-compile-security-msrv-and-parity-fixes.patch"
   "$SCRIPT_DIR/08-rust-ci-verification-and-benchmark-gate.patch"
+  "$SCRIPT_DIR/09-sync-workflows-and-rust-ci-hardening.patch"
 )
 DENY_SRC="$SCRIPT_DIR/cargo-deny.toml"
 DENY_DST="rust/deny.toml"
@@ -55,11 +56,12 @@ done
 echo "  OK: $(basename "$DENY_SRC") -> $DENY_DST"
 echo "  OK: rust/Cargo.toml dependencies & default-run (applied by patch 07)"
 echo "  OK: .github/workflows/rust-verify.yml CI verification & benchmark gate (applied by patch 08)"
+echo "  OK: .github/workflows/rust.yml Linux X11/OpenGL headers & synced hardened CI/release/security workflows (applied by patch 09)"
 echo "  REF: $(basename "$ADDITIONS")"
 
 if [[ "$MODE" == "dry-run" ]]; then
   echo ""
-  echo "Dry-run check succeeded for all 8 patches (Milestones 0-4 + compile/security/MSRV fixes + CI verification/benchmark gate). Re-run with --apply to apply onto '$CURRENT_BRANCH'."
+  echo "Dry-run check succeeded for all 9 patches (Milestones 0-4 + compile/security/MSRV fixes + CI verification/benchmark gate + workflow sync & Linux X11 headers). Re-run with --apply to apply onto '$CURRENT_BRANCH'."
   exit 0
 fi
 
@@ -69,7 +71,7 @@ done
 cp "$DENY_SRC" "$DENY_DST"
 
 echo ""
-echo "Applied all 8 patches and rust/deny.toml successfully onto '$CURRENT_BRANCH'."
+echo "Applied all 9 patches and rust/deny.toml successfully onto '$CURRENT_BRANCH'."
 echo "Next Step 4 verification steps (requires Rust 1.85.1+):"
 echo "  Option A (local Rust 1.85.1+ checkout):"
 echo "    1. cd rust && cargo generate-lockfile && cargo fmt --all"

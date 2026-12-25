@@ -232,7 +232,7 @@ def run_rust_v2_gates(
                 status="SKIPPED",
                 returncode=None,
                 duration_s=0.0,
-                summary="Run with --apply-patches on 'rust-v2-rewrite' to apply 01..08.",
+                summary="Run with --apply-patches on 'rust-v2-rewrite' to apply 01..09.",
             )
         )
 
@@ -284,7 +284,7 @@ def run_rust_v2_gates(
             "rustc/cargo unavailable in this environment (UNVERIFIED / NOT MEASURED)."
             if not has_rust
             else (
-                "Patched rust/Cargo.toml not found at target directory (apply 01..08 on rust-v2-rewrite first)."
+                "Patched rust/Cargo.toml not found at target directory (apply 01..09 on rust-v2-rewrite first)."
                 if not (target_rust_dir / "Cargo.toml").is_file()
                 else "Rust toolchain below MSRV 1.85.1."
             )
@@ -543,7 +543,7 @@ def main() -> int:
     parser.add_argument("--repo-root", type=Path, default=ROOT)
     parser.add_argument("--rust-dir", type=Path, default=None)
     parser.add_argument("--dry-run", action="store_true", help="Inspect environment and plan without executing Rust gates.")
-    parser.add_argument("--apply-patches", action="store_true", help="Safely apply patches 01..08 on rust-v2-rewrite.")
+    parser.add_argument("--apply-patches", action="store_true", help="Safely apply patches 01..09 on rust-v2-rewrite.")
     parser.add_argument("--skip-benchmarks", action="store_true")
     parser.add_argument("--skip-fuzz", action="store_true")
     parser.add_argument("--skip-windows-installer", action="store_true")

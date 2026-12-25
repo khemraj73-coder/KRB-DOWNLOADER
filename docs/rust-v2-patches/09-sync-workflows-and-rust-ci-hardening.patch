@@ -1,0 +1,3017 @@
+Subject: [PATCH 09/09] Sync hardened Python CI/security/release workflows and fix rust.yml Linux X11/OpenGL build headers
+
+Fixes two verified CI defects on rust-v2-rewrite@8ce63c8:
+1. Adds Linux X11/OpenGL build header installation (pkg-config, libx11-dev, libxcursor-dev,
+   libxrandr-dev, libxi-dev, libgl1-mesa-dev) and hermetic proxy env clearing to
+   .github/workflows/rust.yml so eframe/egui compiles and tests cleanly on ubuntu-latest.
+2. Syncs the hardened SHA-pinned, least-privilege, timeout-enforced ci.yml, release.yml,
+   security.yml, and dependabot.yml from main (8229b2f2), together with CITATION.cff,
+   THIRD_PARTY_NOTICES.md, pyproject.toml, aligned 0.2.0 metadata, the 3 audited
+   # noqa inline annotations, verification scripts, and docs/RUST_PARITY_MATRIX.md,
+   eliminating all 23 workflow-policy errors across ci.yml, release.yml, and security.yml.
+
+diff --git a/.github/dependabot.yml b/.github/dependabot.yml
+new file mode 100644
+index 0000000..fe8d078
+--- /dev/null
++++ b/.github/dependabot.yml
+@@ -0,0 +1,35 @@
++version: 2
++updates:
++  - package-ecosystem: "pip"
++    directory: "/"
++    schedule:
++      interval: "weekly"
++      day: "monday"
++      time: "04:00"
++    open-pull-requests-limit: 5
++    labels:
++      - "dependencies"
++      - "python"
++    groups:
++      dev-and-build:
++        patterns:
++          - "pytest*"
++          - "ruff*"
++          - "cx-Freeze*"
++          - "wheel*"
++          - "setuptools*"
++      gui-runtime:
++        patterns:
++          - "customtkinter*"
++          - "darkdetect*"
++
++  - package-ecosystem: "github-actions"
++    directory: "/"
++    schedule:
++      interval: "weekly"
++      day: "monday"
++      time: "04:30"
++    open-pull-requests-limit: 5
++    labels:
++      - "dependencies"
++      - "ci"
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index d720d03..86bae41 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -4,52 +4,136 @@ on:
+   pull_request:
+ concurrency:
+   group: ${{ github.workflow }}-${{ github.ref }}
+-  cancel-in-progress: false
++  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
++permissions:
++  contents: read
+ 
+ jobs:
+   test:
+     runs-on: ubuntu-latest
++    timeout-minutes: 15
+     strategy:
+       fail-fast: false
+       matrix:
+         python-version: ["3.12", "3.13", "3.14", "3.15"]
+     steps:
+-      - uses: actions/checkout@v7
+-      - uses: actions/setup-python@v7
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+         with:
+           python-version: ${{ matrix.python-version }}
+-      - run: python -m pip install -e ".[dev,gui]"
++      - name: Install package and verify dependencies
++        run: |
++          python -m pip install --upgrade pip
++          python -m pip install -e ".[dev,gui]"
++          python -m pip check
+       - run: python -m pytest
+       - run: python -m ruff check .
+       - run: python scripts/check_licenses.py
+       - run: python scripts/check_docs.py
++      - run: python scripts/check_workflows.py
++      - run: python scripts/check_parity_matrix.py
++      - name: Validate browser extension JavaScript syntax
++        run: |
++          node --check browser-extension/background.js
++          node --check browser-extension/options.js
++      - name: Verify CLI entry point
++        run: |
++          python -m krb_downloader --version
++          python -m krb_downloader --help
++
++  headless-install:
++    runs-on: ubuntu-latest
++    timeout-minutes: 15
++    steps:
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
++        with:
++          python-version: "3.12"
++      - name: Verify zero-dependency headless CLI, engine and wheel build
++        run: |
++          python -m pip install --upgrade pip "setuptools>=77" wheel
++          python -m pip install --no-deps .
++          python -c "import importlib.util; assert importlib.util.find_spec('customtkinter') is None, 'customtkinter must not be installed in headless job'"
++          python -c "import krb_downloader.cli, krb_downloader.engine.downloader, krb_downloader.engine.manager, krb_downloader.protocols.ftp, krb_downloader.protocols.hls, krb_downloader.integrations.loopback"
++          krb-downloader --version
++          krb-downloader --help
++          python -m pip wheel --no-deps --no-build-isolation . -w dist
+ 
+   windows-build:
+     runs-on: windows-latest
++    timeout-minutes: 30
+     steps:
+-      - uses: actions/checkout@v7
+-      - uses: actions/setup-python@v7
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+         with:
+           python-version: "3.12"
+-      - run: python -m pip install -e ".[dev,gui,build]"
+-      - run: python -m pytest
++      - name: Install package and verify dependencies
++        run: |
++          python -m pip install --upgrade pip
++          python -m pip install -e ".[dev,gui,build]"
++          python -m pip check
++      - name: Run Windows pytest suite
++        shell: pwsh
++        run: |
++          $output = python -m pytest -v --tb=short 2>&1 | Out-String
++          Write-Host $output
++          if ($LASTEXITCODE -ne 0) {
++            $lines = ($output -split "`r?`n" | Where-Object { $_ -match "FAILED|ERROR|AssertionError|Error:" }) -join " | "
++            if (-not $lines) { $lines = ($output -split "`r?`n" | Select-Object -Last 8) -join " | " }
++            Write-Output "::error::Windows pytest failed: $($lines.Substring(0, [Math]::Min(600, $lines.Length)))"
++            exit $LASTEXITCODE
++          }
+       - run: python -m ruff check .
+       - run: python scripts/check_licenses.py
+       - run: python scripts/check_docs.py
++      - run: python scripts/check_workflows.py
++      - run: python -m krb_downloader --version
++      - run: python -m krb_downloader --help
+       - run: python freeze.py build_exe
++      - name: Verify bundled resources and generate dependency inventory
++        shell: pwsh
++        run: |
++          $required = @(
++            "build\KRB-DOWNLOADER\KRB DOWNLOADER.exe",
++            "build\KRB-DOWNLOADER\lib\krb_downloader\locales\en.json",
++            "build\KRB-DOWNLOADER\lib\krb_downloader\locales\ne.json",
++            "build\KRB-DOWNLOADER\lib\krb_downloader\locales\hi.json",
++            "build\KRB-DOWNLOADER\lib\krb_downloader\themes\dark.json",
++            "build\KRB-DOWNLOADER\lib\krb_downloader\themes\light.json"
++          )
++          foreach ($item in $required) {
++            if (-not (Test-Path $item)) {
++              throw "Missing required bundled resource: $item"
++            }
++          }
++          python scripts/audit_dependencies.py --strict-licenses --output Output/dependency-inventory.json
+       - run: choco install innosetup --yes --no-progress
+       - name: Export application version
+         run: python -c "from krb_downloader._meta import __version__; print('KRB_APP_VERSION=' + __version__)" >> $env:GITHUB_ENV
+       - run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\krb_downloader.iss'
+-      - name: Generate installer checksum
++      - name: Verify installer and generate checksum manifest
+         shell: pwsh
+         run: |
+-          $hash = (Get-FileHash Output\KRB-DOWNLOADER-Setup.exe -Algorithm SHA256).Hash.ToLower()
++          $installer = "Output\KRB-DOWNLOADER-Setup.exe"
++          if (-not (Test-Path $installer)) {
++            throw "Expected installer was not produced: $installer"
++          }
++          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
+           "$hash  KRB-DOWNLOADER-Setup.exe" | Set-Content -Encoding ascii Output\SHA256SUMS.txt
+-      - uses: actions/upload-artifact@v6
++          $verified = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
++          $recorded = (Get-Content Output\SHA256SUMS.txt -Raw).Split(" ")[0].Trim().ToLower()
++          if ($verified -ne $recorded) {
++            throw "Generated checksum manifest does not match installer SHA-256."
++          }
++          $size = (Get-Item $installer).Length
++          "Verified installer: KRB-DOWNLOADER-Setup.exe ($size bytes)`nSHA-256: $hash" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
++      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+         with:
+           name: KRB-DOWNLOADER-Windows-CI
++          if-no-files-found: error
++          retention-days: 14
+           path: |
+             build/KRB-DOWNLOADER/**
+             Output/KRB-DOWNLOADER-Setup.exe
+             Output/SHA256SUMS.txt
++            Output/dependency-inventory.json
+diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
+index b95f852..816fb1a 100644
+--- a/.github/workflows/release.yml
++++ b/.github/workflows/release.yml
+@@ -1,6 +1,9 @@
+ name: Windows release
+ permissions:
+   contents: write
++concurrency:
++  group: release-${{ github.ref }}
++  cancel-in-progress: false
+ on:
+   push:
+     tags: ["v*"]
+@@ -8,37 +11,87 @@ on:
+ jobs:
+   build:
+     runs-on: windows-latest
++    timeout-minutes: 30
+     steps:
+-      - uses: actions/checkout@v7
+-      - uses: actions/setup-python@v7
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+         with:
+           python-version: "3.12"
+-      - run: python -m pip install -e ".[dev,gui,build]"
++      - name: Install package and verify dependencies
++        run: |
++          python -m pip install --upgrade pip
++          python -m pip install -e ".[dev,gui,build]"
++          python -m pip check
++      - name: Verify tag matches application version
++        if: startsWith(github.ref, 'refs/tags/')
++        shell: pwsh
++        run: |
++          $appVersion = python -c "from krb_downloader._meta import __version__; print(__version__)"
++          $expectedTag = "v$appVersion"
++          if ($env:GITHUB_REF_NAME -ne $expectedTag) {
++            throw "Release tag '$env:GITHUB_REF_NAME' does not match application version '$expectedTag'."
++          }
+       - run: python -m pytest
+       - run: python -m ruff check .
+       - run: python scripts/check_licenses.py
+       - run: python scripts/check_docs.py
++      - run: python scripts/check_workflows.py
++      - run: python -m krb_downloader --version
++      - run: python -m krb_downloader --help
+       - run: python freeze.py build_exe
++      - name: Verify bundled resources and generate dependency inventory
++        shell: pwsh
++        run: |
++          $required = @(
++            "build\KRB-DOWNLOADER\KRB DOWNLOADER.exe",
++            "build\KRB-DOWNLOADER\lib\krb_downloader\locales\en.json",
++            "build\KRB-DOWNLOADER\lib\krb_downloader\locales\ne.json",
++            "build\KRB-DOWNLOADER\lib\krb_downloader\locales\hi.json",
++            "build\KRB-DOWNLOADER\lib\krb_downloader\themes\dark.json",
++            "build\KRB-DOWNLOADER\lib\krb_downloader\themes\light.json"
++          )
++          foreach ($item in $required) {
++            if (-not (Test-Path $item)) {
++              throw "Missing required bundled resource: $item"
++            }
++          }
++          python scripts/audit_dependencies.py --strict-licenses --output Output/dependency-inventory.json
+       - run: choco install innosetup --yes --no-progress
+       - name: Export application version
+         run: python -c "from krb_downloader._meta import __version__; print('KRB_APP_VERSION=' + __version__)" >> $env:GITHUB_ENV
+       - run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\krb_downloader.iss'
+-      - name: Generate installer checksum
++      - name: Verify installer and generate checksum manifest
+         shell: pwsh
+         run: |
+-          $hash = (Get-FileHash Output\KRB-DOWNLOADER-Setup.exe -Algorithm SHA256).Hash.ToLower()
++          $installer = "Output\KRB-DOWNLOADER-Setup.exe"
++          if (-not (Test-Path $installer)) {
++            throw "Expected installer was not produced: $installer"
++          }
++          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
+           "$hash  KRB-DOWNLOADER-Setup.exe" | Set-Content -Encoding ascii Output\SHA256SUMS.txt
+-      - uses: actions/upload-artifact@v6
++          $verified = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
++          $recorded = (Get-Content Output\SHA256SUMS.txt -Raw).Split(" ")[0].Trim().ToLower()
++          if ($verified -ne $recorded) {
++            throw "Generated checksum manifest does not match installer SHA-256."
++          }
++          $size = (Get-Item $installer).Length
++          "Verified installer: KRB-DOWNLOADER-Setup.exe ($size bytes)`nSHA-256: $hash" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
++      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+         with:
+           name: KRB-DOWNLOADER-Windows
++          if-no-files-found: error
++          retention-days: 90
+           path: |
+             build/KRB-DOWNLOADER/**
+             Output/KRB-DOWNLOADER-Setup.exe
+             Output/SHA256SUMS.txt
+-      - uses: softprops/action-gh-release@v2
++            Output/dependency-inventory.json
++      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
+         if: startsWith(github.ref, 'refs/tags/')
+         with:
+           generate_release_notes: true
++          fail_on_unmatched_files: true
+           files: |
+             Output/KRB-DOWNLOADER-Setup.exe
+             Output/SHA256SUMS.txt
++            Output/dependency-inventory.json
+diff --git a/.github/workflows/rust.yml b/.github/workflows/rust.yml
+index c0c90d2..c010813 100644
+--- a/.github/workflows/rust.yml
++++ b/.github/workflows/rust.yml
+@@ -43,6 +43,11 @@ jobs:
+         with:
+           toolchain: "1.85.1"
+           components: rustfmt, clippy
++      - name: Install pure-Rust X11/OpenGL build headers (Linux only)
++        if: runner.os == 'Linux'
++        run: |
++          sudo apt-get update
++          sudo apt-get install -y --no-install-recommends pkg-config libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev
+       - uses: Swatinem/rust-cache@f13886b937689c021905a6b90929199931d60db1 # v2.8.1
+         with:
+           workspaces: rust -> rust
+@@ -51,12 +56,26 @@ jobs:
+         run: cargo fmt --all -- --check
+       - name: Test
+         working-directory: rust
++        env:
++          HTTP_PROXY: ""
++          HTTPS_PROXY: ""
++          ALL_PROXY: ""
++          http_proxy: ""
++          https_proxy: ""
++          all_proxy: ""
+         run: cargo test --locked --all-targets
+       - name: Clippy
+         working-directory: rust
+         run: cargo clippy --locked --all-targets -- -D warnings
+       - name: Release build
+         working-directory: rust
++        env:
++          HTTP_PROXY: ""
++          HTTPS_PROXY: ""
++          ALL_PROXY: ""
++          http_proxy: ""
++          https_proxy: ""
++          all_proxy: ""
+         run: cargo build --locked --release
+ 
+   security-audit:
+diff --git a/.github/workflows/security.yml b/.github/workflows/security.yml
+index 4d4998f..e78b6ab 100644
+--- a/.github/workflows/security.yml
++++ b/.github/workflows/security.yml
+@@ -5,32 +5,76 @@ on:
+   schedule:
+     - cron: "23 4 * * 1"
+   workflow_dispatch:
++concurrency:
++  group: security-${{ github.ref }}
++  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+ permissions:
+   contents: read
+-  security-events: write
+-  actions: read
++
+ jobs:
+   codeql:
+     name: CodeQL static analysis
+     runs-on: ubuntu-latest
++    timeout-minutes: 20
++    permissions:
++      contents: read
++      security-events: write
++      actions: read
+     steps:
+-      - uses: actions/checkout@v7
+-      - uses: github/codeql-action/init@v4
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+         with:
+           languages: python
+           queries: security-extended
+-      - uses: github/codeql-action/analyze@v4
++      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
++        with:
++          category: "/language:python"
++
+   dependency-audit:
+-    name: Python dependency vulnerability audit
++    name: Python dependency vulnerability and licence audit
+     runs-on: ubuntu-latest
++    timeout-minutes: 15
++    permissions:
++      contents: read
+     steps:
+-      - uses: actions/checkout@v7
+-      - uses: actions/setup-python@v7
++      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
++      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+         with:
+           python-version: "3.12"
+       - name: Install project and audit tool
+         run: |
+-          python -m pip install --upgrade pip pip-audit
++          python -m pip install --upgrade pip setuptools pip-audit
+           python -m pip install -e ".[dev,gui,build]"
++          python -m pip check
++      - name: Static security linting (Ruff Bandit rules)
++        run: python -m ruff check --select S .
++      - name: Validate dependency notices and workflow security policy
++        run: |
++          python scripts/check_licenses.py
++          python scripts/check_workflows.py
+       - name: Audit installed direct and transitive dependencies
+-        run: python -m pip_audit
++        shell: bash
++        run: |
++          mkdir -p Output
++          set +e
++          python -m pip_audit --skip-editable --desc > Output/pip-audit.log 2>&1
++          rc=$?
++          cat Output/pip-audit.log
++          if [ "$rc" -ne 0 ]; then
++            first_lines=$(head -n 15 Output/pip-audit.log | tr -cd '\11\12\15\40-\176' | tr '\r\n' '  ' | cut -c1-600)
++            echo "::error::pip-audit exit $rc :: $first_lines"
++            exit "$rc"
++          fi
++          python -m pip_audit --skip-editable --desc --format=markdown >> "$GITHUB_STEP_SUMMARY"
++          python -m pip_audit --skip-editable --format=cyclonedx-json --output Output/sbom.cdx.json
++      - name: Generate dependency and licence inventory
++        run: python scripts/audit_dependencies.py --strict-licenses --output Output/dependency-inventory.json
++      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
++        if: always()
++        with:
++          name: KRB-DOWNLOADER-Dependency-Inventory
++          if-no-files-found: error
++          retention-days: 30
++          path: |
++            Output/dependency-inventory.json
++            Output/sbom.cdx.json
+diff --git a/CITATION.cff b/CITATION.cff
+index 130d21b..1a9344b 100644
+--- a/CITATION.cff
++++ b/CITATION.cff
+@@ -5,5 +5,5 @@ authors:
+   - family-names: Bhattarai
+     given-names: Khemraj
+     email: Khemraj73@gmail.com
+-version: 0.1.0
++version: 0.2.0
+ license: MIT
+diff --git a/THIRD_PARTY_NOTICES.md b/THIRD_PARTY_NOTICES.md
+index 9c0cfae..9c54b6e 100644
+--- a/THIRD_PARTY_NOTICES.md
++++ b/THIRD_PARTY_NOTICES.md
+@@ -1,15 +1,38 @@
+ # Third-party notices
+ 
+-The core engine uses only the Python standard library (PSF License). CustomTkinter and darkdetect are optional GUI runtime dependencies; cx_Freeze is build-only. Development/build dependencies are not part of the source-only CLI install.
++The core engine and CLI use only the Python standard library (PSF License) and have zero third-party runtime dependencies. CustomTkinter, darkdetect and packaging are optional GUI runtime dependencies; cx-Freeze, wheel and setuptools are build-only. Development and CI audit dependencies are not part of the source-only CLI install.
++
++## Python packages
+ 
+ | Component | Licence | Source | Purpose |
+ |---|---|---|---|
+ | Python standard library | PSF | https://docs.python.org/3/license.html | HTTP, threading, JSON, SQLite, CLI |
+-| pytest | MIT | https://github.com/pytest-dev/pytest | Test runner (development only) |
+-| Ruff | MIT | https://github.com/astral-sh/ruff | Linting (development only) |
+-| setuptools | MIT | https://github.com/pypa/setuptools | Build backend |
+-| CustomTkinter | MIT | https://github.com/TomSchimansky/CustomTkinter | Optional desktop UI |
++| CustomTkinter | MIT | https://github.com/TomSchimansky/CustomTkinter | Optional desktop UI (6.0.0 metadata also carries CC0-1.0 public-domain dedication) |
+ | darkdetect | BSD-3-Clause | https://github.com/albertosottile/darkdetect | Optional GUI appearance detection dependency |
+-| cx-Freeze | PSF | https://github.com/marcelotduarte/cx_Freeze | Windows application packaging (build only) |
++| packaging | Apache-2.0 OR BSD-2-Clause | https://github.com/pypa/packaging | Transitive GUI runtime and build metadata helper |
++| cx-Freeze | PSF | https://github.com/marcelotduarte/cx_Freeze | Windows application packaging (build only; pulls in freeze-core MIT, packaging, and Windows build tools lief Apache-2.0, striprtf BSD-3-Clause, python-msilib, and cabarchive LGPL-2.1-or-later — none of these build-only tools are bundled into `KRB DOWNLOADER.exe` or the Inno Setup installer) |
++| freeze-core | MIT | https://github.com/marcelotduarte/freeze-core | Transitive cx-Freeze build backend (build only) |
++| wheel | MIT | https://github.com/pypa/wheel | Build-time wheel packaging helper (build only) |
++| setuptools | MIT | https://github.com/pypa/setuptools | Build backend (build only) |
++| pytest | MIT | https://github.com/pytest-dev/pytest | Test runner (development only; transitive: iniconfig MIT, pluggy MIT, Pygments BSD-2-Clause) |
++| iniconfig | MIT | https://github.com/pytest-dev/iniconfig | Transitive pytest configuration parser (development only) |
++| pluggy | MIT | https://github.com/pytest-dev/pluggy | Transitive pytest plugin manager (development only) |
++| Pygments | BSD-2-Clause | https://github.com/pygments/pygments | Transitive pytest syntax highlighter (development only) |
++| Ruff | MIT | https://github.com/astral-sh/ruff | Linting and security static rules (development only) |
++| pip-audit | Apache-2.0 | https://github.com/pypa/pip-audit | CI dependency vulnerability audit (CI only, never bundled) |
++
++## CI and release automation actions
++
++GitHub Actions used in `.github/workflows/` are pinned to immutable commit SHAs and are not bundled in distributed executables:
++
++| Component | Licence | Source | Purpose |
++|---|---|---|---|
++| actions/checkout | MIT | https://github.com/actions/checkout | Repository checkout in CI/release/security workflows |
++| actions/setup-python | MIT | https://github.com/actions/setup-python | Python runtime setup in CI/release/security workflows |
++| actions/upload-artifact | MIT | https://github.com/actions/upload-artifact | Build, installer, checksum and dependency-inventory artifact upload |
++| github/codeql-action | MIT | https://github.com/github/codeql-action | CodeQL security-extended static analysis (CI only) |
++| softprops/action-gh-release | MIT | https://github.com/softprops/action-gh-release | GitHub Release asset publishing with digest verification (release only) |
++
++## Policy
+ 
+-Future runtime dependencies, fonts and icon sets must use MIT, BSD, Apache-2.0, PSF, ISC or OFL licences and be listed here. CI checks declared dependency notices; transitive and bundled assets still need human review.
++Future runtime dependencies, fonts and icon sets must use MIT, BSD, Apache-2.0, PSF, ISC, OFL or CC0-1.0 licences, must not introduce GPL/LGPL bundles, and must be listed here. CI and release workflows run `scripts/check_licenses.py` and `scripts/audit_dependencies.py` to verify declared and installed dependency notices; bundled Windows installer contents and transitive licences still require human release-gate review.
+diff --git a/browser-extension/manifest.firefox.json b/browser-extension/manifest.firefox.json
+index 70e297a..72f0151 100644
+--- a/browser-extension/manifest.firefox.json
++++ b/browser-extension/manifest.firefox.json
+@@ -1,7 +1,7 @@
+ {
+   "manifest_version": 3,
+   "name": "KRB DOWNLOADER — Link Handoff",
+-  "version": "0.1.0",
++  "version": "0.2.0",
+   "description": "Send a user-selected direct file link to the local KRB DOWNLOADER app.",
+   "permissions": [
+     "contextMenus",
+diff --git a/browser-extension/manifest.json b/browser-extension/manifest.json
+index 7d6d9f9..059405d 100644
+--- a/browser-extension/manifest.json
++++ b/browser-extension/manifest.json
+@@ -1,7 +1,7 @@
+ {
+   "manifest_version": 3,
+   "name": "KRB DOWNLOADER — Link Handoff",
+-  "version": "0.1.0",
++  "version": "0.2.0",
+   "description": "Send a user-selected direct file link to the local KRB DOWNLOADER app.",
+   "permissions": [
+     "contextMenus",
+diff --git a/docs/RUST_PARITY_MATRIX.md b/docs/RUST_PARITY_MATRIX.md
+new file mode 100644
+index 0000000..e4e30ad
+--- /dev/null
++++ b/docs/RUST_PARITY_MATRIX.md
+@@ -0,0 +1,98 @@
++<!-- SPDX-License-Identifier: MIT -->
++<!-- Copyright (c) 2026 Khemraj Bhattarai -->
++
++# KRB DOWNLOADER — Python `0.2.0` to Rust `2.0.0-alpha.1` Feature Parity Matrix
++
++Date: `2026-12-24`
++Status: **STATICALLY MAPPED & AUDITED — Rust compilation & runtime execution remain UNVERIFIED until run on `rust-v2-rewrite` with Rust `1.85.1+`**
++Reference branch: `main` (`5796224`, Python `0.2.0`, untouched rollback baseline)
++Prepared target: `rust-v2-rewrite@8ce63c8` + `docs/rust-v2-patches/01..08` + `cargo-deny.toml`
++
++This document fulfills the Python feature inventory and Rust parity mapping requirements in `docs/RUST_PARITY_ACCEPTANCE.md` (items 1 and 2). Every Python `0.2.0` capability below was inspected directly from `src/krb_downloader/`, `browser-extension/`, `installer/`, and `locales/`, and mapped to its exact Rust implementation in the prepared `01..08` patch series, automated test coverage, and required manual QA case.
++
++---
++
++## 1. Command-Line Interface (CLI) Parity
++
++| Python `0.2.0` CLI (`src/krb_downloader/cli.py`) | Rust `2.0.0-alpha.1` Equivalent (`rust/src/`) | Automated Test Coverage | Manual QA Case |
++|---|---|---|---|
++| `--version` | `krb-downloader --version` (`clap` `#[command(version)]`) | `rust-verify.yml` CLI smoke test, `benchmark_harness.rs` | Verify version banner on Windows/Linux/macOS |
++| `--help` / `-h` | All 5 binaries (`krb-downloader`, `-hls`, `-ftp`, `-media`, `krb-import-python`) | `rust-verify.yml` 5-binary `--help` smoke test | Verify readable help text on Windows console |
++| `url` (positional direct URL) | `krb-downloader [URL]` (`main.rs`) | `tests/integration.rs`, `proptest_invariants.rs` | Direct HTTP/HTTPS download on clean Windows VM |
++| `-o`, `--output` | `krb-downloader -o/--output <PATH>` (`main.rs`) | `tests/download.rs`, `tests/segmented.rs` | Download into Unicode/spaced Windows folder path |
++| `-n`, `--segments` (1–32, default 8) | `krb-downloader --segments <1..=32>` (`main.rs`, `segment_engine.rs`) | `tests/segmented.rs`, `proptest_invariants.rs` | Segmented 8-connection HTTP download + fallback |
++| `--protocol` (`auto`/`http`/`hls`/`ftp`/`ftps`) | Unified GUI queue `TransferKind` + dedicated `krb-downloader-{hls,ftp}` CLI binaries (`protocols/{hls_queue,dash,sftp}.rs`, `ftp.rs`) | `tests/protocols.rs`, `tests/security.rs` | Verify HTTP, FTP opt-in, FTPS, and finite HLS transfers |
++| `--allow-plain-ftp` | `krb-downloader-ftp --allow-plaintext` (`bin/ftp.rs`, `ftp.rs`) | `tests/ftp_security.rs` | Confirm plain FTP refused without explicit flag |
++| `--filename` (override filename in output dir) | `-o <dir>/<filename>` + Windows reserved-name sanitizer `safe_filename()` (`main.rs`, `segment_engine.rs`) | `tests/security.rs`, `proptest_invariants.rs` | Download `CON`/`NUL`/Unicode filename on Windows |
++| `--conflict` (`rename`/`overwrite`/`skip`) | `krb-downloader --conflict <rename\|overwrite\|skip>` (`ConflictPolicy` in `segment_engine.rs`) | `tests/integration.rs` | Verify rename/overwrite/skip collision behavior |
++| `--sha256` (64-hex digest) | `krb-downloader --expected-sha256 <HEX>` + `--queue-sha256-file` (`main.rs`, `segment_engine.rs`) | `tests/download.rs`, `tests/integration.rs` | Verify SHA-256 pass and mismatch cleanup |
++| `--header "Name: Value"` (repeatable, in-memory only) | `krb-downloader --header "Name: Value"` (`parse_custom_headers` in `main.rs`, `download.rs`) | `tests/security.rs` | Verify reserved headers rejected & cross-origin strip |
++| `--proxy <HTTP/HTTPS URL>` | `krb-downloader --proxy <URL>` (`validate_proxy_url` in `main.rs`, `download.rs`) | `tests/security.rs` | Verify embedded proxy credentials rejected |
++| *(Rust 2.x additions)* | `--gui`, `--timeout`, `--history-db`, `--queue-file`, `--resume-queue`, `--clear-queue`, `--import-python-data-dir`, `--rollback-legacy-import`, `--max-concurrent`, `--mirror`, `--per-download-limit` | `tests/queue.rs`, `tests/legacy_import.rs`, `tests/segmented.rs` | Verify GUI launch, queue recovery & rollback import |
++
++---
++
++## 2. Settings Keys & Persistence Parity
++
++All 11 keys in Python `DEFAULT_SETTINGS` (`src/krb_downloader/engine/storage.py`) and all 9 columns of Python's `downloads` table (`PRAGMA user_version = 2`) are explicitly accounted for in Rust `settings.rs` and `legacy_import.rs`:
++
++| Python `0.2.0` Settings / Storage | Rust `2.0.0-alpha.1` Implementation | Migration & Parity Status |
++|---|---|---|
++| `language` (`"ne"` / `"en"` / `"hi"`) | `AppSettings::language: UiLanguage::{Nepali, English, Hindi}` (`settings.rs`) | Migrated in `legacy_import.rs::mapped_preferences()` (`"ne"->"nepali"`, `"hi"->"hindi"`) |
++| `theme` (`"dark"` / `"light"`) | `AppSettings::theme: UiTheme::{Light, Dark, System}` (`settings.rs`) | Migrated in `legacy_import.rs::mapped_preferences()` |
++| `max_concurrent` (`1..16`, default `3`) | `AppSettings::max_concurrent_downloads: u8` (`settings.rs`) | Migrated & clamped `1..=16` in `legacy_import.rs` |
++| `segments` (`1..32`, default `8`) | `AppSettings::segments: u8` (`settings.rs`) | Migrated & clamped `1..=32` in `legacy_import.rs` |
++| `speed_limit_bps` (`0` = unlimited) | `AppSettings::max_bandwidth_bytes_per_second: Option<u64>` (`settings.rs`) + `TokenBucket` (`segment_engine.rs`) | Migrated (`0 -> None`) in `legacy_import.rs` |
++| `download_directory` (path string) | `AppSettings::download_directory: String` (`settings.rs`) | Migrated verbatim in `legacy_import.rs` |
++| `update_checks` (`false` default) | Opt-in Ed25519/minisign signed update check, **off by default** (`reliability.rs`) | Intentional security upgrade: unsigned/plain update checks are never enabled; Rust self-update verifies Ed25519 signatures and stays off unless opted in |
++| `clipboard_monitor` (`false` default) | `AppSettings::clipboard_monitor: bool` (`settings.rs`) + confirmation dialog (`gui.rs`) | Migrated in `legacy_import.rs`; off by default with explicit confirmation |
++| `first_run` (`true` default) | `AppSettings::onboarding_completed: bool` (`settings.rs`) + first-run wizard (`gui.rs`) | Migrated (`onboarding_completed: true` after Python import so migrating users are not re-prompted unnecessarily) |
++| `schedule_start_at` (`YYYY-MM-DD HH:MM` or `""`) | `AppSettings::schedule_start_at: Option<String>` (`settings.rs`, `schedule.rs`) | Migrated & strictly validated via `is_valid_local_schedule_timestamp()` in `legacy_import.rs` |
++| `schedule_stop_at` (`YYYY-MM-DD HH:MM` or `""`) | `AppSettings::schedule_stop_at: Option<String>` (`settings.rs`, `schedule.rs`) | Migrated & validated (`stop > start`) in `legacy_import.rs` |
++| Python SQLite `downloads` table (`id`, `url`, `filename`, `category`, `state`, `total_bytes`, `downloaded_bytes`, `created_at`, `completed_at`, `error`) | `legacy_import.rs` (`import_python_data`, SQLite Online Backup API, idempotent fingerprint batching, `rollback_legacy_import`) | Migrated into `legacy_download_history` + `download_history`; credential/query/fragment URLs skipped; free-form `error` text intentionally dropped to avoid leaking secrets; WAL source never mutated |
++| Portable mode (`portable.flag` -> `data/`) | Shared CLI + GUI `resolve_data_dir()` (`reliability.rs`) + `KRB_DOWNLOADER_DOWNLOAD_DIR` | Parity implemented (`tests/portable_mode` / `tests/integration.rs`) |
++
++---
++
++## 3. Download Engine, Security & Privacy Parity
++
++| Python `0.2.0` Capability (`src/krb_downloader/engine/`) | Rust `2.0.0-alpha.1` Implementation | Automated Test Coverage | Manual QA Case |
++|---|---|---|---|
++| Direct HTTP/HTTPS with verified TLS & honest `KRB-DOWNLOADER/<version>` UA | `reqwest` + pure-Rust `rustls` (`ring`) + `webpki-roots` (`download.rs`, `main.rs`) | `tests/download.rs`, `tests/security.rs` | Verify TLS cert validation on Windows |
++| Strict redirect policy (credential-free HTTP(S), HTTPS->HTTP blocked, cross-origin sensitive header strip) | `download.rs` + `main.rs` (`same_origin`, redirect refusal) | `tests/security.rs` | Verify redirect refusal & header stripping |
++| Identity `Content-Encoding` enforcement | `validate_identity_encoding()` (`main.rs`, `download.rs`) | `tests/security.rs` | Verify gzip-br refusal |
++| Symlink / directory / hard-link partial path refusal | `segment_engine.rs` (`symlink_metadata`, `nlink > 1` check) | `tests/security.rs` | Verify restricted/symlink paths refused |
++| Validator-backed resume (`ETag`/`Last-Modified`, `If-Range`, atomic sidecar + fsync) | `resume.rs` + `segment_engine.rs` (`write_all_at` positioned I/O, `MoveFileExW` atomic replace on Windows) | `tests/resume.rs`, `proptest_invariants.rs`, `benchmark_harness.rs` | Interrupt & resume 8 MiB file on Windows NTFS |
++| Retry/Retry-After/429 bounded exponential backoff | `retry.rs` (`RetryPolicy`) | `tests/retry.rs` | Verify 429 Retry-After backoff |
++| Bounded queue, priority, pause/resume/cancel, graceful restart recovery | `queue.rs` + `queue_persistence.rs` + `DownloadEngine` | `tests/queue.rs`, `tests/queue_persistence.rs` | Restart app mid-queue and verify clean recovery |
++| Sensitive URL/credential/query exclusion from SQLite history | `storage.rs` + `legacy_import.rs` | `tests/storage.rs`, `tests/legacy_import.rs` | Confirm `?token=` URLs never persist |
++| Global & per-download token-bucket bandwidth limiter | `TokenBucket` & `BandwidthRegistry` (`segment_engine.rs`, wired into both segmented and single-stream loops in `main.rs` and `queue.rs`) | `proptest_invariants.rs`, `tests/integration.rs` | Verify speed limit in GUI & CLI |
++
++---
++
++## 4. Protocols, Browser Handoff, Desktop UI & Packaging Parity
++
++| Domain | Python `0.2.0` Implementation | Rust `2.0.0-alpha.1` Implementation | Automated Test Coverage | Manual QA Case |
++|---|---|---|---|---|
++| **FTP / FTPS** | `protocols/ftp.py` (explicit plaintext opt-in, verified TLS + protected data channel) | `ftp.rs` (`suppaftp` `rustls-ring`, zero OpenSSL, OS `keyring 3.6.1`, URL password refusal, queue-integrated `TransferKind::Ftp`) + `bin/ftp.rs` | `tests/ftp_security.rs`, `tests/protocols.rs` | Interop test against independent FTP & FTPS servers |
++| **SFTP** | *(Rust 2.x addition)* | `protocols/sftp.rs` (`russh 0.49.2` + `russh-sftp 2.0.8`, SHA-256 host-key pinning, keyring password) | `tests/protocols.rs` | Verify host-key pin & keyring on Windows/Linux |
++| **HLS** | `protocols/hls.py` (finite unencrypted only; refuses DRM/live/master/byte-range/init-map/low-latency) | `hls.rs` + `protocols/hls_queue.rs` (unique temp dir, bounded concurrency, queue-integrated, remux via LGPL-safe FFmpeg) + `bin/hls.rs` | `tests/protocols.rs`, `fuzz/fuzz_targets/hls_and_dash_parser.rs` | Test finite HLS sample & encrypted/live refusal |
++| **DASH** | *(Rust 2.x addition)* | `protocols/dash.rs` (`quick-xml 0.37.5`, ISO/IEC 23009-1 `dynamic` default, unconditional DRM/`ContentProtection`/`cenc` refusal, `TransferKind::Dash`) | `tests/protocols.rs`, `fuzz/fuzz_targets/hls_and_dash_parser.rs` | Verify finite DASH & DRM refusal |
++| **Media tools (FFmpeg)** | *(Rust 2.x Pro layer)* | `ffmpeg.rs` + `media_queue.rs` (cancellable async convert/trim/extract-audio/thumbnail/subtitles, `-progress pipe:1`, LGPL `mpeg4` default, `--enable-gpl` probe before GPL codecs) + `bin/media.rs` | `tests/media.rs` | Verify bundled LGPL FFmpeg DLL loading & cancel on Windows |
++| **Browser handoff** | `integrations/loopback.py` + `browser-extension/{manifest.json,manifest.firefox.json,background.js,options.js,options.html}` | `loopback.rs` (`127.0.0.1:8765/download`, CSPRNG `BCryptGenRandom` / `/dev/urandom` >=32-char Bearer token, constant-time compare, exact `Origin` allowlist, `Host` check, `application/json` 415, `Vary: Origin`) reusing exact same MV3 `browser-extension/` | `tests/loopback.rs`, `tests/security.rs`, `tests/test_browser_extension.py`, `tests/test_local_protocol_interop.py` | Real Chrome, Edge & temporary Firefox pairing on Windows |
++| **Desktop GUI & i18n** | `ui/app.py` (CustomTkinter, Nepali/English/Hindi, dark/light, 60 keys each in `locales/{en,ne,hi}.json`, 2 themes in `themes/`) | `gui.rs` + `fonts.rs` (native `eframe`/`egui`, embedded SIL OFL-1.1 `NotoSansDevanagari-Regular.ttf` + `rustybuzz` shaping, Nepali/English/Hindi, Light/Dark/System themes, 100%–200% HiDPI zoom, history search/filter, uncapped lifetime stats, keyboard shortcuts, redacted notifications) | `tests/settings.rs`, `tests/test_rust_v2_patch_verifier.py` | Manual Windows 10/11 UI, Devanagari glyph & HiDPI visual QA |
++| **Packaging & licences** | `freeze.py` (cx_Freeze) + `installer/krb_downloader.iss` + `SHA256SUMS.txt` | `rust/installer/windows.iss` (Inno Setup x64, all 4 binaries + OFL font, optional pinned BtbN LGPL FFmpeg bundle, `SHA256SUMS.txt`) + `rust/deny.toml` (zero GPL/LGPL/AGPL, zero OpenSSL/native-tls/aws-lc-sys) | `rust-verify.yml` Windows installer job, `scripts/verify_rust_patches.py` | Clean Windows 10 & 11 VM install/upgrade/uninstall & checksum verification |
++
++---
++
++## 5. Explicit Legal & Product Non-Goals (Preserved Across Python & Rust)
++
++- **No BitTorrent / Magnet engine:** Intentionally excluded per `docs/LEGAL_AND_COMPLIANCE.md` and `docs/DECISIONS.md` (peer IP broadcasting conflicts with local-only privacy model and introduces large C++/copyleft networking exposure).
++- **No site scrapers / yt-dlp / DRM circumvention / paywall / CAPTCHA / rate-limit bypass / downloaded-file auto-execution / telemetry.**
++- **No GPL/LGPL/AGPL linked or bundled dependencies:** Enforced by `scripts/audit_dependencies.py --strict-licenses`, `scripts/check_licenses.py`, and `rust/deny.toml` (`cargo deny`).
++
++---
++
++## 6. Honest Verification Boundary
++
++Static parity mapping and schema/migration compatibility checks are verified automatically in CI via `scripts/check_parity_matrix.py` and `scripts/verify_python_migration_compat.py`. Real Rust compilation, `clippy -D warnings`, `cargo test --all-targets`, `cargo audit`, `cargo deny`, Windows installer build, Rust benchmark measurements, and manual Windows 10/11/browser/legal reviews remain **OPEN / UNVERIFIED** until executed per `docs/RUST_V2_EXECUTION_RUNBOOK.md` and `docs/RELEASE_CHECKLIST.md`.
+diff --git a/freeze.py b/freeze.py
+index 9614288..0778cb9 100644
+--- a/freeze.py
++++ b/freeze.py
+@@ -24,7 +24,7 @@ setup(
+     options={
+         "build_exe": {
+             "build_exe": "build/KRB-DOWNLOADER",
+-            "packages": ["krb_downloader", "customtkinter", "darkdetect"],
++            "packages": ["krb_downloader", "customtkinter", "darkdetect", "packaging"],
+             "path": [*sys.path, str(Path("src").resolve())],
+             "include_files": [
+                 ("src/krb_downloader/locales", "lib/krb_downloader/locales"),
+diff --git a/pyproject.toml b/pyproject.toml
+index 33d8e69..0cfc2a6 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -1,5 +1,5 @@
+ [build-system]
+-requires = ["setuptools>=68"]
++requires = ["setuptools>=77"]
+ build-backend = "setuptools.build_meta"
+ 
+ [project]
+@@ -8,15 +8,22 @@ description = "A privacy-first general-purpose download manager"
+ readme = "README.md"
+ dynamic = ["version"]
+ requires-python = ">=3.12"
+-license = { text = "MIT" }
++license = "MIT"
++license-files = ["LICENSE"]
+ authors = [{ name = "Khemraj Bhattarai", email = "Khemraj73@gmail.com" }]
+ maintainers = [{ name = "Khemraj Bhattarai", email = "Khemraj73@gmail.com" }]
+-classifiers = ["Programming Language :: Python :: 3", "License :: OSI Approved :: MIT License"]
++classifiers = [
++    "Programming Language :: Python :: 3",
++    "Programming Language :: Python :: 3.12",
++    "Programming Language :: Python :: 3.13",
++    "Programming Language :: Python :: 3.14",
++    "Programming Language :: Python :: 3.15",
++]
+ 
+ [project.optional-dependencies]
+-dev = ["pytest>=8", "ruff>=0.8"]
+-gui = ["customtkinter>=5.2", "darkdetect>=0.8"]
+-build = ["cx-Freeze>=7.2"]
++dev = ["pytest>=8.4", "ruff>=0.15"]
++gui = ["customtkinter>=5.2.2", "darkdetect>=0.8"]
++build = ["cx-Freeze>=7.2", "wheel>=0.44"]
+ 
+ [project.scripts]
+ krb-downloader = "krb_downloader.cli:main"
+@@ -34,8 +41,11 @@ line-length = 100
+ target-version = "py312"
+ 
+ [tool.ruff.lint]
+-select = ["E", "F", "UP", "B"]
++select = ["E", "F", "UP", "B", "S"]
+ ignore = ["E501"]
+ 
++[tool.ruff.lint.per-file-ignores]
++"tests/*.py" = ["S101", "S106", "S310"]
++
+ [tool.setuptools.dynamic]
+ version = { attr = "krb_downloader._meta.__version__" }
+diff --git a/scripts/audit_dependencies.py b/scripts/audit_dependencies.py
+new file mode 100644
+index 0000000..be300df
+--- /dev/null
++++ b/scripts/audit_dependencies.py
+@@ -0,0 +1,160 @@
++# SPDX-License-Identifier: MIT
++# Copyright (c) 2026 Khemraj Bhattarai
++"""Inspect installed Python dependencies, licences and packaging boundaries."""
++from __future__ import annotations
++
++import argparse
++from importlib import metadata
++import json
++from pathlib import Path
++import re
++import sys
++from typing import Any
++
++# Direct runtime dependencies by installation scope.
++RUNTIME_CORE_DEPS: set[str] = set()
++RUNTIME_GUI_ROOTS = {"customtkinter", "darkdetect", "packaging"}
++BUILD_ROOTS = {"cx-freeze", "freeze-core", "wheel", "setuptools"}
++LINUX_BUILD_ONLY_TOOLS = {"patchelf"}  # Pulled only by cx-Freeze on Linux, never installed/bundled on Windows.
++WINDOWS_BUILD_ONLY_TOOLS = {"cabarchive", "lief", "python-msilib", "striprtf"}  # Pulled only by cx-Freeze/freeze-core on Windows, never bundled in Inno Setup installer.
++DEV_ROOTS = {"pytest", "ruff", "iniconfig", "pluggy", "pygments"}
++CI_AUDIT_ROOTS = {
++    "pip-audit",
++    "pip",
++    "cachecontrol",
++    "certifi",
++    "charset-normalizer",
++    "cyclonedx-python-lib",
++    "defusedxml",
++    "filelock",
++    "idna",
++    "license-expression",
++    "markdown-it-py",
++    "mdurl",
++    "msgpack",
++    "packageurl-python",
++    "pip-api",
++    "pip-requirements-parser",
++    "py-serializable",
++    "pyparsing",
++    "requests",
++    "rich",
++    "sortedcontainers",
++    "tomli",
++    "tomli-w",
++    "typing-extensions",
++    "urllib3",
++}
++PROJECT_NAMES = {"krb-downloader"}
++
++FORBIDDEN_BUNDLED_LICENCE_RE = re.compile(r"\b(?:A?L?GPL|LGPL)\b", re.IGNORECASE)
++NON_BUNDLED_SCOPES = {"project", "ci-audit", "build-linux-only", "build-windows-only"}
++
++
++def _normalise_name(name: str) -> str:
++    return re.sub(r"[-_.]+", "-", name).lower()
++
++
++def _extract_licence(meta: Any) -> str:
++    expression = (meta.get("License-Expression") or "").strip()
++    if expression:
++        return expression
++    raw = (meta.get("License") or "").strip()
++    if raw and "\n" not in raw and len(raw) <= 80:
++        return raw
++    classifiers = [
++        classifier.split("::")[-1].strip()
++        for classifier in (meta.get_all("Classifier") or [])
++        if classifier.startswith("License ::")
++    ]
++    return "; ".join(classifiers) if classifiers else "UNKNOWN"
++
++
++def classify_package(name: str) -> str:
++    normalised = _normalise_name(name)
++    if normalised in PROJECT_NAMES:
++        return "project"
++    if normalised in RUNTIME_CORE_DEPS:
++        return "runtime-core"
++    if normalised in RUNTIME_GUI_ROOTS:
++        return "runtime-gui"
++    if normalised in BUILD_ROOTS:
++        return "build"
++    if normalised in LINUX_BUILD_ONLY_TOOLS and sys.platform != "win32":
++        return "build-linux-only"
++    if normalised in WINDOWS_BUILD_ONLY_TOOLS and sys.platform == "win32":
++        return "build-windows-only"
++    if normalised in DEV_ROOTS:
++        return "dev"
++    if normalised in CI_AUDIT_ROOTS:
++        return "ci-audit"
++    return "transitive"
++
++
++def is_forbidden_bundled_licence(licence: str, scope: str) -> bool:
++    """Return True if a package licence violates the no-GPL/LGPL bundle policy."""
++    if scope in NON_BUNDLED_SCOPES:
++        return False
++    return bool(FORBIDDEN_BUNDLED_LICENCE_RE.search(licence))
++
++
++def collect_inventory() -> dict[str, Any]:
++    packages: list[dict[str, str]] = []
++    forbidden: list[dict[str, str]] = []
++    for dist in metadata.distributions():
++        name = dist.metadata.get("Name") or ""
++        if not name:
++            continue
++        version = dist.version or ""
++        licence = _extract_licence(dist.metadata)
++        scope = classify_package(name)
++        entry = {
++            "name": name,
++            "version": version,
++            "licence": licence,
++            "scope": scope,
++        }
++        packages.append(entry)
++        if is_forbidden_bundled_licence(licence, scope):
++            forbidden.append(entry)
++    packages.sort(key=lambda item: _normalise_name(item["name"]))
++    forbidden.sort(key=lambda item: _normalise_name(item["name"]))
++    return {
++        "platform": sys.platform,
++        "package_count": len(packages),
++        "forbidden_bundled_licences": forbidden,
++        "packages": packages,
++    }
++
++
++def main(argv: list[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(description="Audit installed Python dependencies and licences.")
++    parser.add_argument("--output", type=Path, help="Optional path to write JSON dependency inventory.")
++    parser.add_argument(
++        "--strict-licenses",
++        action="store_true",
++        help="Fail if any runtime, GUI, dev or Windows-build package has a GPL/LGPL/AGPL licence.",
++    )
++    args = parser.parse_args(argv)
++
++    inventory = collect_inventory()
++    if args.output is not None:
++        args.output.parent.mkdir(parents=True, exist_ok=True)
++        args.output.write_text(json.dumps(inventory, indent=2) + "\n", encoding="utf-8")
++
++    forbidden = inventory["forbidden_bundled_licences"]
++    if args.strict_licenses and forbidden:
++        print("Prohibited copyleft licence detected in bundled/runtime/dev/build packages:")
++        for item in forbidden:
++            print(f"  - {item['name']}=={item['version']} ({item['scope']}): {item['licence']}")
++        return 1
++
++    print(
++        f"Audited {inventory['package_count']} installed packages on {inventory['platform']}; "
++        f"{len(forbidden)} prohibited bundled copyleft finding(s)."
++    )
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/scripts/benchmark_baseline.py b/scripts/benchmark_baseline.py
+new file mode 100644
+index 0000000..7f74be2
+--- /dev/null
++++ b/scripts/benchmark_baseline.py
+@@ -0,0 +1,460 @@
++# SPDX-License-Identifier: MIT
++# Copyright (c) 2026 Khemraj Bhattarai
++"""Reproducible local-only benchmark harness for KRB DOWNLOADER baselines.
++
++Measures startup latency, idle RSS memory, local loopback HTTP throughput
++(single-stream and 8-parallel segmented), validator-checked resume overhead,
++and queue responsiveness without touching external networks.
++"""
++from __future__ import annotations
++
++import argparse
++import hashlib
++import http.server
++import json
++import os
++from pathlib import Path
++import platform
++import resource
++import socketserver
++import statistics
++import subprocess
++import sys
++import tempfile
++import threading
++import time
++from typing import Any
++
++ROOT = Path(__file__).resolve().parents[1]
++SRC_DIR = ROOT / "src"
++PAYLOAD_8MIB = bytes((i % 251) for i in range(8 * 1024 * 1024))
++PAYLOAD_1MIB = bytes((i % 251) for i in range(1024 * 1024))
++ETAG_VALUE = '"krb-bench-v1"'
++LAST_MODIFIED_VALUE = "Wed, 23 Dec 2026 00:00:00 GMT"
++
++
++class _QuietThreadingHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
++    daemon_threads = True
++    allow_reuse_address = True
++
++
++class _BenchmarkHandler(http.server.BaseHTTPRequestHandler):
++    range_requests_seen: list[tuple[int, int]] = []
++    segment_delay_s: float = 0.0
++    _lock = threading.Lock()
++
++    def log_message(self, _format: str, *_args: object) -> None:
++        return
++
++    def _payload(self) -> bytes:
++        return PAYLOAD_1MIB if self.path.startswith("/1mib.bin") else PAYLOAD_8MIB
++
++    def _write_slowly(self, data: bytes) -> None:
++        chunk_size = 128 * 1024
++        for offset in range(0, len(data), chunk_size):
++            if self.segment_delay_s > 0.0:
++                time.sleep(self.segment_delay_s)
++            try:
++                self.wfile.write(data[offset : offset + chunk_size])
++            except BrokenPipeError:
++                return
++
++    def do_HEAD(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
++        data = self._payload()
++        self.send_response(200)
++        self.send_header("Accept-Ranges", "bytes")
++        self.send_header("Content-Length", str(len(data)))
++        self.send_header("ETag", ETAG_VALUE)
++        self.send_header("Last-Modified", LAST_MODIFIED_VALUE)
++        self.end_headers()
++
++    def do_GET(self) -> None:  # noqa: N802 - BaseHTTPRequestHandler API
++        data = self._payload()
++        range_header = self.headers.get("Range")
++        if range_header and range_header.startswith("bytes="):
++            spec = range_header[len("bytes=") :].split(",", 1)[0].strip()
++            start_s, end_s = spec.split("-", 1)
++            start = int(start_s) if start_s else 0
++            end = int(end_s) if end_s else len(data) - 1
++            end = min(end, len(data) - 1)
++            chunk = data[start : end + 1]
++            with self._lock:
++                self.range_requests_seen.append((start, end))
++            self.send_response(206)
++            self.send_header("Accept-Ranges", "bytes")
++            self.send_header("Content-Range", f"bytes {start}-{end}/{len(data)}")
++            self.send_header("Content-Length", str(len(chunk)))
++            self.send_header("ETag", ETAG_VALUE)
++            self.send_header("Last-Modified", LAST_MODIFIED_VALUE)
++            self.end_headers()
++            self._write_slowly(chunk)
++            return
++        self.send_response(200)
++        self.send_header("Accept-Ranges", "bytes")
++        self.send_header("Content-Length", str(len(data)))
++        self.send_header("ETag", ETAG_VALUE)
++        self.send_header("Last-Modified", LAST_MODIFIED_VALUE)
++        self.end_headers()
++        self._write_slowly(data)
++
++
++def _read_vmrss_kib(pid: int) -> int | None:
++    status_path = Path(f"/proc/{pid}/status")
++    if not status_path.exists():
++        return None
++    for line in status_path.read_text(encoding="utf-8", errors="replace").splitlines():
++        if line.startswith("VmRSS:"):
++            parts = line.split()
++            if len(parts) >= 2 and parts[1].isdigit():
++                return int(parts[1])
++    return None
++
++
++def measure_startup(iterations: int = 7) -> dict[str, Any]:
++    env = {**os.environ, "PYTHONPATH": str(SRC_DIR)}
++    cmd = [sys.executable, "-m", "krb_downloader", "--version"]
++    samples_ms: list[float] = []
++    child_rss_samples_kib: list[int] = []
++    # Measure true CLI peak RSS via resource.getrusage(RUSAGE_CHILDREN) delta
++    rss_before = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
++    for _ in range(iterations):
++        t0 = time.perf_counter()
++        proc = subprocess.Popen(  # noqa: S603 - fixed interpreter and literal flags
++            cmd,
++            env=env,
++            stdout=subprocess.PIPE,
++            stderr=subprocess.PIPE,
++            text=True,
++        )
++        # Briefly sample child RSS once interpreter has started importing modules
++        peak_sample = 0
++        while proc.poll() is None:
++            rss = _read_vmrss_kib(proc.pid)
++            if rss is not None and rss > peak_sample:
++                peak_sample = rss
++            time.sleep(0.002)
++        out, _err = proc.communicate(timeout=15)
++        elapsed_ms = (time.perf_counter() - t0) * 1000.0
++        if proc.returncode != 0 or "0.2.0" not in out:
++            raise RuntimeError(f"CLI --version benchmark failed: rc={proc.returncode}")
++        samples_ms.append(elapsed_ms)
++        if peak_sample > 0:
++            child_rss_samples_kib.append(peak_sample)
++    rss_after = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss
++    max_child_rss_kib = max(
++        [rss_after, rss_before, *child_rss_samples_kib]
++        if (rss_after > 0 or child_rss_samples_kib)
++        else [0]
++    )
++    return {
++        "iterations": iterations,
++        "median_ms": round(statistics.median(samples_ms), 2),
++        "min_ms": round(min(samples_ms), 2),
++        "max_ms": round(max(samples_ms), 2),
++        "target_ms": 300.0,
++        "cli_version_peak_rss_kib": max_child_rss_kib if max_child_rss_kib > 0 else None,
++        "cli_version_peak_rss_mib": (
++            round(max_child_rss_kib / 1024.0, 2) if max_child_rss_kib > 0 else None
++        ),
++    }
++
++
++def measure_in_process_idle_rss() -> dict[str, Any]:
++    if str(SRC_DIR) not in sys.path:
++        sys.path.insert(0, str(SRC_DIR))
++    import krb_downloader.cli  # noqa: F401
++    import krb_downloader.engine.downloader  # noqa: F401
++    import krb_downloader.engine.manager  # noqa: F401
++    import krb_downloader.engine.queue  # noqa: F401
++    import krb_downloader.engine.storage  # noqa: F401
++    import krb_downloader.protocols.ftp  # noqa: F401
++    import krb_downloader.protocols.hls  # noqa: F401
++    import krb_downloader.integrations.loopback  # noqa: F401
++    import krb_downloader.ui.links  # noqa: F401
++
++    rss_kib = _read_vmrss_kib(os.getpid())
++    return {
++        "python_rss_kib_after_headless_imports": rss_kib,
++        "python_rss_mib_after_headless_imports": (
++            round(rss_kib / 1024.0, 2) if rss_kib is not None else None
++        ),
++        "target_mib": 60.0,
++        "note": "Measured in headless Python process (CustomTkinter GUI not launched in Linux sandbox without tkinter).",
++    }
++
++
++def measure_loopback_throughput() -> dict[str, Any]:
++    if str(SRC_DIR) not in sys.path:
++        sys.path.insert(0, str(SRC_DIR))
++    from krb_downloader.engine.downloader import HttpDownloader
++    import urllib.request
++
++    _BenchmarkHandler.range_requests_seen = []
++    _BenchmarkHandler.segment_delay_s = 0.0
++    server = _QuietThreadingHTTPServer(("127.0.0.1", 0), _BenchmarkHandler)
++    port = server.server_address[1]
++    thread = threading.Thread(target=server.serve_forever, daemon=True)
++    thread.start()
++
++    try:
++        with tempfile.TemporaryDirectory(prefix="krb-bench-") as tmp:
++            tmp_path = Path(tmp)
++            url = f"http://127.0.0.1:{port}/8mib.bin"
++
++            t0 = time.perf_counter()
++            with urllib.request.urlopen(f"http://127.0.0.1:{port}/1mib.bin") as resp:  # noqa: S310 - local loopback fixture
++                raw_bytes = len(resp.read())
++            raw_elapsed = max(time.perf_counter() - t0, 1e-9)
++            line_rate_mib_s = (raw_bytes / (1024 * 1024)) / raw_elapsed
++
++            single_dir = tmp_path / "single"
++            single_dir.mkdir()
++            single_start = time.perf_counter()
++            single_out = HttpDownloader(segments=1, retries=2).download(
++                url, single_dir, filename="single.bin"
++            )
++            single_elapsed = max(time.perf_counter() - single_start, 1e-9)
++            if single_out.stat().st_size != len(PAYLOAD_8MIB):
++                raise RuntimeError("Single-stream output size mismatch")
++            single_mib_s = (len(PAYLOAD_8MIB) / (1024 * 1024)) / single_elapsed
++
++            seg_dir = tmp_path / "seg8"
++            seg_dir.mkdir()
++            _BenchmarkHandler.range_requests_seen = []
++            seg_start = time.perf_counter()
++            seg_out = HttpDownloader(segments=8, retries=2).download(
++                url, seg_dir, filename="seg8.bin"
++            )
++            seg_elapsed = max(time.perf_counter() - seg_start, 1e-9)
++            if seg_out.stat().st_size != len(PAYLOAD_8MIB):
++                raise RuntimeError("Segmented 8x output size mismatch")
++            seg_mib_s = (len(PAYLOAD_8MIB) / (1024 * 1024)) / seg_elapsed
++            range_reqs_fresh = len(_BenchmarkHandler.range_requests_seen)
++
++            return {
++                "payload_bytes": len(PAYLOAD_8MIB),
++                "raw_1mib_loopback_mib_per_s": round(line_rate_mib_s, 2),
++                "single_stream_8mib_mib_per_s": round(single_mib_s, 2),
++                "single_stream_8mib_ms": round(single_elapsed * 1000.0, 2),
++                "segmented_8x_8mib_mib_per_s": round(seg_mib_s, 2),
++                "segmented_8x_8mib_ms": round(seg_elapsed * 1000.0, 2),
++                "segmented_vs_single_ratio": round(seg_mib_s / max(single_mib_s, 1e-9), 2),
++                "fresh_segment_range_requests": range_reqs_fresh,
++            }
++    finally:
++        server.shutdown()
++        server.server_close()
++
++
++def measure_resume_overhead() -> dict[str, Any]:
++    if str(SRC_DIR) not in sys.path:
++        sys.path.insert(0, str(SRC_DIR))
++    from krb_downloader.engine.downloader import HttpDownloader
++    from krb_downloader.engine.state import save_state
++
++    _BenchmarkHandler.range_requests_seen = []
++    _BenchmarkHandler.segment_delay_s = 0.0
++    server = _QuietThreadingHTTPServer(("127.0.0.1", 0), _BenchmarkHandler)
++    port = server.server_address[1]
++    thread = threading.Thread(target=server.serve_forever, daemon=True)
++    thread.start()
++
++    try:
++        with tempfile.TemporaryDirectory(prefix="krb-resume-bench-") as tmp:
++            tmp_path = Path(tmp)
++            url = f"http://127.0.0.1:{port}/8mib.bin"
++            headers_hash = hashlib.sha256(b"").hexdigest()
++            url_hash = hashlib.sha256(url.encode("utf-8")).hexdigest()
++
++            # 1. Single-stream resume after 25% (2 MiB of 8 MiB)
++            single_dir = tmp_path / "single_resume"
++            single_dir.mkdir()
++            single_downloaded = 2 * 1024 * 1024
++            single_part = single_dir / "single.bin.part"
++            single_state_path = single_dir / "single.bin.state.json"
++            single_part.write_bytes(PAYLOAD_8MIB[:single_downloaded])
++            save_state(
++                single_state_path,
++                {
++                    "url_hash": url_hash,
++                    "headers_hash": headers_hash,
++                    "size": len(PAYLOAD_8MIB),
++                    "etag": ETAG_VALUE,
++                    "last_modified": LAST_MODIFIED_VALUE,
++                    "segments": 1,
++                    "completed": [],
++                    "segment_offsets": {},
++                    "downloaded": single_downloaded,
++                },
++            )
++            _BenchmarkHandler.range_requests_seen = []
++            s_t0 = time.perf_counter()
++            s_out = HttpDownloader(segments=1, retries=2).download(
++                url, single_dir, filename="single.bin", resume=True
++            )
++            s_ms = (time.perf_counter() - s_t0) * 1000.0
++            if s_out.stat().st_size != len(PAYLOAD_8MIB):
++                raise RuntimeError("Single-stream resumed output size mismatch")
++            single_all_ranges = list(_BenchmarkHandler.range_requests_seen)
++            single_data_ranges = [r for r in single_all_ranges if r != (0, 0)]
++            single_bytes_requested = sum((end - start + 1) for start, end in single_data_ranges)
++            single_extra_bytes = single_bytes_requested - (len(PAYLOAD_8MIB) - single_downloaded)
++
++            # 2. Segmented 8-worker resume with first 4 of 8 segments (4 MiB) already completed
++            seg_dir = tmp_path / "seg_resume"
++            seg_dir.mkdir()
++            seg_count = 8
++            seg_width = len(PAYLOAD_8MIB) // seg_count
++            completed_indices = [0, 1, 2, 3]
++            seg_downloaded = len(completed_indices) * seg_width
++            seg_part = seg_dir / "seg.bin.part"
++            seg_state_path = seg_dir / "seg.bin.state.json"
++            with seg_part.open("wb") as handle:
++                handle.truncate(len(PAYLOAD_8MIB))
++                handle.write(PAYLOAD_8MIB[:seg_downloaded])
++            save_state(
++                seg_state_path,
++                {
++                    "url_hash": url_hash,
++                    "headers_hash": headers_hash,
++                    "size": len(PAYLOAD_8MIB),
++                    "etag": ETAG_VALUE,
++                    "last_modified": LAST_MODIFIED_VALUE,
++                    "segments": seg_count,
++                    "completed": completed_indices,
++                    "segment_offsets": {str(i): seg_width for i in completed_indices},
++                    "downloaded": seg_downloaded,
++                },
++            )
++            _BenchmarkHandler.range_requests_seen = []
++            seg_t0 = time.perf_counter()
++            seg_out = HttpDownloader(segments=seg_count, retries=2).download(
++                url, seg_dir, filename="seg.bin", resume=True
++            )
++            seg_ms = (time.perf_counter() - seg_t0) * 1000.0
++            if seg_out.stat().st_size != len(PAYLOAD_8MIB):
++                raise RuntimeError("Segmented resumed output size mismatch")
++            seg_all_ranges = list(_BenchmarkHandler.range_requests_seen)
++            seg_data_ranges = [r for r in seg_all_ranges if r != (0, 0)]
++            seg_bytes_requested = sum((end - start + 1) for start, end in seg_data_ranges)
++            seg_extra_bytes = seg_bytes_requested - (len(PAYLOAD_8MIB) - seg_downloaded)
++
++            return {
++                "payload_bytes": len(PAYLOAD_8MIB),
++                "single_stream_resume": {
++                    "downloaded_before_resume": single_downloaded,
++                    "range_requests_on_resume": len(single_data_ranges),
++                    "bytes_requested_on_resume": single_bytes_requested,
++                    "extra_overhead_bytes": single_extra_bytes,
++                    "elapsed_ms": round(s_ms, 2),
++                },
++                "segmented_8x_resume": {
++                    "completed_segments_before_resume": len(completed_indices),
++                    "downloaded_before_resume": seg_downloaded,
++                    "range_requests_on_resume": len(seg_data_ranges),
++                    "bytes_requested_on_resume": seg_bytes_requested,
++                    "extra_overhead_bytes": seg_extra_bytes,
++                    "elapsed_ms": round(seg_ms, 2),
++                },
++            }
++    finally:
++        server.shutdown()
++        server.server_close()
++
++
++def measure_queue_responsiveness() -> dict[str, Any]:
++    if str(SRC_DIR) not in sys.path:
++        sys.path.insert(0, str(SRC_DIR))
++    from krb_downloader.engine.queue import DownloadQueue
++
++    queue = DownloadQueue(max_concurrent=8)
++    t0 = time.perf_counter()
++    for i in range(50):
++        queue.add(
++            f"item-{i}",
++            f"https://example.test/file-{i}.bin",
++            f"file-{i}.bin",
++            priority=i % 4,
++            category="Archives",
++        )
++    enqueue_ms = (time.perf_counter() - t0) * 1000.0
++
++    t1 = time.perf_counter()
++    claimed = [queue.claim() for _ in range(8)]
++    claim_ms = (time.perf_counter() - t1) * 1000.0
++
++    t2 = time.perf_counter()
++    queue.pause("item-10")
++    queue.requeue("item-10")
++    queue.cancel("item-11")
++    control_ms = (time.perf_counter() - t2) * 1000.0
++
++    return {
++        "enqueued_items": 50,
++        "enqueue_50_ms": round(enqueue_ms, 3),
++        "claim_8_ms": round(claim_ms, 3),
++        "pause_requeue_cancel_ms": round(control_ms, 3),
++        "claimed_count": sum(1 for item in claimed if item is not None),
++    }
++
++
++def machine_info() -> dict[str, Any]:
++    cpu_model = platform.processor() or platform.machine()
++    cpuinfo = Path("/proc/cpuinfo")
++    if cpuinfo.exists():
++        for line in cpuinfo.read_text(encoding="utf-8", errors="replace").splitlines():
++            if line.lower().startswith("model name"):
++                cpu_model = line.split(":", 1)[1].strip()
++                break
++    mem_kib: int | None = None
++    meminfo = Path("/proc/meminfo")
++    if meminfo.exists():
++        for line in meminfo.read_text(encoding="utf-8", errors="replace").splitlines():
++            if line.startswith("MemTotal:"):
++                parts = line.split()
++                if len(parts) >= 2 and parts[1].isdigit():
++                    mem_kib = int(parts[1])
++                break
++    return {
++        "os": platform.platform(),
++        "machine": platform.machine(),
++        "cpu_model": cpu_model,
++        "cpu_count": os.cpu_count(),
++        "ram_gib": round(mem_kib / (1024 * 1024), 2) if mem_kib else None,
++        "python_version": platform.python_version(),
++    }
++
++
++def main(argv: list[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(description="Run KRB DOWNLOADER local Python baseline benchmarks.")
++    parser.add_argument("--json", action="store_true", help="Emit full JSON result to stdout.")
++    parser.add_argument("--startup-runs", type=int, default=7, help="Number of CLI startup runs.")
++    args = parser.parse_args(argv)
++
++    report = {
++        "machine": machine_info(),
++        "startup": measure_startup(args.startup_runs),
++        "idle_memory": measure_in_process_idle_rss(),
++        "loopback_throughput": measure_loopback_throughput(),
++        "resume_overhead": measure_resume_overhead(),
++        "queue_responsiveness": measure_queue_responsiveness(),
++    }
++    if args.json:
++        print(json.dumps(report, indent=2))
++    else:
++        print("KRB DOWNLOADER — Local Python Baseline Benchmarks")
++        print(f"Machine: {report['machine']['cpu_model']} ({report['machine']['cpu_count']} CPUs), Python {report['machine']['python_version']}")
++        print(f"CLI startup median: {report['startup']['median_ms']} ms (target < 300 ms)")
++        print(f"CLI --version peak RSS: {report['startup']['cli_version_peak_rss_mib']} MiB; headless import RSS: {report['idle_memory']['python_rss_mib_after_headless_imports']} MiB (target < 60 MiB)")
++        print(f"Loopback 8 MiB single-stream: {report['loopback_throughput']['single_stream_8mib_mib_per_s']} MiB/s")
++        print(f"Loopback 8 MiB 8-segment:     {report['loopback_throughput']['segmented_8x_8mib_mib_per_s']} MiB/s")
++        sr = report["resume_overhead"]["single_stream_resume"]
++        gr = report["resume_overhead"]["segmented_8x_resume"]
++        print(f"Resume single-stream extra overhead: {sr['extra_overhead_bytes']} bytes ({sr['range_requests_on_resume']} range req, {sr['bytes_requested_on_resume']} B requested)")
++        print(f"Resume 8x-segmented extra overhead:  {gr['extra_overhead_bytes']} bytes ({gr['range_requests_on_resume']} range reqs, {gr['bytes_requested_on_resume']} B requested)")
++        print(f"Queue responsiveness:         enqueue 50={report['queue_responsiveness']['enqueue_50_ms']} ms, claim 8={report['queue_responsiveness']['claim_8_ms']} ms")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/scripts/check_licenses.py b/scripts/check_licenses.py
+index d15ed14..6ac9f69 100644
+--- a/scripts/check_licenses.py
++++ b/scripts/check_licenses.py
+@@ -1,6 +1,8 @@
+ # SPDX-License-Identifier: MIT
+ # Copyright (c) 2026 Khemraj Bhattarai
+ """Check declared dependencies are noticed and listed licences are allowlisted."""
++from __future__ import annotations
++
+ from pathlib import Path
+ import re
+ import sys
+@@ -8,24 +10,65 @@ import sys
+ ROOT = Path(__file__).resolve().parents[1]
+ PROJECT = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+ NOTICES = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+-ALLOWED = {"MIT", "BSD", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "PSF", "ISC", "OFL"}
+-
+-dependencies = re.findall(r'"([A-Za-z0-9_.-]+(?:>=|==)[^"]+)"', PROJECT)
+-missing = [
+-    dependency for dependency in dependencies
+-    if dependency.split(">=")[0].split("==")[0].lower() not in NOTICES.lower()
+-]
+-licences = []
+-for line in NOTICES.splitlines():
+-    if line.startswith("|") and not line.startswith("|---") and "Component" not in line:
+-        cells = [cell.strip() for cell in line.strip("|").split("|")]
+-        if len(cells) >= 2:
+-            licences.append(cells[1])
+-unknown = sorted({licence for licence in licences if licence not in ALLOWED})
+-if missing or unknown:
++ALLOWED = {
++    "MIT",
++    "BSD",
++    "BSD-2-Clause",
++    "BSD-3-Clause",
++    "Apache-2.0",
++    "Apache-2.0 OR BSD-2-Clause",
++    "PSF",
++    "ISC",
++    "OFL",
++    "CC0-1.0",
++}
++FORBIDDEN_TOKENS = ("GPL", "LGPL", "AGPL")
++
++
++def check_notices(project_text: str = PROJECT, notices_text: str = NOTICES) -> list[str]:
++    errors: list[str] = []
++    dependencies = re.findall(r'"([A-Za-z0-9_.-]+(?:>=|==)[^"]+)"', project_text)
++    if not dependencies:
++        errors.append("No declared dependencies found in pyproject.toml.")
++    notices_lower = notices_text.lower()
++    missing = [
++        dependency for dependency in dependencies
++        if dependency.split(">=")[0].split("==")[0].lower() not in notices_lower
++    ]
+     if missing:
+-        print("Dependencies missing from THIRD_PARTY_NOTICES.md:", ", ".join(missing))
++        errors.append("Dependencies missing from THIRD_PARTY_NOTICES.md: " + ", ".join(missing))
++
++    licences: list[str] = []
++    for line in notices_text.splitlines():
++        if line.startswith("|") and not line.startswith("|---") and "Component" not in line:
++            cells = [cell.strip() for cell in line.strip("|").split("|")]
++            if len(cells) >= 2 and cells[0] and cells[1]:
++                licences.append(cells[1])
++    if not licences:
++        errors.append("No licence table entries found in THIRD_PARTY_NOTICES.md.")
++
++    forbidden = sorted({
++        licence for licence in licences
++        if any(token in licence.upper() for token in FORBIDDEN_TOKENS)
++    })
++    if forbidden:
++        errors.append("Prohibited copyleft licence labels found: " + ", ".join(forbidden))
++
++    unknown = sorted({licence for licence in licences if licence not in ALLOWED})
+     if unknown:
+-        print("Non-allowlisted licence labels:", ", ".join(unknown))
+-    sys.exit(1)
+-print("Declared dependency notice/licence labels passed. Review transitive and bundled licences manually.")
++        errors.append("Non-allowlisted licence labels: " + ", ".join(unknown))
++    return errors
++
++
++def main() -> int:
++    errors = check_notices()
++    if errors:
++        for error in errors:
++            print(error)
++        return 1
++    print("Declared dependency notice/licence labels passed. Review transitive and bundled licences manually.")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/scripts/check_parity_matrix.py b/scripts/check_parity_matrix.py
+new file mode 100644
+index 0000000..4294597
+--- /dev/null
++++ b/scripts/check_parity_matrix.py
+@@ -0,0 +1,127 @@
++# SPDX-License-Identifier: MIT
++# Copyright (c) 2026 Khemraj Bhattarai
++"""Verify that every Python 0.2.0 CLI flag, setting key, SQLite column, locale, and extension manifest is mapped in docs/RUST_PARITY_MATRIX.md."""
++from __future__ import annotations
++
++import ast
++import json
++from pathlib import Path
++import re
++import sys
++
++ROOT = Path(__file__).resolve().parents[1]
++SRC_ROOT = ROOT / "src/krb_downloader"
++EXT_DIR = ROOT / "browser-extension"
++MATRIX_PATH = ROOT / "docs/RUST_PARITY_MATRIX.md"
++
++
++def _extract_python_cli_flags(cli_path: Path) -> set[str]:
++    tree = ast.parse(cli_path.read_text(encoding="utf-8"))
++    flags: set[str] = set()
++    for node in ast.walk(tree):
++        if (
++            isinstance(node, ast.Call)
++            and isinstance(node.func, ast.Attribute)
++            and node.func.attr == "add_argument"
++        ):
++            for arg in node.args:
++                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
++                    flags.add(arg.value)
++    return flags
++
++
++def _extract_python_settings_and_columns(storage_path: Path) -> tuple[set[str], set[str]]:
++    src = storage_path.read_text(encoding="utf-8")
++    tree = ast.parse(src)
++    settings_keys: set[str] = set()
++    for node in tree.body:
++        if (
++            isinstance(node, ast.AnnAssign)
++            and isinstance(node.target, ast.Name)
++            and node.target.id == "DEFAULT_SETTINGS"
++            and isinstance(node.value, ast.Dict)
++        ):
++            for key in node.value.keys:
++                if isinstance(key, ast.Constant) and isinstance(key.value, str):
++                    settings_keys.add(key.value)
++    # Extract CREATE TABLE downloads (...) columns
++    m = re.search(r"CREATE TABLE IF NOT EXISTS downloads\s*\((.*?)\)\s*\"\"\"", src, re.S)
++    columns: set[str] = set()
++    if m:
++        for line in m.group(1).splitlines():
++            line = line.strip().rstrip(",")
++            if not line or line.upper().startswith(("PRIMARY KEY", "FOREIGN KEY", "CHECK")):
++                continue
++            col = line.split()[0]
++            if re.fullmatch(r"[a-z_]+", col):
++                columns.add(col)
++    return settings_keys, columns
++
++
++def check_parity_matrix(
++    repo_root: Path = ROOT,
++    matrix_path: Path = MATRIX_PATH,
++) -> list[str]:
++    errors: list[str] = []
++    if not matrix_path.is_file():
++        return [f"Missing parity matrix document: {matrix_path}"]
++
++    matrix_text = matrix_path.read_text(encoding="utf-8")
++    src_root = repo_root / "src/krb_downloader"
++    ext_dir = repo_root / "browser-extension"
++
++    # 1. Every Python CLI argument must appear in the parity matrix
++    cli_flags = _extract_python_cli_flags(src_root / "cli.py")
++    missing_flags = sorted(f for f in cli_flags if f not in matrix_text)
++    if missing_flags:
++        errors.append(f"Parity matrix missing Python CLI flags: {missing_flags}")
++
++    # 2. Every Python DEFAULT_SETTINGS key must appear in the parity matrix
++    settings_keys, sql_columns = _extract_python_settings_and_columns(src_root / "engine/storage.py")
++    missing_settings = sorted(k for k in settings_keys if f"`{k}`" not in matrix_text)
++    if missing_settings:
++        errors.append(f"Parity matrix missing Python DEFAULT_SETTINGS keys: {missing_settings}")
++
++    # 3. Every Python downloads SQLite column must appear in the parity matrix
++    missing_cols = sorted(c for c in sql_columns if f"`{c}`" not in matrix_text)
++    if missing_cols:
++        errors.append(f"Parity matrix missing Python SQLite downloads columns: {missing_cols}")
++
++    # 4. Every locale file (en, ne, hi) and theme file (dark, light) must be referenced
++    for loc in ("en", "ne", "hi"):
++        if loc not in matrix_text:
++            errors.append(f"Parity matrix missing locale '{loc}'")
++        if not (src_root / "locales" / f"{loc}.json").is_file():
++            errors.append(f"Missing locale file locales/{loc}.json")
++    for theme in ("dark", "light"):
++        if not (src_root / "themes" / f"{theme}.json").is_file():
++            errors.append(f"Missing theme file themes/{theme}.json")
++
++    # 5. Browser extension manifests & host permission must be referenced and minimal
++    for manifest in ("manifest.json", "manifest.firefox.json"):
++        if manifest not in matrix_text:
++            errors.append(f"Parity matrix missing browser extension manifest '{manifest}'")
++        data = json.loads((ext_dir / manifest).read_text(encoding="utf-8"))
++        if data.get("host_permissions") != ["http://127.0.0.1:8765/*"]:
++            errors.append(f"{manifest} host_permissions changed unexpectedly: {data.get('host_permissions')}")
++
++    # 6. Explicit non-goals must be documented
++    for required_phrase in ("BitTorrent", "GPL/LGPL/AGPL", "UNVERIFIED"):
++        if required_phrase not in matrix_text:
++            errors.append(f"Parity matrix missing required boundary disclosure '{required_phrase}'")
++
++    return errors
++
++
++def main() -> int:
++    errors = check_parity_matrix()
++    if errors:
++        for err in errors:
++            print(f"ERROR: {err}", file=sys.stderr)
++        return 1
++    print("Python-to-Rust feature parity matrix verified against src/krb_downloader and browser-extension.")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/scripts/check_workflows.py b/scripts/check_workflows.py
+new file mode 100644
+index 0000000..3533824
+--- /dev/null
++++ b/scripts/check_workflows.py
+@@ -0,0 +1,138 @@
++# SPDX-License-Identifier: MIT
++# Copyright (c) 2026 Khemraj Bhattarai
++"""Validate GitHub Actions workflows and Dependabot configuration for security hygiene."""
++from __future__ import annotations
++
++from pathlib import Path
++import re
++import sys
++
++ROOT = Path(__file__).resolve().parents[1]
++WORKFLOWS_DIR = ROOT / ".github" / "workflows"
++DEPENDABOT_PATH = ROOT / ".github" / "dependabot.yml"
++
++PINNED_USES_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*([^\s@]+)@([0-9a-f]{40})\s+#\s*v\S+")
++USES_LINE_RE = re.compile(r"^\s*(?:-\s*)?uses:\s*(\S+)")
++DEPRECATED_ACTION_RE = re.compile(r"@v[1-4](?:\.\d+)*(?:\s|$)")
++PERMISSIONS_RE = re.compile(r"^permissions:\s*$", re.MULTILINE)
++TIMEOUT_RE = re.compile(r"^\s+timeout-minutes:\s*\d+\s*$", re.MULTILINE)
++JOBS_HEADER_RE = re.compile(r"^jobs:\s*$", re.MULTILINE)
++JOB_KEY_RE = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$")
++
++REQUIRED_WORKFLOWS = ("ci.yml", "release.yml", "security.yml")
++REQUIRED_CI_CHECKS = ("pytest", "ruff check .", "check_licenses.py", "check_docs.py", "check_workflows.py")
++REQUIRED_SECURITY_CHECKS = ("pip_audit", "codeql-action", "ruff check --select S")
++
++
++def _load_yaml(text: str) -> object | None:
++    try:
++        import yaml
++    except ImportError:
++        return None
++    return yaml.safe_load(text)
++
++
++def _extract_job_blocks(content: str) -> dict[str, str]:
++    match = JOBS_HEADER_RE.search(content)
++    if not match:
++        return {}
++    lines = content[match.end():].splitlines()
++    blocks: dict[str, list[str]] = {}
++    current_job: str | None = None
++    for line in lines:
++        job_match = JOB_KEY_RE.match(line)
++        if job_match:
++            current_job = job_match.group(1)
++            blocks[current_job] = [line]
++        elif current_job is not None:
++            blocks[current_job].append(line)
++    return {name: "\n".join(body) for name, body in blocks.items()}
++
++
++def validate_workflow_file(path: Path, content: str) -> list[str]:
++    errors: list[str] = []
++    rel = path.name
++    parsed = _load_yaml(content)
++    if parsed is not None and not isinstance(parsed, dict):
++        errors.append(f"{rel}: YAML root must be a mapping.")
++
++    if not PERMISSIONS_RE.search(content):
++        errors.append(f"{rel}: missing explicit top-level permissions block.")
++
++    job_blocks = _extract_job_blocks(content)
++    if not job_blocks:
++        errors.append(f"{rel}: no jobs found.")
++    for job_name, block in job_blocks.items():
++        if not TIMEOUT_RE.search(block):
++            errors.append(f"{rel}: job '{job_name}' is missing timeout-minutes.")
++
++    for lineno, line in enumerate(content.splitlines(), start=1):
++        uses_match = USES_LINE_RE.match(line)
++        if not uses_match:
++            continue
++        target = uses_match.group(1)
++        if target.startswith("./"):
++            continue
++        if DEPRECATED_ACTION_RE.search(target):
++            errors.append(f"{rel}:{lineno}: deprecated Node.js 20 action reference: {target}")
++        if not PINNED_USES_RE.match(line):
++            errors.append(
++                f"{rel}:{lineno}: action must be pinned to a 40-char commit SHA with version comment: {target}"
++            )
++    return errors
++
++
++def check_workflows(workflows_dir: Path = WORKFLOWS_DIR,
++                    dependabot_path: Path = DEPENDABOT_PATH) -> list[str]:
++    errors: list[str] = []
++    if not workflows_dir.is_dir():
++        return [f"Missing workflows directory: {workflows_dir}"]
++
++    workflow_files = sorted(workflows_dir.glob("*.yml")) + sorted(workflows_dir.glob("*.yaml"))
++    workflow_names = {path.name for path in workflow_files}
++    for required in REQUIRED_WORKFLOWS:
++        if required not in workflow_names:
++            errors.append(f"Missing required workflow file: {required}")
++
++    contents: dict[str, str] = {}
++    for path in workflow_files:
++        text = path.read_text(encoding="utf-8")
++        contents[path.name] = text
++        errors.extend(validate_workflow_file(path, text))
++
++    ci_text = contents.get("ci.yml", "")
++    for token in REQUIRED_CI_CHECKS:
++        if token not in ci_text:
++            errors.append(f"ci.yml: missing required quality gate command '{token}'.")
++
++    sec_text = contents.get("security.yml", "")
++    for token in REQUIRED_SECURITY_CHECKS:
++        if token not in sec_text:
++            errors.append(f"security.yml: missing required security gate '{token}'.")
++
++    if not dependabot_path.is_file():
++        errors.append("Missing .github/dependabot.yml configuration.")
++    else:
++        dep_text = dependabot_path.read_text(encoding="utf-8")
++        parsed_dep = _load_yaml(dep_text)
++        if parsed_dep is not None and not isinstance(parsed_dep, dict):
++            errors.append(".github/dependabot.yml: YAML root must be a mapping.")
++        for ecosystem in ('"pip"', '"github-actions"'):
++            if f"package-ecosystem: {ecosystem}" not in dep_text:
++                errors.append(f".github/dependabot.yml: missing package-ecosystem {ecosystem}.")
++
++    return errors
++
++
++def main() -> int:
++    errors = check_workflows()
++    if errors:
++        for error in errors:
++            print(error)
++        return 1
++    print("GitHub Actions workflows and Dependabot configuration passed security hygiene checks.")
++    return 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/scripts/compare_benchmarks.py b/scripts/compare_benchmarks.py
+new file mode 100644
+index 0000000..471fb84
+--- /dev/null
++++ b/scripts/compare_benchmarks.py
+@@ -0,0 +1,325 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: MIT
++# Copyright (c) 2026 Khemraj Bhattarai
++"""Compare measured Python 0.2.0 baseline JSON against measured Rust 2.x benchmark JSON.
++
++Honesty invariant:
++- Never estimates, extrapolates, or fabricates Rust benchmark values.
++- Any missing or null Rust metric is reported explicitly as `NOT MEASURED`.
++- Warns whenever Python and Rust JSON inputs were measured on different machines.
++"""
++from __future__ import annotations
++
++import argparse
++import json
++from pathlib import Path
++from typing import Any
++
++
++def _fmt_num(value: float | int | None, unit: str = "", decimals: int = 2) -> str:
++    if value is None:
++        return "NOT MEASURED"
++    if isinstance(value, int):
++        return f"{value} {unit}".strip()
++    return f"{value:.{decimals}f} {unit}".strip()
++
++
++def _ratio_str(
++    py_val: float | int | None,
++    rs_val: float | int | None,
++    higher_is_better: bool,
++) -> str:
++    if py_val is None or rs_val is None or py_val <= 0 or rs_val <= 0:
++        return "NOT MEASURED"
++    if higher_is_better:
++        ratio = float(rs_val) / float(py_val)
++        return f"{ratio:.2f}x (Rust/Python)"
++    ratio = float(py_val) / float(rs_val)
++    return f"{ratio:.2f}x (Python/Rust)"
++
++
++def _target_status(
++    rs_val: float | int | None,
++    py_val: float | int | None,
++    predicate_rs: Any,
++    predicate_py: Any,
++) -> str:
++    if rs_val is None:
++        return "Rust NOT MEASURED" + (
++            " (Python meets target)" if py_val is not None and predicate_py(py_val) else ""
++        )
++    return "Rust PASS" if predicate_rs(rs_val) else "Rust MISS"
++
++
++def _normalize_os_family(raw_os: Any) -> str:
++    text = str(raw_os or "").strip().lower()
++    if not text:
++        return ""
++    if text.startswith("linux"):
++        return "linux"
++    if text.startswith("windows") or text.startswith("win32") or text.startswith("cygwin"):
++        return "windows"
++    if text.startswith("darwin") or text.startswith("macos"):
++        return "macos"
++    return text
++
++
++def _normalize_cpu_model(raw_cpu: Any) -> str:
++    return " ".join(str(raw_cpu or "").split()).lower()
++
++
++def build_comparison(
++    python_report: dict[str, Any],
++    rust_report: dict[str, Any] | None = None,
++) -> dict[str, Any]:
++    """Build structured Python-vs-Rust comparison dictionary from measured JSON inputs."""
++    warnings: list[str] = []
++    py_machine = python_report.get("machine") or {}
++    rs_machine = (rust_report or {}).get("machine") or {}
++    if rust_report is not None and py_machine and rs_machine:
++        py_os = _normalize_os_family(py_machine.get("os"))
++        rs_os = _normalize_os_family(rs_machine.get("os"))
++        py_cpu = _normalize_cpu_model(py_machine.get("cpu_model"))
++        rs_cpu = _normalize_cpu_model(rs_machine.get("cpu_model"))
++        os_mismatch = bool(py_os and rs_os and py_os != rs_os)
++        cpu_mismatch = bool(py_cpu and rs_cpu and py_cpu != rs_cpu)
++        if os_mismatch or cpu_mismatch:
++            warnings.append(
++                "Machine mismatch detected between Python and Rust benchmark JSON inputs; "
++                "fair comparison requires running both suites on the exact same machine."
++            )
++
++    py_startup = python_report.get("startup") or {}
++    py_idle = python_report.get("idle_memory") or {}
++    py_loop = python_report.get("loopback_throughput") or {}
++    py_res = python_report.get("resume_overhead") or {}
++    py_res_single = py_res.get("single_stream_resume") or {}
++    py_res_seg8 = py_res.get("segmented_8x_resume") or {}
++    py_queue = python_report.get("queue_responsiveness") or {}
++
++    rs = rust_report or {}
++    rs_startup = rs.get("startup") or {}
++    rs_idle = rs.get("idle_memory") or {}
++    rs_loop = rs.get("loopback_throughput") or {}
++    rs_res = rs.get("resume_overhead") or {}
++    rs_res_single = rs_res.get("single_stream_resume") or {}
++    rs_res_seg8 = rs_res.get("segmented_8x_resume") or {}
++    rs_queue = rs.get("queue_responsiveness") or {}
++
++    py_startup_ms = py_startup.get("median_ms")
++    rs_startup_ms = rs_startup.get("median_ms")
++
++    py_cli_rss = py_startup.get("cli_version_peak_rss_mib") or py_idle.get("idle_rss_mib")
++    rs_cli_rss = rs_startup.get("cli_version_peak_rss_mib") or rs_idle.get("idle_rss_mib")
++
++    py_raw_1mib = py_loop.get("raw_1mib_loopback_mib_per_s")
++    rs_raw_1mib = rs_loop.get("raw_1mib_loopback_mib_per_s")
++
++    py_single_mib_s = py_loop.get("single_stream_8mib_mib_per_s")
++    rs_single_mib_s = rs_loop.get("single_stream_8mib_mib_per_s")
++
++    py_seg8_mib_s = py_loop.get("segmented_8x_8mib_mib_per_s")
++    rs_seg8_mib_s = rs_loop.get("segmented_8x_8mib_mib_per_s")
++
++    py_res_single_extra = py_res_single.get("extra_overhead_bytes")
++    rs_res_single_extra = rs_res_single.get("extra_overhead_bytes")
++
++    py_res_seg8_extra = py_res_seg8.get("extra_overhead_bytes")
++    rs_res_seg8_extra = rs_res_seg8.get("extra_overhead_bytes")
++
++    py_enq50 = py_queue.get("enqueue_50_ms")
++    rs_enq50 = rs_queue.get("enqueue_50_ms")
++
++    py_claim8 = py_queue.get("claim_8_ms")
++    rs_claim8 = rs_queue.get("claim_8_ms")
++
++    py_ctrl = py_queue.get("pause_requeue_cancel_ms")
++    rs_ctrl = rs_queue.get("pause_requeue_cancel_ms") or rs_queue.get("lifecycle_8_ms")
++
++    rows = [
++        {
++            "metric": "CLI `--version` startup latency (median of 7 runs)",
++            "target": "< 300 ms",
++            "python_value": py_startup_ms,
++            "rust_value": rs_startup_ms,
++            "unit": "ms",
++            "rust_vs_python": _ratio_str(py_startup_ms, rs_startup_ms, higher_is_better=False),
++            "status": _target_status(
++                rs_startup_ms, py_startup_ms, lambda v: v < 300.0, lambda v: v < 300.0
++            ),
++        },
++        {
++            "metric": "Idle / CLI `--version` peak RSS",
++            "target": "< 60 MiB",
++            "python_value": py_cli_rss,
++            "rust_value": rs_cli_rss,
++            "unit": "MiB",
++            "rust_vs_python": _ratio_str(py_cli_rss, rs_cli_rss, higher_is_better=False),
++            "status": _target_status(
++                rs_cli_rss, py_cli_rss, lambda v: v < 60.0, lambda v: v < 60.0
++            ),
++        },
++        {
++            "metric": "Loopback HTTP raw 1 MiB reference",
++            "target": "Reference line rate",
++            "python_value": py_raw_1mib,
++            "rust_value": rs_raw_1mib,
++            "unit": "MiB/s",
++            "rust_vs_python": _ratio_str(py_raw_1mib, rs_raw_1mib, higher_is_better=True),
++            "status": "MEASURED" if rs_raw_1mib is not None else "Rust NOT MEASURED",
++        },
++        {
++            "metric": "Loopback HTTP 8 MiB single-stream (`segments=1`)",
++            "target": "High local throughput",
++            "python_value": py_single_mib_s,
++            "rust_value": rs_single_mib_s,
++            "unit": "MiB/s",
++            "rust_vs_python": _ratio_str(py_single_mib_s, rs_single_mib_s, higher_is_better=True),
++            "status": "MEASURED" if rs_single_mib_s is not None else "Rust NOT MEASURED",
++        },
++        {
++            "metric": "Loopback HTTP 8 MiB 8-segment parallel (`segments=8`)",
++            "target": ">= 95% of single/ref line rate",
++            "python_value": py_seg8_mib_s,
++            "rust_value": rs_seg8_mib_s,
++            "unit": "MiB/s",
++            "rust_vs_python": _ratio_str(py_seg8_mib_s, rs_seg8_mib_s, higher_is_better=True),
++            "status": "MEASURED" if rs_seg8_mib_s is not None else "Rust NOT MEASURED",
++        },
++        {
++            "metric": "Resume overhead — single-stream 8 MiB resumed from 2 MiB (extra bytes)",
++            "target": "0 extra bytes (< 1 segment)",
++            "python_value": py_res_single_extra,
++            "rust_value": rs_res_single_extra,
++            "unit": "bytes",
++            "rust_vs_python": (
++                "NOT MEASURED"
++                if rs_res_single_extra is None
++                else ("Exact zero-overhead" if rs_res_single_extra == 0 else f"{rs_res_single_extra} extra bytes")
++            ),
++            "status": _target_status(
++                rs_res_single_extra,
++                py_res_single_extra,
++                lambda v: v == 0,
++                lambda v: v == 0,
++            ),
++        },
++        {
++            "metric": "Resume overhead — 8-segment 8 MiB resumed with 4/8 completed (extra bytes)",
++            "target": "0 extra bytes (< 1 segment)",
++            "python_value": py_res_seg8_extra,
++            "rust_value": rs_res_seg8_extra,
++            "unit": "bytes",
++            "rust_vs_python": (
++                "NOT MEASURED"
++                if rs_res_seg8_extra is None
++                else ("Exact zero-overhead" if rs_res_seg8_extra == 0 else f"{rs_res_seg8_extra} extra bytes")
++            ),
++            "status": _target_status(
++                rs_res_seg8_extra,
++                py_res_seg8_extra,
++                lambda v: v == 0,
++                lambda v: v == 0,
++            ),
++        },
++        {
++            "metric": "Queue responsiveness — enqueue 50 items",
++            "target": "Responsive queue/UI",
++            "python_value": py_enq50,
++            "rust_value": rs_enq50,
++            "unit": "ms",
++            "rust_vs_python": _ratio_str(py_enq50, rs_enq50, higher_is_better=False),
++            "status": "MEASURED" if rs_enq50 is not None else "Rust NOT MEASURED",
++        },
++        {
++            "metric": "Queue responsiveness — claim 8 concurrent items",
++            "target": "Responsive queue/UI",
++            "python_value": py_claim8,
++            "rust_value": rs_claim8,
++            "unit": "ms",
++            "rust_vs_python": _ratio_str(py_claim8, rs_claim8, higher_is_better=False),
++            "status": "MEASURED" if rs_claim8 is not None else "Rust NOT MEASURED",
++        },
++        {
++            "metric": "Queue responsiveness — pause / resume / cancel",
++            "target": "Responsive queue/UI",
++            "python_value": py_ctrl,
++            "rust_value": rs_ctrl,
++            "unit": "ms",
++            "rust_vs_python": _ratio_str(py_ctrl, rs_ctrl, higher_is_better=False),
++            "status": "MEASURED" if rs_ctrl is not None else "Rust NOT MEASURED",
++        },
++    ]
++
++    return {
++        "python_measured": True,
++        "rust_measured": rust_report is not None,
++        "warnings": warnings,
++        "python_machine": py_machine,
++        "rust_machine": rs_machine if rust_report is not None else None,
++        "rows": rows,
++    }
++
++
++def render_markdown(comparison: dict[str, Any]) -> str:
++    lines: list[str] = [
++        "# KRB DOWNLOADER — Measured Python vs Rust Benchmark Comparison",
++        "",
++    ]
++    if not comparison["rust_measured"]:
++        lines.append(
++            "Status: **Python `0.2.0` measured; Rust `2.x` NOT MEASURED (no measured Rust JSON supplied).**"
++        )
++    else:
++        lines.append(
++            "Status: **Both Python `0.2.0` and Rust `2.x` measured from supplied JSON reports.**"
++        )
++    lines.append("")
++    for warning in comparison.get("warnings") or []:
++        lines.append(f"> **Warning:** {warning}")
++        lines.append("")
++
++    lines.append(
++        "| Metric | Target | Python `0.2.0` Measured | Rust `2.x` Measured | Ratio | Target Status |"
++    )
++    lines.append("|---|---|---|---|---|---|")
++    for row in comparison["rows"]:
++        py_s = _fmt_num(row["python_value"], row["unit"], 3 if row["unit"] == "ms" else 2)
++        rs_s = _fmt_num(row["rust_value"], row["unit"], 3 if row["unit"] == "ms" else 2)
++        lines.append(
++            f"| {row['metric']} | {row['target']} | {py_s} | {rs_s} | {row['rust_vs_python']} | {row['status']} |"
++        )
++    lines.append("")
++    return "\n".join(lines)
++
++
++def main(argv: list[str] | None = None) -> int:
++    parser = argparse.ArgumentParser(
++        description="Compare measured Python baseline JSON against measured Rust benchmark JSON."
++    )
++    parser.add_argument("--python-json", type=Path, required=True, help="Path to Python baseline JSON.")
++    parser.add_argument("--rust-json", type=Path, default=None, help="Path to Rust benchmark JSON (optional).")
++    parser.add_argument("--out-json", type=Path, default=None, help="Optional output path for comparison JSON.")
++    parser.add_argument("--out-md", type=Path, default=None, help="Optional output path for Markdown table.")
++    args = parser.parse_args(argv)
++
++    python_report = json.loads(args.python_json.read_text(encoding="utf-8"))
++    rust_report: dict[str, Any] | None = None
++    if args.rust_json is not None:
++        rust_report = json.loads(args.rust_json.read_text(encoding="utf-8"))
++
++    comparison = build_comparison(python_report, rust_report)
++    md = render_markdown(comparison)
++    if args.out_json is not None:
++        args.out_json.parent.mkdir(parents=True, exist_ok=True)
++        args.out_json.write_text(json.dumps(comparison, indent=2) + "\n", encoding="utf-8")
++    if args.out_md is not None:
++        args.out_md.parent.mkdir(parents=True, exist_ok=True)
++        args.out_md.write_text(md, encoding="utf-8")
++    if args.out_json is None and args.out_md is None:
++        print(md)
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/scripts/verify_rust_patches.py b/scripts/verify_rust_patches.py
+new file mode 100644
+index 0000000..8f9e3d8
+--- /dev/null
++++ b/scripts/verify_rust_patches.py
+@@ -0,0 +1,911 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: MIT
++# Copyright (c) 2026 Khemraj Bhattarai
++"""Static verifier for the KRB DOWNLOADER Rust 2.x patch bundle (01..09).
++
++Performs genuine, deterministic static verification without requiring cargo/rustc:
++1. Checks sequential `git apply` (when a base archive or git ref is supplied).
++2. Extracts added Rust code lines from patches (or scans an applied Rust tree) and verifies:
++   - Balanced Rust delimiters `()`, `[]`, `{}` outside strings and comments.
++   - MSRV 1.85.1 compatibility: rejects Rust 1.88+ `if let ... && ...` let-chains (E0658).
++   - Module graph & cross-module symbol resolution (`pub mod` declarations, `use crate::...`
++     / `use krb_downloader::...` imports, and `Type::method` / `module::fn` calls).
++   - Every `Args { ... }` struct literal in `main.rs` initializes every field declared in `struct Args`.
++   - Cargo manifests (`Cargo.toml`, `fuzz/Cargo.toml`) & `deny.toml`: zero copyleft / OpenSSL /
++     C libdbus / aws-lc-sys deps, required direct deps present, `tokio` `sync` feature,
++     `suppaftp` `rustls-ring` (not `native-tls`), `windows-sys` `Win32_Security_Cryptography`,
++     valid `deny.toml` without fabricated license-file hashes, and fuzz targets exercising `krb_downloader`.
++   - Security & parity invariants (`verify_strict` Ed25519, `BCryptGenRandom`, DASH `dynamic`
++     default, FTP embedded password refusal, bundled OFL Devanagari font, all 4 Windows binaries).
++   - Browser extension (`browser-extension/background.js`, `manifest*.json`) matches the Rust
++     loopback contract (`http://127.0.0.1:8765/download`, Bearer token, strict host permissions).
++"""
++from __future__ import annotations
++
++import argparse
++import json
++import re
++import shutil
++import subprocess
++import sys
++import tempfile
++import tomllib
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[1]
++PATCH_DIR = ROOT / "docs/rust-v2-patches"
++
++EXPECTED_PATCHES = [
++    "01-harden-rust-workflows.patch",
++    "02-fix-security-and-parity-gaps.patch",
++    "03-milestone1-engine-and-parity.patch",
++    "04-milestone2-protocols-and-media.patch",
++    "05-milestone3-power-tools-ux-reliability.patch",
++    "06-integration-bins-benchmarks-and-fuzz.patch",
++    "07-compile-security-msrv-and-parity-fixes.patch",
++    "08-rust-ci-verification-and-benchmark-gate.patch",
++    "09-sync-workflows-and-rust-ci-hardening.patch",
++]
++
++FORBIDDEN_RUST_PATTERNS = (
++    "libtorrent",
++    "librqbit",
++    "openssl_sys",
++    "openssl-sys",
++    "rustsec/audit-check",
++)
++
++FORBIDDEN_CRATES = {
++    "openssl",
++    "openssl-sys",
++    "native-tls",
++    "libtorrent-sys",
++    "librqbit",
++    "aws-lc-rs",
++    "aws-lc-sys",
++    "gtk-sys",
++    "appindicator",
++    "libdbus-sys",
++    "dbus",
++}
++
++
++def strip_rust_comments_and_strings(src: str) -> str:
++    """Replace string literals and comments with spaces while preserving newlines."""
++    out: list[str] = []
++    i = 0
++    n = len(src)
++    while i < n:
++        ch = src[i]
++        nxt = src[i + 1] if i + 1 < n else ""
++        # Line comment
++        if ch == "/" and nxt == "/":
++            while i < n and src[i] != "\n":
++                i += 1
++            continue
++        # Block comment (nested in Rust)
++        if ch == "/" and nxt == "*":
++            depth = 1
++            i += 2
++            while i < n and depth > 0:
++                if src[i] == "/" and i + 1 < n and src[i + 1] == "*":
++                    depth += 1
++                    i += 2
++                elif src[i] == "*" and i + 1 < n and src[i + 1] == "/":
++                    depth -= 1
++                    i += 2
++                else:
++                    if src[i] == "\n":
++                        out.append("\n")
++                    i += 1
++            continue
++        # Raw string literal r#"..."# / r"..."
++        if ch == "r" and i + 1 < n and (src[i + 1] == '"' or src[i + 1] == "#"):
++            j = i + 1
++            hashes = 0
++            while j < n and src[j] == "#":
++                hashes += 1
++                j += 1
++            if j < n and src[j] == '"':
++                close_seq = '"' + ("#" * hashes)
++                end = src.find(close_seq, j + 1)
++                if end == -1:
++                    break
++                out.append("\n" * src[i : end + len(close_seq)].count("\n"))
++                i = end + len(close_seq)
++                continue
++        # Normal string literal
++        if ch == '"':
++            i += 1
++            while i < n:
++                if src[i] == "\\":
++                    i += 2
++                    continue
++                if ch_next := src[i]:
++                    if ch_next == '"':
++                        i += 1
++                        break
++                    if ch_next == "\n":
++                        out.append("\n")
++                i += 1
++            continue
++        # Char literal (avoid confusing lifetimes like 'a)
++        if ch == "'" and i + 1 < n:
++            if src[i + 1] == "\\":
++                end = src.find("'", i + 2)
++                if end != -1:
++                    i = end + 1
++                    continue
++            elif i + 2 < n and src[i + 2] == "'":
++                i += 3
++                continue
++        out.append(ch)
++        i += 1
++    return "".join(out)
++
++
++def check_balanced_rust_delimiters(path: Path, src: str) -> list[str]:
++    cleaned = strip_rust_comments_and_strings(src)
++    stack: list[str] = []
++    pairs = {")": "(", "]": "[", "}": "{"}
++    errors: list[str] = []
++    for ch in cleaned:
++        if ch in "([{":
++            stack.append(ch)
++        elif ch in ")]}":
++            if not stack or stack[-1] != pairs[ch]:
++                errors.append(f"{path}: unbalanced closing '{ch}'")
++                return errors
++            stack.pop()
++    if stack:
++        errors.append(f"{path}: unclosed delimiter(s): {''.join(stack)}")
++    return errors
++
++
++def find_msrv_let_chains(path: Path, src: str) -> list[str]:
++    """Detect Rust 1.88+ let-chains (`if let ... && ...`) that fail on MSRV 1.85.1 (E0658)."""
++    cleaned = strip_rust_comments_and_strings(src)
++    lines = cleaned.splitlines()
++    errors: list[str] = []
++    for i, line in enumerate(lines):
++        if re.search(r"\bif\s+let\b.+&&", line) or (
++            re.search(r"\bif\s+let\b", line)
++            and i + 1 < len(lines)
++            and re.match(r"^\s*&&", lines[i + 1])
++        ):
++            errors.append(
++                f"{path}:{i + 1}: Rust 1.88+ let-chain (`if let ... && ...`) breaks MSRV 1.85.1 (E0658)"
++            )
++    return errors
++
++
++def _strip_cfg_test_mods(cleaned: str) -> str:
++    """Remove `mod tests { ... }` blocks by brace matching without dropping later production code."""
++    out: list[str] = []
++    i = 0
++    n = len(cleaned)
++    pattern = re.compile(r"\bmod\s+tests\s*\{")
++    while i < n:
++        m = pattern.search(cleaned, i)
++        if not m:
++            out.append(cleaned[i:])
++            break
++        out.append(cleaned[i : m.start()])
++        start = m.end() - 1
++        depth = 0
++        end = start
++        while end < n:
++            if cleaned[end] == "{":
++                depth += 1
++            elif cleaned[end] == "}":
++                depth -= 1
++                if depth == 0:
++                    end += 1
++                    break
++            end += 1
++        out.append("\n" * cleaned[start:end].count("\n"))
++        i = end
++    return "".join(out)
++
++
++def extract_module_symbols(src: str) -> tuple[set[str], dict[str, set[str]]]:
++    """Extract top-level `pub` symbols and `Type::method` (including derived & trait impls) from Rust source."""
++    cleaned = strip_rust_comments_and_strings(src)
++    production = _strip_cfg_test_mods(cleaned)
++    pub_symbols: set[str] = set()
++    for m in re.finditer(
++        r"^\s*pub(?:\([^)]*\))?\s+(?:async\s+)?(?:fn|struct|enum|trait|type|const|static|mod|use)\s+([A-Za-z_][A-Za-z0-9_]*)",
++        production,
++        re.M,
++    ):
++        pub_symbols.add(m.group(1))
++    assoc_methods: dict[str, set[str]] = {}
++    # Handle `#[derive(..., Default, ...)] pub struct/enum Foo`
++    for dm in re.finditer(
++        r"#\[derive\([^\]]*\)\]\s*(?:pub(?:\([^)]*\))?\s+)?(?:struct|enum)\s+([A-Za-z_][A-Za-z0-9_]*)",
++        production,
++        re.S,
++    ):
++        derive_block, type_name = dm.group(0), dm.group(1)
++        if re.search(r"\bDefault\b", derive_block):
++            assoc_methods.setdefault(type_name, set()).add("default")
++        if re.search(r"\bFromStr\b", derive_block):
++            assoc_methods.setdefault(type_name, set()).add("from_str")
++    # Inherent impls: `impl Type { ... }`
++    for impl_match in re.finditer(
++        r"\bimpl(?:\s*<[^>]*>)?\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{",
++        production,
++    ):
++        type_name = impl_match.group(1)
++        start = impl_match.end() - 1
++        depth = 0
++        end = start
++        while end < len(production):
++            if production[end] == "{":
++                depth += 1
++            elif production[end] == "}":
++                depth -= 1
++                if depth == 0:
++                    break
++            end += 1
++        body = production[start + 1 : end]
++        for fm in re.finditer(r"\bpub(?:\([^)]*\))?\s+(?:async\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", body):
++            assoc_methods.setdefault(type_name, set()).add(fm.group(1))
++            pub_symbols.add(fm.group(1))
++    # Trait impls: `impl ... Trait for Type { ... }` (covers `Default::default`, `From::from`, etc.)
++    for trait_match in re.finditer(
++        r"\bimpl(?:\s*<[^>]*>)?\s+([A-Za-z_][A-Za-z0-9_]*)(?:::[A-Za-z_][A-Za-z0-9_]*)*\s+for\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{",
++        production,
++    ):
++        trait_name, type_name = trait_match.group(1), trait_match.group(2)
++        if trait_name == "Default":
++            assoc_methods.setdefault(type_name, set()).add("default")
++        elif trait_name == "FromStr":
++            assoc_methods.setdefault(type_name, set()).add("from_str")
++        start = trait_match.end() - 1
++        depth = 0
++        end = start
++        while end < len(production):
++            if production[end] == "{":
++                depth += 1
++            elif production[end] == "}":
++                depth -= 1
++                if depth == 0:
++                    break
++            end += 1
++        body = production[start + 1 : end]
++        for fm in re.finditer(r"\bfn\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", body):
++            assoc_methods.setdefault(type_name, set()).add(fm.group(1))
++    return pub_symbols, assoc_methods
++
++
++def extract_struct_fields(src: str, struct_name: str) -> set[str]:
++    pattern = re.compile(rf"\bstruct\s+{re.escape(struct_name)}\s*\{{([^}}]*)\}}", re.S)
++    match = pattern.search(src)
++    if not match:
++        return set()
++    fields: set[str] = set()
++    for raw_line in match.group(1).splitlines():
++        line = raw_line.split("//", 1)[0].strip()
++        if not line or line.startswith("#[") or line.startswith("]"):
++            continue
++        if ":" not in line:
++            continue
++        left = line.split(":", 1)[0].strip().removeprefix("pub ").strip()
++        if re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", left):
++            fields.add(left)
++    return fields
++
++
++def extract_struct_literal_field_sets(src: str, struct_name: str) -> list[set[str]]:
++    cleaned = strip_rust_comments_and_strings(src)
++    results: list[set[str]] = []
++    idx = 0
++    needle = f"{struct_name} {{"
++    while True:
++        pos = cleaned.find(needle, idx)
++        if pos == -1:
++            break
++        line_start = cleaned.rfind("\n", 0, pos) + 1
++        prefix_on_line = cleaned[line_start:pos].strip()
++        if (
++            (pos > 0 and (cleaned[pos - 1].isalnum() or cleaned[pos - 1] == "_"))
++            or prefix_on_line.startswith("#[")
++            or re.search(r"\b(struct|enum|trait|impl)\s*$", prefix_on_line)
++        ):
++            idx = pos + len(needle)
++            continue
++        brace_start = cleaned.find("{", pos)
++        depth = 0
++        end = brace_start
++        while end < len(cleaned):
++            if cleaned[end] == "{":
++                depth += 1
++            elif cleaned[end] == "}":
++                depth -= 1
++                if depth == 0:
++                    break
++            end += 1
++        body = cleaned[brace_start + 1 : end]
++        if "pub " not in body and ";" not in body and "#[" not in body:
++            fields: set[str] = set()
++            cur: list[str] = []
++            inner = 0
++            for ch in body:
++                if ch in "([{":
++                    inner += 1
++                elif ch in ")]}":
++                    inner -= 1
++                elif ch == "," and inner == 0:
++                    piece = "".join(cur).strip()
++                    key = piece.split(":", 1)[0].strip() if ":" in piece else piece
++                    if re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", key):
++                        fields.add(key)
++                    cur = []
++                    continue
++                cur.append(ch)
++            tail = "".join(cur).strip()
++            key = tail.split(":", 1)[0].strip() if ":" in tail else tail
++            if re.fullmatch(r"[a-zA-Z_][a-zA-Z0-9_]*", key):
++                fields.add(key)
++            if fields:
++                results.append(fields)
++        idx = end + 1
++    return results
++
++
++def _parse_use_tree(prefix: str, tree: str) -> list[tuple[str, ...]]:
++    """Parse a Rust `use` suffix (including `{a, b::{c, d}}`) into symbol paths."""
++    items: list[tuple[str, ...]] = []
++    tree = tree.strip()
++    if tree.startswith("::"):
++        tree = tree[2:].strip()
++    prefix_parts = tuple(p for p in prefix.split("::") if p)
++    if "{" not in tree:
++        sym = tree.split(" as ", 1)[0].strip()
++        if sym:
++            items.append(prefix_parts + tuple(p.strip() for p in sym.split("::") if p.strip()))
++        return items
++    brace_idx = tree.index("{")
++    head = tree[:brace_idx].strip().rstrip(":")
++    rest = tree[brace_idx + 1 :]
++    # find matching closing brace
++    depth = 1
++    end = 0
++    while end < len(rest) and depth > 0:
++        if rest[end] == "{":
++            depth += 1
++        elif rest[end] == "}":
++            depth -= 1
++        end += 1
++    inside = rest[: end - 1]
++    next_prefix = "::".join(p for p in (*prefix_parts, head) if p)
++    # split top-level commas inside brace
++    parts: list[str] = []
++    buf: list[str] = []
++    d = 0
++    for ch in inside:
++        if ch == "{":
++            d += 1
++        elif ch == "}":
++            d -= 1
++        elif ch == "," and d == 0:
++            parts.append("".join(buf))
++            buf = []
++            continue
++        buf.append(ch)
++    if "".join(buf).strip():
++        parts.append("".join(buf))
++    for part in parts:
++        items.extend(_parse_use_tree(next_prefix, part))
++    return items
++
++
++def verify_cross_module_symbols(rust_root: Path, rs_files: list[Path]) -> list[str]:
++    """Verify `pub mod` declarations and cross-module `use crate::...` / `krb_downloader::...` symbols."""
++    errors: list[str] = []
++    src_root = rust_root / "src"
++    lib_path = src_root / "lib.rs"
++    if not lib_path.is_file():
++        return errors
++
++    module_text: dict[tuple[str, ...], str] = {}
++    module_symbols: dict[tuple[str, ...], set[str]] = {}
++    module_assoc: dict[tuple[str, ...], dict[str, set[str]]] = {}
++
++    def load_module(mod_path: tuple[str, ...]) -> None:
++        if mod_path in module_text:
++            return
++        if len(mod_path) == 1:
++            cand = src_root / f"{mod_path[0]}.rs"
++            if not cand.is_file():
++                cand = src_root / mod_path[0] / "mod.rs"
++        else:
++            cand = src_root.joinpath(*mod_path[:-1], f"{mod_path[-1]}.rs")
++            if not cand.is_file():
++                cand = src_root.joinpath(*mod_path, "mod.rs")
++        if not cand.is_file():
++            return
++        text = cand.read_text(encoding="utf-8")
++        module_text[mod_path] = text
++        syms, assoc = extract_module_symbols(text)
++        module_symbols[mod_path] = syms
++        module_assoc[mod_path] = assoc
++        # Load child pub mod declarations
++        for child in re.findall(r"^\s*pub\s+mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;", text, re.M):
++            load_module(mod_path + (child,))
++
++    lib_text = lib_path.read_text(encoding="utf-8")
++    module_text[()] = lib_text
++    for top_mod in re.findall(r"^\s*pub\s+mod\s+([A-Za-z_][A-Za-z0-9_]*)\s*;", lib_text, re.M):
++        load_module((top_mod,))
++
++    for rs_file in rs_files:
++        rel = rs_file.relative_to(rust_root)
++        cleaned = strip_rust_comments_and_strings(rs_file.read_text(encoding="utf-8"))
++        section = cleaned
++        if True:
++            # Check `use crate::...`, `use krb_downloader::...`, and `use crate::{...}`
++            for m in re.finditer(r"\buse\s+(crate|krb_downloader)::([^;]+);", section):
++                parts_list = _parse_use_tree("", m.group(2))
++                for parts in parts_list:
++                    if not parts or parts[-1] in {"*", "self", "super"}:
++                        continue
++                    # Find deepest declared module prefix
++                    mod_key: tuple[str, ...] | None = None
++                    for k in range(len(parts) - 1, 0, -1):
++                        cand = tuple(parts[:k])
++                        if cand in module_symbols:
++                            mod_key = cand
++                            break
++                    if mod_key is None:
++                        if parts[0] not in {mp[0] for mp in module_symbols if mp}:
++                            errors.append(f"{rel}: unresolved module `{m.group(1)}::{parts[0]}`")
++                        continue
++                    remainder = parts[len(mod_key) :]
++                    if not remainder or remainder[0] in {"*", "self"}:
++                        continue
++                    imported = remainder[0]
++                    if imported in module_symbols[mod_key] or imported in module_assoc[mod_key]:
++                        continue
++                    if re.search(rf"\bpub\s+use\b[^;]*\b{re.escape(imported)}\b", module_text.get(mod_key, "")):
++                        continue
++                    errors.append(
++                        f"{rel}: `{m.group(1)}::{'::'.join(parts)}` -> `{imported}` not found in module `{'::'.join(mod_key)}`"
++                    )
++
++            # Check qualified calls like `krb_downloader::segment_engine::MirrorList::from_urls(...)`,
++            # `crate::protocols::dash::parse_finite_unencrypted_mpd(...)`, or `crate::segment_engine::write_segment_slice(...)`
++            for m in re.finditer(
++                r"\b(?:crate|krb_downloader)::((?:[A-Za-z0-9_]+::)*[A-Za-z0-9_]+)::([A-Za-z_][A-Za-z0-9_]*)(?:::([A-Za-z_][A-Za-z0-9_]*))?\s*\(",
++                section,
++            ):
++                raw_mod, first, second = m.group(1), m.group(2), m.group(3)
++                mod_tuple = tuple(p for p in raw_mod.split("::") if p)
++                # Allow if mod_tuple is directly a known module, or drop last segment if it's a type like `storage::LifetimeStatistics::default`
++                if mod_tuple not in module_symbols and len(mod_tuple) > 1 and mod_tuple[:-1] in module_symbols:
++                    first, second = mod_tuple[-1], first
++                    mod_tuple = mod_tuple[:-1]
++                if mod_tuple not in module_symbols:
++                    if mod_tuple[0] not in {mp[0] for mp in module_symbols if mp}:
++                        errors.append(f"{rel}: qualified call references unknown module `{raw_mod}`")
++                    continue
++                if second is None:
++                    if first not in module_symbols[mod_tuple] and first not in module_assoc[mod_tuple]:
++                        errors.append(
++                            f"{rel}: `{'::'.join(mod_tuple)}::{first}(...)` not declared in module `{raw_mod}`"
++                        )
++                else:
++                    methods = module_assoc[mod_tuple].get(first, set())
++                    if second not in methods and second not in module_symbols[mod_tuple]:
++                        errors.append(
++                            f"{rel}: `{'::'.join(mod_tuple)}::{first}::{second}(...)` not declared in module `{raw_mod}`"
++                        )
++    return errors
++
++
++def verify_cargo_manifests(rust_root: Path) -> list[str]:
++    """Verify rust/Cargo.toml, fuzz/Cargo.toml, and rust/deny.toml for MSRV/feature/licence bugs."""
++    errors: list[str] = []
++    cargo_path = rust_root / "Cargo.toml"
++    if cargo_path.is_file():
++        data = tomllib.loads(cargo_path.read_text(encoding="utf-8"))
++        deps = data.get("dependencies", {})
++        win_deps = data.get("target", {}).get("cfg(windows)", {}).get("dependencies", {})
++        all_deps = set(deps) | set(win_deps)
++        if len(data.get("bin", [])) > 1 and not data.get("package", {}).get("default-run"):
++            errors.append("Cargo.toml defines multiple [[bin]] targets without `default-run = \"krb-downloader\"`")
++
++        for banned in sorted(FORBIDDEN_CRATES):
++            if banned in all_deps:
++                errors.append(f"Cargo.toml declares forbidden/C-linked crate `{banned}`")
++
++        required_deps = {
++            "egui",
++            "ed25519-dalek",
++            "keyring",
++            "quick-xml",
++            "russh",
++            "russh-sftp",
++            "rustls",
++            "rustybuzz",
++            "webpki-roots",
++        }
++        missing_req = sorted(required_deps - set(deps))
++        if missing_req:
++            errors.append(f"Cargo.toml missing required direct dependencies: {missing_req}")
++
++        # Check tokio has `sync` feature (required by tokio::sync::{watch, Mutex})
++        tokio_cfg = deps.get("tokio")
++        if isinstance(tokio_cfg, dict):
++            feats = set(tokio_cfg.get("features", []))
++            if "sync" not in feats:
++                errors.append("Cargo.toml `tokio` dependency missing required `sync` feature")
++        else:
++            errors.append("Cargo.toml `tokio` dependency must explicitly enable `sync` feature")
++
++        # Check suppaftp uses rustls-ring (NOT native-tls or async-rustls-ring)
++        sftp_cfg = deps.get("suppaftp")
++        if not isinstance(sftp_cfg, dict) or sftp_cfg.get("default-features") is not False:
++            errors.append("Cargo.toml `suppaftp` must set `default-features = false`")
++        else:
++            feats = set(sftp_cfg.get("features", []))
++            if "native-tls" in feats or "async-rustls-ring" in feats or "rustls-ring" not in feats:
++                errors.append(
++                    f"Cargo.toml `suppaftp` features must be ['rustls-ring'] (pure-Rust sync), got {sorted(feats)}"
++                )
++
++        # Check rustls uses ring (NOT default aws_lc_rs)
++        rustls_cfg = deps.get("rustls")
++        if not isinstance(rustls_cfg, dict) or rustls_cfg.get("default-features") is not False or "ring" not in set(rustls_cfg.get("features", [])):
++            errors.append("Cargo.toml `rustls` must set `default-features = false, features = ['ring', ...]`")
++
++        # Check keyring does NOT use sync-secret-service (requires C libdbus-1-dev)
++        keyring_cfg = deps.get("keyring")
++        if isinstance(keyring_cfg, dict):
++            kfeats = set(keyring_cfg.get("features", []))
++            if "sync-secret-service" in kfeats or "async-secret-service" not in kfeats or "crypto-rust" not in kfeats:
++                errors.append(
++                    f"Cargo.toml `keyring` must use async-secret-service + crypto-rust (not sync-secret-service), got {sorted(kfeats)}"
++                )
++
++        # Check windows-sys enables Win32_Security_Cryptography for BCryptGenRandom
++        win_cfg = win_deps.get("windows-sys")
++        if isinstance(win_cfg, dict):
++            wfeats = set(win_cfg.get("features", []))
++            if "Win32_Security_Cryptography" not in wfeats:
++                errors.append("Cargo.toml `windows-sys` missing `Win32_Security_Cryptography` feature")
++
++    fuzz_cargo = rust_root / "fuzz/Cargo.toml"
++    if fuzz_cargo.is_file():
++        fdata = tomllib.loads(fuzz_cargo.read_text(encoding="utf-8"))
++        fdeps = fdata.get("dependencies", {})
++        if "krb-downloader" not in fdeps:
++            errors.append("fuzz/Cargo.toml missing `krb-downloader = { path = \"..\" }` dependency")
++        targets = sorted((rust_root / "fuzz/fuzz_targets").glob("*.rs")) if (rust_root / "fuzz/fuzz_targets").is_dir() else []
++        if not targets:
++            errors.append("fuzz/fuzz_targets missing fuzz target .rs files")
++        for target in targets:
++            ttext = target.read_text(encoding="utf-8")
++            if "krb_downloader::" not in ttext:
++                errors.append(f"fuzz target {target.name} does not exercise `krb_downloader::` library parsers")
++
++    deny_path = rust_root / "deny.toml"
++    if deny_path.is_file():
++        ddata = tomllib.loads(deny_path.read_text(encoding="utf-8"))
++        if ddata.get("licenses", {}).get("clarify"):
++            errors.append("deny.toml contains [[licenses.clarify]] entries (avoid unverified license-file hashes)")
++        denied = {entry.get("name") for entry in ddata.get("bans", {}).get("deny", []) if isinstance(entry, dict)}
++        if not {"openssl", "openssl-sys", "native-tls", "aws-lc-sys"}.issubset(denied):
++            errors.append(f"deny.toml bans missing required denied crates, got {sorted(str(x) for x in denied)}")
++
++    return errors
++
++
++def verify_applied_rust_tree(rust_root: Path) -> list[str]:
++    errors: list[str] = []
++    rs_files = sorted(
++        list((rust_root / "src").rglob("*.rs"))
++        + list((rust_root / "tests").rglob("*.rs"))
++        + list((rust_root / "fuzz").rglob("*.rs"))
++    )
++    if not rs_files:
++        return [f"No Rust files found under {rust_root}"]
++
++    for rs_file in rs_files:
++        text = rs_file.read_text(encoding="utf-8")
++        errors.extend(check_balanced_rust_delimiters(rs_file, text))
++        errors.extend(find_msrv_let_chains(rs_file, text))
++
++    # Verify every `pub mod foo;` in lib.rs exists on disk (including benchmarks)
++    lib_path = rust_root / "src/lib.rs"
++    if lib_path.is_file():
++        lib_text = lib_path.read_text(encoding="utf-8")
++        for mod_name in re.findall(r"^\s*pub\s+mod\s+([a-zA-Z0-9_]+)\s*;", lib_text, re.M):
++            if not ((rust_root / f"src/{mod_name}.rs").is_file() or (rust_root / f"src/{mod_name}/mod.rs").is_file()):
++                errors.append(f"lib.rs declares `pub mod {mod_name};` but module file is missing")
++        if "pub mod benchmarks;" not in lib_text:
++            errors.append("lib.rs missing `pub mod benchmarks;` required by tests/benchmark_harness.rs")
++
++    # Verify every `Args { ... }` literal in main.rs initializes all declared `struct Args` fields
++    main_path = rust_root / "src/main.rs"
++    if main_path.is_file():
++        main_text = main_path.read_text(encoding="utf-8")
++        declared = extract_struct_fields(main_text, "Args")
++        if declared:
++            literals = extract_struct_literal_field_sets(main_text, "Args")
++            for i, lit_fields in enumerate(literals):
++                missing = declared - lit_fields
++                if missing:
++                    errors.append(
++                        f"main.rs Args literal #{i + 1} missing declared fields: {sorted(missing)}"
++                    )
++
++    errors.extend(verify_cross_module_symbols(rust_root, rs_files))
++    errors.extend(verify_cargo_manifests(rust_root))
++
++    # Verify key security & parity invariants present in applied Rust tree
++    loopback = (rust_root / "src/loopback.rs").read_text(encoding="utf-8")
++    if "127.0.0.1" not in loopback or "constant_time_eq" not in loopback or "BCryptGenRandom" not in loopback:
++        errors.append("loopback.rs missing 127.0.0.1 bind, constant_time_eq, or Windows BCryptGenRandom")
++    if "application/json" not in loopback or "Vary: Origin" not in loopback:
++        errors.append("loopback.rs missing strict Content-Type: application/json or Vary: Origin")
++    if "NotoSansDevanagari-Regular.ttf" not in (rust_root / "src/fonts.rs").read_text(encoding="utf-8"):
++        errors.append("fonts.rs missing embedded NotoSansDevanagari-Regular.ttf")
++    if "ContentProtection" not in (rust_root / "src/protocols/dash.rs").read_text(encoding="utf-8"):
++        errors.append("protocols/dash.rs missing DRM ContentProtection refusal")
++    dash_src = (rust_root / "src/protocols/dash.rs").read_text(encoding="utf-8")
++    if 'String::from("dynamic")' not in dash_src:
++        errors.append("protocols/dash.rs must default omitted MPD@type to \"dynamic\" per ISO/IEC 23009-1")
++    ftp_src = (rust_root / "src/ftp.rs").read_text(encoding="utf-8")
++    if "rustls" not in ftp_src or "parsed.password().is_some()" not in ftp_src:
++        errors.append("ftp.rs must use pure-Rust rustls and reject embedded URL passwords")
++    rel_src = (rust_root / "src/reliability.rs").read_text(encoding="utf-8")
++    if "verify_strict" not in rel_src:
++        errors.append("reliability.rs must perform real Ed25519 verify_strict verification")
++    imp_cli = rust_root / "src/bin/krb-import-python.rs"
++    if imp_cli.is_file() and "--help" not in imp_cli.read_text(encoding="utf-8"):
++        errors.append("src/bin/krb-import-python.rs must support --help for 5-binary CLI smoke tests")
++    bench_src = (rust_root / "src/benchmarks.rs").read_text(encoding="utf-8")
++    if "measure_single_stream_resume_overhead" not in bench_src or "detect_cpu_model" not in bench_src:
++        errors.append("src/benchmarks.rs must measure single-stream resume overhead and emit cpu_model")
++    gui_src = (rust_root / "src/gui.rs").read_text(encoding="utf-8")
++    if "self.refresh_queue_metrics();\n        crate::fonts::install_devanagari_fonts(context);" in gui_src:
++        errors.append("gui.rs must not call install_devanagari_fonts on every frame inside update()")
++    iss_path = rust_root / "installer/windows.iss"
++    if iss_path.is_file():
++        iss_text = iss_path.read_text(encoding="utf-8")
++        for required_bin in (
++            "krb-downloader.exe",
++            "krb-downloader-hls.exe",
++            "krb-downloader-ftp.exe",
++            "krb-downloader-media.exe",
++            "NotoSansDevanagari-Regular.ttf",
++        ):
++            if required_bin not in iss_text:
++                errors.append(f"installer/windows.iss missing {required_bin}")
++    verify_wf = rust_root.parent / ".github/workflows/rust-verify.yml"
++    if verify_wf.is_file():
++        wf_text = verify_wf.read_text(encoding="utf-8")
++        for required_cmd in (
++            "cargo clippy --locked --all-targets -- -D warnings",
++            "cargo test --locked --all-targets",
++            "cargo audit --file Cargo.lock",
++            "cargo deny --locked --config deny.toml",
++            "benchmark_harness",
++            "compare_benchmarks.py",
++            "workflow_dispatch:",
++        ):
++            if required_cmd not in wf_text:
++                errors.append(f".github/workflows/rust-verify.yml missing required gate `{required_cmd}`")
++        if "git push" in wf_text:
++            errors.append(".github/workflows/rust-verify.yml must never run `git push`")
++
++    return errors
++
++
++def _split_patch_sections(text: str) -> list[tuple[str, str]]:
++    """Split a unified git patch into (target_path, section_text) pairs."""
++    sections: list[tuple[str, str]] = []
++    current_path = ""
++    buf: list[str] = []
++    for line in text.splitlines():
++        if line.startswith("diff --git "):
++            if current_path:
++                sections.append((current_path, "\n".join(buf)))
++            parts = line.split()
++            current_path = parts[-1].removeprefix("b/") if len(parts) >= 4 else line
++            buf = [line]
++        else:
++            buf.append(line)
++    if current_path:
++        sections.append((current_path, "\n".join(buf)))
++    return sections
++
++
++def verify_patch_directory(patch_dir: Path) -> list[str]:
++    errors: list[str] = []
++    sha_ref_re = re.compile(r"^[^@]+@[0-9a-f]{40}$")
++    for name in EXPECTED_PATCHES:
++        p = patch_dir / name
++        if not p.is_file():
++            errors.append(f"Missing expected patch: {name}")
++            continue
++        text = p.read_text(encoding="utf-8", errors="ignore")
++        sections = _split_patch_sections(text)
++        for target_path, sec_text in sections:
++            # Security policy checkers (scripts/check_workflows.py, scripts/verify_rust_patches.py)
++            # intentionally contain forbidden-token deny-list literals; exclude only those rule files.
++            if target_path in ("scripts/check_workflows.py", "scripts/verify_rust_patches.py"):
++                continue
++            for forbidden in FORBIDDEN_RUST_PATTERNS:
++                if forbidden in sec_text:
++                    errors.append(f"Forbidden pattern '{forbidden}' found in {name} ({target_path})")
++        if name == "08-rust-ci-verification-and-benchmark-gate.patch":
++            added_lines = [line[1:] for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
++            added_text = "\n".join(added_lines)
++            if "rust-verify.yml" not in text:
++                errors.append("Patch 08 missing .github/workflows/rust-verify.yml")
++            if "workflow_dispatch:" not in added_text or "bootstrap_lockfile_and_fmt:" not in added_text:
++                errors.append("Patch 08 missing workflow_dispatch / bootstrap_lockfile_and_fmt trigger")
++            if "git push" in added_text:
++                errors.append("Patch 08 workflow must never run `git push`")
++            if "permissions:" not in added_text or "contents: read" not in added_text:
++                errors.append("Patch 08 workflow missing least-privilege permissions: contents: read")
++            if "HTTP_PROXY:" not in added_text or "--manifest-path fuzz/Cargo.toml" not in added_text:
++                errors.append("Patch 08 workflow must isolate CI proxy env vars for loopback tests and pass --manifest-path fuzz/Cargo.toml")
++            uses_refs = [
++                line.split("uses:", 1)[1].strip().split()[0]
++                for line in added_lines
++                if "uses:" in line and not line.strip().startswith("#")
++            ]
++            if not uses_refs:
++                errors.append("Patch 08 expected SHA-pinned `uses:` workflow steps")
++            for ref in uses_refs:
++                if not sha_ref_re.match(ref):
++                    errors.append(f"Patch 08 contains unpinned GitHub Action reference: {ref}")
++        elif name == "09-sync-workflows-and-rust-ci-hardening.patch":
++            added_lines = [line[1:] for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
++            added_text = "\n".join(added_lines)
++            if ".github/workflows/rust.yml" not in text:
++                errors.append("Patch 09 missing .github/workflows/rust.yml Linux build header fix")
++            if "libx11-dev" not in added_text or "libgl1-mesa-dev" not in added_text:
++                errors.append("Patch 09 must install Linux X11/OpenGL dev headers in rust.yml")
++            if "HTTP_PROXY:" not in added_text:
++                errors.append("Patch 09 must isolate CI proxy env vars in rust.yml")
++            for wf in (".github/workflows/ci.yml", ".github/workflows/release.yml", ".github/workflows/security.yml"):
++                if wf not in text:
++                    errors.append(f"Patch 09 missing synced hardened workflow: {wf}")
++            for target_path, sec_text in sections:
++                if target_path.startswith(".github/workflows/"):
++                    wf_added = "\n".join(
++                        line[1:] for line in sec_text.splitlines() if line.startswith("+") and not line.startswith("+++")
++                    )
++                    if "git push" in wf_added:
++                        errors.append(f"Patch 09 workflow {target_path} must never run `git push`")
++    return errors
++
++
++def verify_workflow_directory(workflows_dir: Path) -> list[str]:
++    """Validate all workflow YAML files in a directory against repository CI/security policy."""
++    errors: list[str] = []
++    if not workflows_dir.is_dir():
++        return [f"Workflows directory does not exist: {workflows_dir}"]
++    scripts_dir = str(Path(__file__).resolve().parent)
++    if scripts_dir not in sys.path:
++        sys.path.insert(0, scripts_dir)
++    import check_workflows  # noqa: PLC0415
++
++    wf_files = sorted(workflows_dir.glob("*.yml"))
++    if not wf_files:
++        return [f"No workflow YAML files found in {workflows_dir}"]
++    for wf in wf_files:
++        errs = check_workflows.validate_workflow_file(wf, wf.read_text(encoding="utf-8"))
++        errors.extend(errs)
++    return errors
++
++
++def verify_browser_extension(ext_dir: Path) -> list[str]:
++    errors: list[str] = []
++    bg = (ext_dir / "background.js").read_text(encoding="utf-8")
++    if "http://127.0.0.1:8765/download" not in bg:
++        errors.append("browser-extension/background.js missing http://127.0.0.1:8765/download")
++    if "Bearer " not in bg:
++        errors.append("browser-extension/background.js missing Bearer auth header")
++    for manifest_name in ("manifest.json", "manifest.firefox.json"):
++        data = json.loads((ext_dir / manifest_name).read_text(encoding="utf-8"))
++        hosts = data.get("host_permissions", [])
++        if hosts != ["http://127.0.0.1:8765/*"]:
++            errors.append(f"{manifest_name} host_permissions must be strictly ['http://127.0.0.1:8765/*'], got {hosts}")
++        if "<all_urls>" in hosts:
++            errors.append(f"{manifest_name} must not request <all_urls>")
++    return errors
++
++
++def verify_sequential_apply_from_ref(
++    repo_root: Path,
++    base_ref: str,
++    patch_dir: Path,
++    deny_src: Path | None = None,
++) -> list[str]:
++    git_bin = shutil.which("git")
++    tar_bin = shutil.which("tar")
++    if git_bin is None or tar_bin is None:
++        return ["git and tar executables are required for --base-ref verification"]
++    errors: list[str] = []
++    with tempfile.TemporaryDirectory(prefix="krb-patch-verify-") as tmp:
++        tmp_path = Path(tmp)
++        archive = subprocess.run(  # noqa: S603
++            [git_bin, "archive", base_ref],
++            cwd=repo_root,
++            capture_output=True,
++            check=False,
++        )
++        if archive.returncode != 0:
++            return [f"git archive {base_ref} failed: {archive.stderr.decode('utf-8', 'replace')}"]
++        tar = subprocess.run(  # noqa: S603
++            [tar_bin, "-x", "-C", str(tmp_path)],
++            input=archive.stdout,
++            capture_output=True,
++            check=False,
++        )
++        if tar.returncode != 0:
++            return [f"tar extract failed: {tar.stderr.decode('utf-8', 'replace')}"]
++        for name in EXPECTED_PATCHES:
++            res = subprocess.run(  # noqa: S603
++                [git_bin, "apply", str(patch_dir / name)],
++                cwd=tmp_path,
++                capture_output=True,
++                text=True,
++                check=False,
++            )
++            if res.returncode != 0:
++                errors.append(f"git apply failed for {name}: {res.stderr.strip()}")
++                return errors
++        if deny_src is not None and deny_src.is_file():
++            shutil.copy2(deny_src, tmp_path / "rust/deny.toml")
++        errors.extend(verify_applied_rust_tree(tmp_path / "rust"))
++        wf_dir = tmp_path / ".github/workflows"
++        if wf_dir.is_dir():
++            errors.extend(verify_workflow_directory(wf_dir))
++    return errors
++
++
++def main() -> int:
++    parser = argparse.ArgumentParser(description="Verify KRB DOWNLOADER Rust 2.x patch bundle.")
++    parser.add_argument("--patch-dir", type=Path, default=PATCH_DIR)
++    parser.add_argument("--applied-rust-dir", type=Path, default=None)
++    parser.add_argument("--workflows-dir", type=Path, default=None)
++    parser.add_argument("--repo-root", type=Path, default=ROOT)
++    parser.add_argument("--base-ref", type=str, default=None)
++    parser.add_argument("--extension-dir", type=Path, default=ROOT / "browser-extension")
++    args = parser.parse_args()
++
++    errors: list[str] = []
++    errors.extend(verify_patch_directory(args.patch_dir))
++    if args.extension_dir.is_dir():
++        errors.extend(verify_browser_extension(args.extension_dir))
++    if args.applied_rust_dir is not None:
++        errors.extend(verify_applied_rust_tree(args.applied_rust_dir))
++    if args.workflows_dir is not None:
++        errors.extend(verify_workflow_directory(args.workflows_dir))
++    if args.base_ref is not None:
++        errors.extend(
++            verify_sequential_apply_from_ref(
++                args.repo_root,
++                args.base_ref,
++                args.patch_dir,
++                deny_src=args.patch_dir / "cargo-deny.toml",
++            )
++        )
++
++    if errors:
++        for err in errors:
++            print(f"ERROR: {err}", file=sys.stderr)
++        return 1
++    print("Rust 2.x patch bundle static verification PASSED.")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/src/krb_downloader/_meta.py b/src/krb_downloader/_meta.py
+index f3e48b1..e816325 100644
+--- a/src/krb_downloader/_meta.py
++++ b/src/krb_downloader/_meta.py
+@@ -5,5 +5,5 @@ __app_name__ = "KRB DOWNLOADER"
+ __author__ = "Khemraj Bhattarai"
+ __email__ = "Khemraj73@gmail.com"
+ __year__ = "2026"
+-__version__ = "0.1.0"
++__version__ = "0.2.0"
+ tagline = "Paste a link, press one button, watch it fly."
+diff --git a/src/krb_downloader/engine/downloader.py b/src/krb_downloader/engine/downloader.py
+index 0d3fcd4..b28c005 100644
+--- a/src/krb_downloader/engine/downloader.py
++++ b/src/krb_downloader/engine/downloader.py
+@@ -155,8 +155,9 @@ def _open(url: str, headers: dict[str, str] | None = None, timeout: float = 30,
+         **(headers or {}),
+         "User-Agent": f"KRB-DOWNLOADER/{__version__}",
+     }
+-    request = urllib.request.Request(url, headers=merged)
+-    return opener.open(request, timeout=timeout) if opener else urllib.request.urlopen(
++    # Scheme is restricted to HTTP/HTTPS by callers and SafeRedirectHandler.
++    request = urllib.request.Request(url, headers=merged)  # noqa: S310
++    return opener.open(request, timeout=timeout) if opener else urllib.request.urlopen(  # noqa: S310
+         request, timeout=timeout
+     )
+ 
+diff --git a/src/krb_downloader/protocols/ftp.py b/src/krb_downloader/protocols/ftp.py
+index 470c4bd..645251e 100644
+--- a/src/krb_downloader/protocols/ftp.py
++++ b/src/krb_downloader/protocols/ftp.py
+@@ -54,8 +54,10 @@ class FTPDownloader:
+                 or len(remote_path) > 4096
+                 or any(ord(char) < 32 or ord(char) == 127 for char in user + password)):
+             raise DownloadError("FTP credentials or remote path exceed safe limits.")
+-        client = (ftplib.FTP_TLS(context=ssl.create_default_context())
+-                  if scheme == "ftps" else ftplib.FTP())
++        # FTPS enforces verified TLS and protected data channels; plain FTP
++        # reaches this line only when allow_plaintext=True was explicitly passed.
++        client = (ftplib.FTP_TLS(context=ssl.create_default_context())  # noqa: S321
++                  if scheme == "ftps" else ftplib.FTP())  # noqa: S321
+         transferred = 0
+         try:
+             client.connect(parsed.hostname, port or 21, timeout=self.timeout)
+diff --git a/src/krb_downloader/protocols/hls.py b/src/krb_downloader/protocols/hls.py
+index 744f6f8..769c310 100644
+--- a/src/krb_downloader/protocols/hls.py
++++ b/src/krb_downloader/protocols/hls.py
+@@ -15,7 +15,8 @@ MAX_SEGMENTS = 10_000
+ 
+ 
+ def _request(url: str, timeout: float):
+-    request = urllib.request.Request(url, headers={
++    # Callers restrict URLs to credential-free HTTP/HTTPS; SafeRedirectHandler enforces redirects.
++    request = urllib.request.Request(url, headers={  # noqa: S310
+         "Accept-Encoding": "identity",
+         "User-Agent": f"KRB-DOWNLOADER/{__version__}",
+     })

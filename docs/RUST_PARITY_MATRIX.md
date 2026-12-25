@@ -6,9 +6,9 @@
 Date: `2026-12-24`  
 Status: **STATICALLY MAPPED & AUDITED — Rust compilation & runtime execution remain UNVERIFIED until run on `rust-v2-rewrite` with Rust `1.85.1+`**  
 Reference branch: `main` (`5796224`, Python `0.2.0`, untouched rollback baseline)  
-Prepared target: `rust-v2-rewrite@8ce63c8` + `docs/rust-v2-patches/01..08` + `cargo-deny.toml`
+Prepared target: `rust-v2-rewrite@8ce63c8` + `docs/rust-v2-patches/01..09` + `cargo-deny.toml`
 
-This document fulfills the Python feature inventory and Rust parity mapping requirements in `docs/RUST_PARITY_ACCEPTANCE.md` (items 1 and 2). Every Python `0.2.0` capability below was inspected directly from `src/krb_downloader/`, `browser-extension/`, `installer/`, and `locales/`, and mapped to its exact Rust implementation in the prepared `01..08` patch series, automated test coverage, and required manual QA case.
+This document fulfills the Python feature inventory and Rust parity mapping requirements in `docs/RUST_PARITY_ACCEPTANCE.md` (items 1 and 2). Every Python `0.2.0` capability below was inspected directly from `src/krb_downloader/`, `browser-extension/`, `installer/`, and `locales/`, and mapped to its exact Rust implementation in the prepared `01..09` patch series, automated test coverage, and required manual QA case.
 
 ---
 
