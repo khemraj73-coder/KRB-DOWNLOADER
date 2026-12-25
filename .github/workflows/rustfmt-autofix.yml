@@ -1,0 +1,49 @@
+name: Rust formatting autofix
+
+on:
+  push:
+    branches:
+      - rust-v2-rewrite
+    paths:
+      - "rust/**/*.rs"
+      - "rust/Cargo.toml"
+      - ".github/workflows/rustfmt-autofix.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rustfmt-autofix-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  format:
+    if: github.ref == 'refs/heads/rust-v2-rewrite'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Rust migration branch
+        uses: actions/checkout@v4
+        with:
+          ref: rust-v2-rewrite
+          persist-credentials: true
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Refresh Rust dependency lockfile
+        working-directory: rust
+        run: cargo generate-lockfile
+      - name: Apply canonical Rust formatting
+        working-directory: rust
+        run: cargo fmt --all
+      - name: Commit formatting corrections
+        shell: bash
+        run: |
+          if git diff --quiet; then
+            echo "Rust formatting is already canonical."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add rust
+          git commit -m "style(rust): apply canonical rustfmt formatting"
+          git push origin HEAD:rust-v2-rewrite
