@@ -32,6 +32,9 @@ krb-downloader-gui = "krb_downloader.gui:main"
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+krb_downloader = ["locales/*.json", "themes/*.json", "assets/icons/*.png", "assets/icons/*.ico", "assets/icons/*.icns"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"

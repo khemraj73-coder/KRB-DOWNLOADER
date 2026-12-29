@@ -4,7 +4,9 @@ Created and maintained by Khemraj Bhattarai
 
 **Paste a link, press one button, watch it fly.**
 
-A privacy-first general-purpose download manager. The repository currently implements direct HTTP/HTTPS downloads, a bounded queue, a Nepali-first desktop UI, optional FTP/verified FTPS, finite unencrypted HLS, user-initiated browser link handoff and a Windows packaging path.
+A privacy-first general-purpose download manager. The repository currently implements direct HTTP/HTTPS downloads, a bounded queue, a Nepali-first desktop UI, optional FTP/verified FTPS, finite unencrypted HLS, user-initiated browser link handoff and packaging for Windows (installer), macOS (unsigned app) and Linux (tar.gz bundle). Web, Android and iOS apps are planned; see the platform table in [progress](docs/PROGRESS.md).
+
+KRB · Khemraj Bhattarai — Khemraj73@gmail.com
 
 > **Disclaimer:** Provided “as is”, without warranty. This software does not host, index, or provide content. Users are responsible for what they download and must respect copyright, licences, and site terms.
 

@@ -58,5 +58,7 @@
   "settings_schedule_start": "Do not start downloads before (local time)",
   "settings_schedule_stop": "Stop starting downloads at (local time)",
   "settings_schedule_help": "Use YYYY-MM-DD HH:MM local time. A stop time prevents new downloads from starting; active downloads continue.",
-  "invalid_schedule": "Enter valid local start and stop times. The stop time must be later than the start time."
+  "invalid_schedule": "Enter valid local start and stop times. The stop time must be later than the start time.",
+  "reduce_motion": "Reduce motion",
+  "brand_line": "KRB · Khemraj Bhattarai"
 }

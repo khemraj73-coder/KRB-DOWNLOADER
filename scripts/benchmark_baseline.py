@@ -135,7 +135,7 @@ def measure_startup(iterations: int = 7) -> dict[str, Any]:
             time.sleep(0.002)
         out, _err = proc.communicate(timeout=15)
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        if proc.returncode != 0 or "0.2.0" not in out:
+        if proc.returncode != 0 or __import__("krb_downloader._meta", fromlist=["__version__"]).__version__ not in out:
             raise RuntimeError(f"CLI --version benchmark failed: rc={proc.returncode}")
         samples_ms.append(elapsed_ms)
         if peak_sample > 0:

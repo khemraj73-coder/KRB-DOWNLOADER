@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import subprocess
 import sys
@@ -79,7 +80,7 @@ def test_release_evidence_keeps_manual_legal_and_rust_gates_honestly_pending(tmp
         run_gates=False,
         gates_json_path=gates_json,
     )
-    assert report["metadata"]["app_version"] == "0.2.0"
+    assert report["metadata"]["app_version"] == importlib.import_module("krb_downloader._meta").__version__
     assert report["installer_verification"]["status"] == "VERIFIED_MATCH"
     assert report["summary"]["automated_all_passed"] is True
     assert report["summary"]["installer_checksum_verified"] is True

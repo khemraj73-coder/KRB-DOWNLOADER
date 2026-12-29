@@ -37,6 +37,7 @@ PYTHON_TO_RUST_SETTINGS_MAP: dict[str, str] = {
     "speed_limit_bps": "mapped_preferences",
     "download_directory": "mapped_preferences",
     "clipboard_monitor": "mapped_preferences",
+    "reduce_motion": "python_only_ui_preference_pending_rust",
     "schedule_start_at": "mapped_preferences",
     "schedule_stop_at": "mapped_preferences",
     "first_run": "mapped_preferences_onboarding_completed",
@@ -205,7 +206,9 @@ def verify_rust_migration_patch_covers_python_schema(
     for key in sorted(DEFAULT_SETTINGS.keys()):
         if key not in PYTHON_TO_RUST_SETTINGS_MAP:
             errors.append(f"Python DEFAULT_SETTINGS key '{key}' missing from PYTHON_TO_RUST_SETTINGS_MAP")
-        if f'"{key}"' not in combined and key not in {"update_checks", "first_run"}:
+        python_only = PYTHON_TO_RUST_SETTINGS_MAP.get(key, "").startswith("python_only")
+        if (f'"{key}"' not in combined and key not in {"update_checks", "first_run"}
+                and not python_only):
             errors.append(f"Rust migration source missing handling for Python settings key '{key}'")
 
     # 2. Every column created by Python HistoryStore must be handled in Rust legacy_import.rs

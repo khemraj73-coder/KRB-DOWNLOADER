@@ -142,4 +142,4 @@ def test_freeze_script_declares_required_bundled_packages_and_assets():
     assert found_packages == {"krb_downloader", "customtkinter", "darkdetect", "packaging"}
     assert "locales" in include_files_text
     assert "themes" in include_files_text
-    assert importlib.import_module("krb_downloader._meta").__version__ == "0.2.0"
+    assert importlib.import_module("krb_downloader._meta").__version__ == "0.3.0"
