@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2A3F73"/><stop offset="1" stop-color="#0A1020"/></linearGradient>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient>
+    <radialGradient id="sun" cx=".38" cy=".32" r=".8"><stop offset="0" stop-color="#FFC48A"/><stop offset=".45" stop-color="#FF6A3D"/><stop offset="1" stop-color="#C8321A"/></radialGradient>
+    <radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FF6A3D" stop-opacity=".55"/><stop offset="1" stop-color="#FF6A3D" stop-opacity="0"/></radialGradient>
+    <linearGradient id="rockL" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5A6C99"/><stop offset="1" stop-color="#26335A"/></linearGradient>
+    <linearGradient id="rockR" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#34436E"/><stop offset="1" stop-color="#111A36"/></linearGradient>
+    <linearGradient id="arrow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#C9D6F5"/></linearGradient>
+    <linearGradient id="arrowSide" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#8FA3D6"/><stop offset="1" stop-color="#6C80B8"/></linearGradient>
+    <filter id="sh" x="-30%" y="-30%" width="160%" height="170%"><feDropShadow dx="0" dy="26" stdDeviation="22" flood-color="#000" flood-opacity=".55"/></filter>
+    <clipPath id="sq"><rect x="40" y="40" width="944" height="944" rx="230"/></clipPath>
+  </defs>
+  <rect x="40" y="40" width="944" height="944" rx="230" fill="url(#bg)"/>
+  <g clip-path="url(#sq)">
+    <circle cx="690" cy="330" r="330" fill="url(#glow)"/>
+    <circle cx="690" cy="330" r="140" fill="url(#sun)"/>
+    <polygon points="40,760 330,400 520,640 640,520 984,800 984,984 40,984" fill="url(#rockL)"/>
+    <polygon points="330,400 368,448 345,440 325,470 300,445 281,461" fill="#EAF0FF"/><polygon points="330,400 368,448 345,440 325,470" fill="#fff"/>
+    <polygon points="330,400 440,640 250,760 40,760" fill="#000" opacity=".12"/>
+    <polygon points="300,800 560,520 800,800 984,860 984,984 40,984 40,860" fill="url(#rockR)"/>
+    <polygon points="560,520 608,576 585,568 560,595 535,568 508,576" fill="#fff" opacity=".92"/>
+    <polygon points="560,520 560,595 535,568 508,576" fill="#9DB0E0" opacity=".6"/>
+    <ellipse cx="512" cy="984" rx="700" ry="120" fill="#000" opacity=".25"/>
+  </g>
+  <g filter="url(#sh)">
+    <path d="M432 250 H592 V470 H680 L512 650 L344 470 H432 Z" fill="url(#arrow)"/>
+    <path d="M592 250 V470 H680 L512 650 V610 L640 470 H560 V250 Z" fill="url(#arrowSide)" opacity=".85"/>
+    <rect x="300" y="700" width="424" height="64" rx="32" fill="url(#arrow)"/>
+    <rect x="300" y="744" width="424" height="24" rx="12" fill="#8FA3D6" opacity=".7"/>
+  </g>
+  <text x="512" y="900" text-anchor="middle" font-family="DejaVu Sans, Arial, sans-serif" font-weight="800" font-size="92" letter-spacing="14" fill="#fff" opacity=".92">KRB</text>
+  <rect x="40" y="40" width="944" height="470" rx="230" fill="url(#gloss)" clip-path="url(#sq)"/>
+  <rect x="44" y="44" width="936" height="936" rx="226" fill="none" stroke="#fff" stroke-opacity=".22" stroke-width="6"/>
+</svg>

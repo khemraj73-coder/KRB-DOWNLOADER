@@ -121,6 +121,9 @@ jobs:
           tar -C build -czf Output/KRB-DOWNLOADER-Linux-x86_64.tar.gz KRB-DOWNLOADER
           python -m pip wheel --no-deps --no-build-isolation . -w Output
           python -m zipfile -l Output/krb_downloader-*.whl | grep -q "krb_downloader/locales/ne.json"
+          node web/engine.test.mjs
+          (cd web && python -m zipfile -c ../Output/KRB-DOWNLOADER-Web.zip index.html style.css app.js engine.js i18n.js sw.js manifest.webmanifest icons)
+          python -m zipfile -l Output/KRB-DOWNLOADER-Web.zip | grep -q "icons/icon-maskable-512.png"
           ls -la Output
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -130,6 +133,7 @@ jobs:
           path: |
             Output/KRB-DOWNLOADER-Linux-x86_64.tar.gz
             Output/krb_downloader-*.whl
+            Output/KRB-DOWNLOADER-Web.zip
 
   macos:
     runs-on: macos-latest
@@ -186,7 +190,7 @@ jobs:
           find artifacts/KRB-DOWNLOADER-Linux artifacts/KRB-DOWNLOADER-macOS -type f \( -name '*.tar.gz' -o -name '*.whl' -o -name '*.zip' \) -exec cp {} release/ \;
           cd release
           if [ ! -f KRB-DOWNLOADER-macOS-arm64.zip ]; then echo "::warning::macOS build unavailable for this release"; fi
-          sha256sum KRB-DOWNLOADER-Setup.exe KRB-DOWNLOADER-Linux-x86_64.tar.gz krb_downloader-*.whl $(ls KRB-DOWNLOADER-macOS-arm64.zip 2>/dev/null) > SHA256SUMS.txt
+          sha256sum KRB-DOWNLOADER-Setup.exe KRB-DOWNLOADER-Linux-x86_64.tar.gz KRB-DOWNLOADER-Web.zip krb_downloader-*.whl $(ls KRB-DOWNLOADER-macOS-arm64.zip 2>/dev/null) > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
           ls -la
       - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
