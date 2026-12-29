@@ -24,6 +24,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "download_directory": "",
     "update_checks": False,
     "clipboard_monitor": False,
+    "reduce_motion": False,
     "first_run": True,
     "schedule_start_at": "",
     "schedule_stop_at": "",
@@ -188,6 +189,8 @@ def load_settings(path: Path | str) -> dict[str, Any]:
             settings[key] = min(max(int(settings[key]), minimum), maximum)
         except (TypeError, ValueError):
             settings[key] = default
+    if not isinstance(settings.get("reduce_motion"), bool):
+        settings["reduce_motion"] = False
     if not isinstance(settings.get("download_directory"), str):
         settings["download_directory"] = ""
     for key in ("schedule_start_at", "schedule_stop_at"):

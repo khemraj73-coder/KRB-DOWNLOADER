@@ -1,12 +1,28 @@
 # Project progress
 
-Last updated: 2026-12-24
+Last updated: 2026-12-29
 
 ## Overall status
 
 <em>Pre-release; not v1.0.</em> The repository contains a working implementation path for the HTTP/HTTPS engine, queue, Nepali-first desktop shell, FTP/FTPS and finite plain-HLS adapters, optional browser link handoff, and Windows packaging. `v0.2.0` was released on `2026-12-20` (commit `5796224`). Do not publish a v1.0 release until current-head CI, Windows manual QA, installer verification, and the human security/licence review are complete.
 
 The current GitHub Actions run is the authority for automated status. A previous green run does not validate later commits. On `v0.2.0` (`5796224`), GitHub Actions CI run `50582861738` and Security audit run `50582861698` (plus scheduled run `50795359082`) all passed. Subsequent CI, dependency, supply-chain security and Rust 2.x Draft PR #2 audit updates on branch `arena/a07f3a92-krb-downloader` are recorded in [CI, dependency, security and Rust 2.x audit — 2026-12-24](RUST_AND_CI_AUDIT_2026-12-24.md).
+
+## Platform status (owner rule: all six platforms must be fully functional)
+
+| Platform | Status | Release file | Notes |
+|---|---|---|---|
+| Windows | पूर्ण / Full | `KRB-DOWNLOADER-Setup.exe` | cx_Freeze + Inno Setup, built in CI since 0.2.0 |
+| macOS | आंशिक / Partial | `KRB-DOWNLOADER-macOS-arm64.zip` | New in 0.3.0: unsigned Apple Silicon `.app`; not yet launched on a real Mac; Intel build pending |
+| Linux | आंशिक / Partial | `KRB-DOWNLOADER-Linux-x86_64.tar.gz`, wheel | New in 0.3.0: frozen bundle needs system Tk; no `.deb`/AppImage yet; GUI not yet launched in CI |
+| Web | छैन / None | — | Needs shared web UI (see DECISIONS 2026-12-29) |
+| Android | छैन / None | — | Planned: Capacitor APK around the web UI |
+| iOS | छैन / None | — | Planned: Capacitor unsigned IPA |
+
+### अर्को कदम / Next steps
+1. Start `web/`: a static KRB web app (Nepali/English, 3D tilt cards, `prefers-reduced-motion`) that downloads CORS-enabled URLs with `fetch` streams, progress, pause via `AbortController` + Range resume; deploy to GitHub Pages and attach a zip to the release.
+2. Wrap `web/` with Capacitor for Android (debug-signed APK in CI) and iOS (unsigned IPA on macOS runner).
+3. Linux: add an AppImage or `.deb` and an xvfb GUI smoke launch in CI; macOS: add an Intel (`macos-15-intel`) build and a launch smoke test.
 
 ## Phase checklist
 

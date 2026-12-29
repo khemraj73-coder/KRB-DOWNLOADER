@@ -14,6 +14,7 @@ OutputBaseFilename=KRB-DOWNLOADER-Setup
 OutputDir=..\Output
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
+SetupIconFile=..\src\krb_downloader\assets\icons\krb.ico
 UninstallDisplayIcon={app}\KRB DOWNLOADER.exe
 SetupLogging=yes
 

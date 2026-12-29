@@ -29,7 +29,10 @@ from krb_downloader.engine.storage import (
 from krb_downloader.i18n import Translator
 from krb_downloader.integrations.loopback import start_loopback_server
 from krb_downloader.themes import load_theme
+from krb_downloader.ui.depth import attach_hover_depth
 from krb_downloader.ui.links import download_metadata
+
+ICON_DIR = Path(__file__).resolve().parents[1] / "assets" / "icons"
 
 
 class DownloaderApp(ctk.CTk):
@@ -78,6 +81,7 @@ class DownloaderApp(ctk.CTk):
         self.handoff_server = None
         self.handoff_thread = None
         self.title(__app_name__)
+        self._set_window_icon()
         self.geometry("920x700")
         self.minsize(740, 560)
         self._build()
@@ -96,6 +100,27 @@ class DownloaderApp(ctk.CTk):
     def tr(self, key: str) -> str:
         return self.translator.gettext(key)
 
+    def _set_window_icon(self) -> None:
+        """Show the owner's KRB logo in the title bar, taskbar and dock."""
+        try:
+            self._icon_image = tk.PhotoImage(file=str(ICON_DIR / "krb-logo-256.png"))
+            self.iconphoto(True, self._icon_image)
+            if sys.platform == "win32":
+                self.iconbitmap(default=str(ICON_DIR / "krb.ico"))
+        except (tk.TclError, OSError):
+            self._icon_image = None
+
+    def _reduce_motion(self) -> bool:
+        return bool(self.settings.get("reduce_motion", False))
+
+    def _make_card(self) -> ctk.CTkFrame:
+        colors = self.theme["colors"]
+        card = ctk.CTkFrame(self.rows, corner_radius=14, fg_color=colors["surface"])
+        card.pack(fill="x", padx=8, pady=6)
+        attach_hover_depth(card, colors, reduce_motion=self._reduce_motion)
+        self.cards.append(card)
+        return card
+
     def _build(self) -> None:
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(3, weight=1)
@@ -105,7 +130,10 @@ class DownloaderApp(ctk.CTk):
                                     font=ctk.CTkFont(size=26, weight="bold"))
         self.heading.pack(anchor="w", padx=20, pady=(16, 2))
         self.tagline = ctk.CTkLabel(self.header, text=self.tr("tagline"))
-        self.tagline.pack(anchor="w", padx=20, pady=(0, 16))
+        self.tagline.pack(anchor="w", padx=20, pady=(0, 4))
+        self.brand = ctk.CTkLabel(self.header, text=self.tr("brand_line"),
+                                  font=ctk.CTkFont(size=12, weight="bold"))
+        self.brand.pack(anchor="w", padx=20, pady=(0, 14))
 
         toolbar = ctk.CTkFrame(self, fg_color="transparent")
         toolbar.grid(row=1, column=0, sticky="ew", padx=20, pady=8)
@@ -152,13 +180,14 @@ class DownloaderApp(ctk.CTk):
         self.header.configure(fg_color=colors["surface"])
         self.heading.configure(text_color=colors["text"])
         self.tagline.configure(text_color=colors["muted"])
+        self.brand.configure(text_color=colors["accent"])
         self.add_button.configure(fg_color=colors["accent"],
                                   hover_color=colors["accent_hover"])
         self.rows.configure(fg_color=colors["surface"])
         self.footer.configure(text_color=colors["muted"])
         self.graph.configure(background=colors["surface"])
         for card in self.cards:
-            card.configure(fg_color=colors["surface"])
+            attach_hover_depth(card, colors, reduce_motion=self._reduce_motion)
         for bar in self.progress_bars.values():
             bar.configure(progress_color=colors["accent"])
         self._draw_graph()
@@ -172,6 +201,7 @@ class DownloaderApp(ctk.CTk):
     def _change_language(self, value: str) -> None:
         self.translator.set_language({"नेपाली": "ne", "English": "en", "हिन्दी": "hi"}[value])
         self.rows.configure(label_text=self.tr("downloads"))
+        self.brand.configure(text=self.tr("brand_line"))
         self.footer.configure(text=self.tr("disclaimer"))
         self.add_button.configure(text=self.tr("add_url"))
         self.handoff_button.configure(text=self.tr("browser_handoff"))
@@ -206,7 +236,7 @@ class DownloaderApp(ctk.CTk):
     def _about_dialog(self) -> None:
         dialog = ctk.CTkToplevel(self)
         dialog.title(self.tr("about"))
-        dialog.geometry("520x300")
+        dialog.geometry("520x360")
         dialog.transient(self)
         dialog.grab_set()
         ctk.CTkLabel(dialog, text=self.tr("app_title"),
@@ -219,6 +249,8 @@ class DownloaderApp(ctk.CTk):
         ctk.CTkLabel(dialog, text=f'{self.tr("maintainer")}: {__author__}').pack(
             anchor="w", padx=20, pady=3)
         ctk.CTkLabel(dialog, text=__email__).pack(anchor="w", padx=20, pady=3)
+        ctk.CTkLabel(dialog, text=self.tr("brand_line"),
+                     text_color=self.theme["colors"]["accent"]).pack(anchor="w", padx=20, pady=3)
         ctk.CTkLabel(dialog, text=f'{self.tr("license_label")}: MIT').pack(
             anchor="w", padx=20, pady=3)
         ctk.CTkLabel(dialog, text=self.tr("disclaimer"), wraplength=470,
@@ -227,7 +259,7 @@ class DownloaderApp(ctk.CTk):
     def _settings_dialog(self) -> None:
         dialog = ctk.CTkToplevel(self)
         dialog.title(self.tr("settings"))
-        dialog.geometry("640x430")
+        dialog.geometry("640x500")
         dialog.transient(self)
         dialog.grab_set()
         dialog.grid_columnconfigure(1, weight=1)
@@ -253,6 +285,10 @@ class DownloaderApp(ctk.CTk):
         stop_entry.grid(row=3, column=1, sticky="ew", padx=18, pady=8)
         ctk.CTkLabel(dialog, text=self.tr("settings_schedule_help"), wraplength=570).grid(
             row=4, column=0, columnspan=2, sticky="w", padx=18, pady=4)
+        motion_checkbox = ctk.CTkCheckBox(dialog, text=self.tr("reduce_motion"))
+        if self._reduce_motion():
+            motion_checkbox.select()
+        motion_checkbox.grid(row=7, column=0, columnspan=2, sticky="w", padx=18, pady=8)
         folder_label = ctk.CTkLabel(dialog, text=str(self.download_dir), wraplength=500)
         folder_label.grid(row=5, column=1, sticky="w", padx=18, pady=8)
 
@@ -286,6 +322,7 @@ class DownloaderApp(ctk.CTk):
                 "download_directory": str(self.download_dir),
                 "schedule_start_at": schedule_start,
                 "schedule_stop_at": schedule_stop,
+                "reduce_motion": bool(motion_checkbox.get()),
             })
             save_settings(self.settings_path, self.settings)
             dialog.destroy()
@@ -295,7 +332,7 @@ class DownloaderApp(ctk.CTk):
         ctk.CTkButton(dialog, text=self.tr("browse"), command=browse).grid(
             row=5, column=0, padx=18, pady=8)
         ctk.CTkButton(dialog, text=self.tr("save_settings"), command=save).grid(
-            row=6, column=1, sticky="e", padx=18, pady=18)
+            row=8, column=1, sticky="e", padx=18, pady=18)
 
     def _first_run_wizard(self) -> None:
         if not self.winfo_exists():
@@ -445,9 +482,7 @@ class DownloaderApp(ctk.CTk):
             return
 
         colors = self.theme["colors"]
-        card = ctk.CTkFrame(self.rows, corner_radius=10, fg_color=colors["surface"])
-        card.pack(fill="x", padx=8, pady=6)
-        self.cards.append(card)
+        card = self._make_card()
         ctk.CTkLabel(card, text=filename_hint, anchor="w").pack(
             fill="x", padx=12, pady=(10, 2))
         action_row = ctk.CTkFrame(card, fg_color="transparent")
@@ -487,9 +522,7 @@ class DownloaderApp(ctk.CTk):
         colors = self.theme["colors"]
         for record in reversed(records):
             item_id = record["id"]
-            card = ctk.CTkFrame(self.rows, corner_radius=10, fg_color=colors["surface"])
-            card.pack(fill="x", padx=8, pady=6)
-            self.cards.append(card)
+            card = self._make_card()
             ctk.CTkLabel(card, text=record["url"], anchor="w").pack(
                 fill="x", padx=12, pady=(10, 2))
             progress_bar = ctk.CTkProgressBar(card, progress_color=colors["accent"])
