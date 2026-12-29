@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Khemraj Bhattarai
-"""Static verifier for the KRB DOWNLOADER Rust 2.x patch bundle (01..07).
+"""Static verifier for the KRB DOWNLOADER Rust 2.x patch bundle (01..09).
 
 Performs genuine, deterministic static verification without requiring cargo/rustc:
 1. Checks sequential `git apply` (when a base archive or git ref is supplied).
@@ -44,6 +44,7 @@ EXPECTED_PATCHES = [
     "06-integration-bins-benchmarks-and-fuzz.patch",
     "07-compile-security-msrv-and-parity-fixes.patch",
     "08-rust-ci-verification-and-benchmark-gate.patch",
+    "09-sync-workflows-and-rust-ci-hardening.patch",
 ]
 
 FORBIDDEN_RUST_PATTERNS = (
@@ -703,6 +704,25 @@ def verify_applied_rust_tree(rust_root: Path) -> list[str]:
     return errors
 
 
+def _split_patch_sections(text: str) -> list[tuple[str, str]]:
+    """Split a unified git patch into (target_path, section_text) pairs."""
+    sections: list[tuple[str, str]] = []
+    current_path = ""
+    buf: list[str] = []
+    for line in text.splitlines():
+        if line.startswith("diff --git "):
+            if current_path:
+                sections.append((current_path, "\n".join(buf)))
+            parts = line.split()
+            current_path = parts[-1].removeprefix("b/") if len(parts) >= 4 else line
+            buf = [line]
+        else:
+            buf.append(line)
+    if current_path:
+        sections.append((current_path, "\n".join(buf)))
+    return sections
+
+
 def verify_patch_directory(patch_dir: Path) -> list[str]:
     errors: list[str] = []
     sha_ref_re = re.compile(r"^[^@]+@[0-9a-f]{40}$")
@@ -712,9 +732,15 @@ def verify_patch_directory(patch_dir: Path) -> list[str]:
             errors.append(f"Missing expected patch: {name}")
             continue
         text = p.read_text(encoding="utf-8", errors="ignore")
-        for forbidden in FORBIDDEN_RUST_PATTERNS:
-            if forbidden in text:
-                errors.append(f"Forbidden pattern '{forbidden}' found in {name}")
+        sections = _split_patch_sections(text)
+        for target_path, sec_text in sections:
+            # Security policy checkers (scripts/check_workflows.py, scripts/verify_rust_patches.py)
+            # intentionally contain forbidden-token deny-list literals; exclude only those rule files.
+            if target_path in ("scripts/check_workflows.py", "scripts/verify_rust_patches.py"):
+                continue
+            for forbidden in FORBIDDEN_RUST_PATTERNS:
+                if forbidden in sec_text:
+                    errors.append(f"Forbidden pattern '{forbidden}' found in {name} ({target_path})")
         if name == "08-rust-ci-verification-and-benchmark-gate.patch":
             added_lines = [line[1:] for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
             added_text = "\n".join(added_lines)
@@ -738,6 +764,44 @@ def verify_patch_directory(patch_dir: Path) -> list[str]:
             for ref in uses_refs:
                 if not sha_ref_re.match(ref):
                     errors.append(f"Patch 08 contains unpinned GitHub Action reference: {ref}")
+        elif name == "09-sync-workflows-and-rust-ci-hardening.patch":
+            added_lines = [line[1:] for line in text.splitlines() if line.startswith("+") and not line.startswith("+++")]
+            added_text = "\n".join(added_lines)
+            if ".github/workflows/rust.yml" not in text:
+                errors.append("Patch 09 missing .github/workflows/rust.yml Linux build header fix")
+            if "libx11-dev" not in added_text or "libgl1-mesa-dev" not in added_text:
+                errors.append("Patch 09 must install Linux X11/OpenGL dev headers in rust.yml")
+            if "HTTP_PROXY:" not in added_text:
+                errors.append("Patch 09 must isolate CI proxy env vars in rust.yml")
+            for wf in (".github/workflows/ci.yml", ".github/workflows/release.yml", ".github/workflows/security.yml"):
+                if wf not in text:
+                    errors.append(f"Patch 09 missing synced hardened workflow: {wf}")
+            for target_path, sec_text in sections:
+                if target_path.startswith(".github/workflows/"):
+                    wf_added = "\n".join(
+                        line[1:] for line in sec_text.splitlines() if line.startswith("+") and not line.startswith("+++")
+                    )
+                    if "git push" in wf_added:
+                        errors.append(f"Patch 09 workflow {target_path} must never run `git push`")
+    return errors
+
+
+def verify_workflow_directory(workflows_dir: Path) -> list[str]:
+    """Validate all workflow YAML files in a directory against repository CI/security policy."""
+    errors: list[str] = []
+    if not workflows_dir.is_dir():
+        return [f"Workflows directory does not exist: {workflows_dir}"]
+    scripts_dir = str(Path(__file__).resolve().parent)
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    import check_workflows  # noqa: PLC0415
+
+    wf_files = sorted(workflows_dir.glob("*.yml"))
+    if not wf_files:
+        return [f"No workflow YAML files found in {workflows_dir}"]
+    for wf in wf_files:
+        errs = check_workflows.validate_workflow_file(wf, wf.read_text(encoding="utf-8"))
+        errors.extend(errs)
     return errors
 
 
@@ -801,6 +865,9 @@ def verify_sequential_apply_from_ref(
         if deny_src is not None and deny_src.is_file():
             shutil.copy2(deny_src, tmp_path / "rust/deny.toml")
         errors.extend(verify_applied_rust_tree(tmp_path / "rust"))
+        wf_dir = tmp_path / ".github/workflows"
+        if wf_dir.is_dir():
+            errors.extend(verify_workflow_directory(wf_dir))
     return errors
 
 
@@ -808,6 +875,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Verify KRB DOWNLOADER Rust 2.x patch bundle.")
     parser.add_argument("--patch-dir", type=Path, default=PATCH_DIR)
     parser.add_argument("--applied-rust-dir", type=Path, default=None)
+    parser.add_argument("--workflows-dir", type=Path, default=None)
     parser.add_argument("--repo-root", type=Path, default=ROOT)
     parser.add_argument("--base-ref", type=str, default=None)
     parser.add_argument("--extension-dir", type=Path, default=ROOT / "browser-extension")
@@ -819,6 +887,8 @@ def main() -> int:
         errors.extend(verify_browser_extension(args.extension_dir))
     if args.applied_rust_dir is not None:
         errors.extend(verify_applied_rust_tree(args.applied_rust_dir))
+    if args.workflows_dir is not None:
+        errors.extend(verify_workflow_directory(args.workflows_dir))
     if args.base_ref is not None:
         errors.extend(
             verify_sequential_apply_from_ref(

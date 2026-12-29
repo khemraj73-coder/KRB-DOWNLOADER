@@ -1,9 +1,28 @@
 name: Feature request
 description: Suggest an improvement
 body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Target area
+      options:
+        - Core engine / CLI
+        - Desktop GUI (Python / Rust)
+        - Browser extension
+        - Localization / themes / accessibility
+        - CI / tests / documentation
+    validations:
+      required: true
   - type: textarea
     id: problem
     attributes:
       label: What problem should this solve?
     validations:
       required: true
+  - type: textarea
+    id: boundaries
+    attributes:
+      label: Privacy, security, and licence impact (if any)
+      description: Confirm the request respects local-only privacy, no DRM/site extraction, and MIT/OFL/permissive licences.
+    validations:
+      required: false
