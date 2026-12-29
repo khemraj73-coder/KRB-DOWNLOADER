@@ -168,7 +168,8 @@ jobs:
           path: Output/KRB-DOWNLOADER-macOS-arm64.zip
 
   publish:
-    if: startsWith(github.ref, 'refs/tags/')
+    # Publish even when the hosted macOS runner is unavailable; Windows and Linux are required.
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/') && needs.build.result == 'success' && needs.linux.result == 'success' }}
     needs: [build, linux, macos]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -184,7 +185,8 @@ jobs:
           cp artifacts/KRB-DOWNLOADER-Windows/Output/dependency-inventory.json release/
           find artifacts/KRB-DOWNLOADER-Linux artifacts/KRB-DOWNLOADER-macOS -type f \( -name '*.tar.gz' -o -name '*.whl' -o -name '*.zip' \) -exec cp {} release/ \;
           cd release
-          sha256sum KRB-DOWNLOADER-Setup.exe KRB-DOWNLOADER-Linux-x86_64.tar.gz KRB-DOWNLOADER-macOS-arm64.zip krb_downloader-*.whl > SHA256SUMS.txt
+          if [ ! -f KRB-DOWNLOADER-macOS-arm64.zip ]; then echo "::warning::macOS build unavailable for this release"; fi
+          sha256sum KRB-DOWNLOADER-Setup.exe KRB-DOWNLOADER-Linux-x86_64.tar.gz krb_downloader-*.whl $(ls KRB-DOWNLOADER-macOS-arm64.zip 2>/dev/null) > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
           ls -la
       - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
@@ -192,9 +194,9 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
+            release/KRB-DOWNLOADER-*
             release/KRB-DOWNLOADER-Setup.exe
             release/KRB-DOWNLOADER-Linux-x86_64.tar.gz
-            release/KRB-DOWNLOADER-macOS-arm64.zip
             release/krb_downloader-*.whl
             release/SHA256SUMS.txt
             release/dependency-inventory.json
