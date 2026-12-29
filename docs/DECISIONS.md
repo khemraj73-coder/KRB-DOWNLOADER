@@ -84,3 +84,10 @@ The owner (Khemraj Bhattarai) approved daily improvement releases and, if requir
 2. **Mobile and Web need a different runtime:** CustomTkinter cannot run on Android, iOS or in a browser. The plan is a shared web UI (HTML/CSS/JS) for Web (GitHub Pages / PWA) wrapped with Capacitor for Android (APK) and iOS (unsigned IPA). A browser cannot open raw sockets or write arbitrary files, so the Web build will download through `fetch` + streams into a user-chosen file (File System Access API where available, otherwise a Blob save) and must be honest that cross-origin servers without CORS cannot be downloaded from a web page; Android/iOS builds can use native HTTP via Capacitor plugins. The Python app stays the reference engine; the Rust 2.x branch remains a separate, unmerged track.
 3. **3D look without real 3D in Tk:** Tk widgets cannot be transformed, so the desktop "Himal depth" hover uses depth cues (lift, surface tint, glowing rim) with a `reduce_motion` opt-out. The future web UI will use CSS `perspective`/tilt with `prefers-reduced-motion`.
 
+## 2026-12-29 (b) — Web PWA and new app icon (v0.4.0)
+1. **Vanilla ES modules, no framework or build step:** `web/` is plain HTML/CSS/JS so it can be zipped, hosted anywhere and wrapped by Capacitor later without a toolchain; the engine (`engine.js`) is DOM-free and unit-tested with Node.
+2. **Honest CORS boundary:** browsers block cross-origin downloads without CORS headers and `Range` triggers a preflight. The UI reports this ("use the desktop or mobile app") rather than proxying through a server, which would break the no-telemetry/no-account rule.
+3. **Cards are patched, not rebuilt, while bytes stream** (an early version re-rendered each chunk and detached the Pause button; caught by the Playwright check).
+4. **Icon is code, not a copy:** `web/icons/icon.svg` is original artwork; `scripts/make_icons.py` rasterizes it (Playwright is a dev-only tool) to every size. Desktop `.ico/.icns` now use it; the owner logo stays inside the app UI.
+5. **No Pages workflow yet:** enabling GitHub Pages is a repo-settings change, which is out of scope without the owner; the static zip is released instead.
+
