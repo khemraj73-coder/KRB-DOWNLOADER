@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: MIT -->
+<!-- SPDX-License-Identifier: LicenseRef-KRB-Proprietary -->
 <!-- Copyright (c) 2026 Khemraj Bhattarai -->
 
 # KRB DOWNLOADER — Python `0.2.0` to Rust `2.0.0-alpha.1` Feature Parity Matrix

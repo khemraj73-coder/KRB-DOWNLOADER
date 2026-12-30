@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-KRB-Proprietary
 # Copyright (c) 2026 Khemraj Bhattarai
 """Validate repository-local Markdown links and release citation metadata."""
 from __future__ import annotations
@@ -17,7 +17,7 @@ CFF_VERSION_RE = re.compile(r'^version:\s*["\']?([^"\'\s]+)', re.MULTILINE)
 def markdown_files() -> list[Path]:
     return sorted(
         path for path in ROOT.rglob("*.md")
-        if not any(part in {".git", ".venv", "build", "dist"} for part in path.parts)
+        if not any(part in {".git", ".venv", "build", "dist", "node_modules", "target"} for part in path.parts)
     )
 
 

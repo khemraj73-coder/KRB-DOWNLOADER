@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-KRB-Proprietary
 # Copyright (c) 2026 Khemraj Bhattarai
 """Authenticated loopback-only handoff endpoint for the optional browser extension."""
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-KRB-Proprietary
 # Copyright (c) 2026 Khemraj Bhattarai
 """FTP and certificate-verified explicit FTPS file transfers."""
 from __future__ import annotations

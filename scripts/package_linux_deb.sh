@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-KRB-Proprietary
 # Copyright (c) 2026 Khemraj Bhattarai
 # Build a directly installable .deb from the frozen bundle in build/KRB-DOWNLOADER.
 set -euo pipefail

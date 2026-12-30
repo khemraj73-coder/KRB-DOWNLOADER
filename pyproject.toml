@@ -8,7 +8,7 @@ description = "A privacy-first general-purpose download manager"
 readme = "README.md"
 dynamic = ["version"]
 requires-python = ">=3.12"
-license = "MIT"
+license = "LicenseRef-KRB-Proprietary"
 license-files = ["LICENSE"]
 authors = [{ name = "Khemraj Bhattarai", email = "Khemraj73@gmail.com" }]
 maintainers = [{ name = "Khemraj Bhattarai", email = "Khemraj73@gmail.com" }]

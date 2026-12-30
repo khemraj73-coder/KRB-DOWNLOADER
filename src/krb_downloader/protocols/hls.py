@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-KRB-Proprietary
 # Copyright (c) 2026 Khemraj Bhattarai
 """Plain, unencrypted HLS media-playlist downloader. DRM and live playlists are refused."""
 from __future__ import annotations

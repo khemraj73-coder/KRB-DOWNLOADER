@@ -36,3 +36,24 @@ GitHub Actions used in `.github/workflows/` are pinned to immutable commit SHAs 
 ## Policy
 
 Future runtime dependencies, fonts and icon sets must use MIT, BSD, Apache-2.0, PSF, ISC, OFL or CC0-1.0 licences, must not introduce GPL/LGPL bundles, and must be listed here. CI and release workflows run `scripts/check_licenses.py` and `scripts/audit_dependencies.py` to verify declared and installed dependency notices; bundled Windows installer contents and transitive licences still require human release-gate review.
+
+## Rust + Tauri 2 edition (`rust/`)
+
+Main direct dependencies bundled into the Rust edition's binaries and UI. Their
+full transitive tree is pinned in `rust/Cargo.lock` and `rust/app/package-lock.json`;
+`cargo audit` and `npm audit` run in CI.
+
+| Component | Licence | Source | Purpose |
+|---|---|---|---|
+| Tauri 2 + plugins (dialog, opener, clipboard-manager, notification) | MIT OR Apache-2.0 | https://github.com/tauri-apps/tauri | Desktop/mobile shell |
+| tokio | MIT | https://github.com/tokio-rs/tokio | Async runtime |
+| reqwest / hyper | MIT OR Apache-2.0 | https://github.com/seanmonstar/reqwest | HTTP client |
+| rustls / ring | ISC AND MIT | https://github.com/rustls/rustls | TLS (no OpenSSL) |
+| rusqlite | MIT | https://github.com/rusqlite/rusqlite | SQLite bindings |
+| SQLite (bundled) | blessing | https://sqlite.org/copyright.html | History database (public-domain dedication) |
+| serde / serde_json | MIT OR Apache-2.0 | https://github.com/serde-rs/serde | Settings/state files |
+| sha2 | MIT OR Apache-2.0 | https://github.com/RustCrypto/hashes | SHA-256 |
+| chrono, url, percent-encoding, futures-util, thiserror | MIT OR Apache-2.0 | https://crates.io | Utilities |
+| Noto Sans Devanagari (subset, `rust/app/ui/fonts`) | OFL-1.1 | https://github.com/notofonts/devanagari | Offline Nepali/Hindi text rendering; licence in `rust/app/ui/fonts/OFL.txt` |
+| TypeScript | Apache-2.0 | https://github.com/microsoft/TypeScript | UI build only (not shipped) |
+| Playwright | Apache-2.0 | https://github.com/microsoft/playwright | UI tests only (not shipped) |

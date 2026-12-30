@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-KRB-Proprietary
 # Copyright (c) 2026 Khemraj Bhattarai
 """Bounded asynchronous manager joining queue primitives to the HTTP engine."""
 from __future__ import annotations

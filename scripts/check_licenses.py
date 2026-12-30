@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-KRB-Proprietary
 # Copyright (c) 2026 Khemraj Bhattarai
 """Check declared dependencies are noticed and listed licences are allowlisted."""
 from __future__ import annotations
@@ -21,6 +21,10 @@ ALLOWED = {
     "ISC",
     "OFL",
     "CC0-1.0",
+    "MIT OR Apache-2.0",
+    "OFL-1.1",
+    "blessing",
+    "ISC AND MIT",
 }
 FORBIDDEN_TOKENS = ("GPL", "LGPL", "AGPL")
 

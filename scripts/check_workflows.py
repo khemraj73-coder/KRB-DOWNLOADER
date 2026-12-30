@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-KRB-Proprietary
 # Copyright (c) 2026 Khemraj Bhattarai
 """Validate GitHub Actions workflows and Dependabot configuration for security hygiene."""
 from __future__ import annotations
@@ -18,6 +18,7 @@ PERMISSIONS_RE = re.compile(r"^permissions:\s*$", re.MULTILINE)
 TIMEOUT_RE = re.compile(r"^\s+timeout-minutes:\s*\d+\s*$", re.MULTILINE)
 JOBS_HEADER_RE = re.compile(r"^jobs:\s*$", re.MULTILINE)
 JOB_KEY_RE = re.compile(r"^  ([A-Za-z0-9_-]+):\s*$")
+REUSABLE_CALL_RE = re.compile(r"^    uses:\s*\./\.github/workflows/\S+\.ya?ml\s*$", re.MULTILINE)
 
 REQUIRED_WORKFLOWS = ("ci.yml", "release.yml", "security.yml")
 REQUIRED_CI_CHECKS = ("pytest", "ruff check .", "check_licenses.py", "check_docs.py", "check_workflows.py")
@@ -63,6 +64,10 @@ def validate_workflow_file(path: Path, content: str) -> list[str]:
     if not job_blocks:
         errors.append(f"{rel}: no jobs found.")
     for job_name, block in job_blocks.items():
+        # A job that calls a reusable workflow cannot set timeout-minutes; the
+        # called workflow's own jobs are checked instead.
+        if REUSABLE_CALL_RE.search(block):
+            continue
         if not TIMEOUT_RE.search(block):
             errors.append(f"{rel}: job '{job_name}' is missing timeout-minutes.")
 

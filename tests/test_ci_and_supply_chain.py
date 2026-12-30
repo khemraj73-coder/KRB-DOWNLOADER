@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-KRB-Proprietary
 # Copyright (c) 2026 Khemraj Bhattarai
 """Deterministic local tests for CI workflows, dependency notices and supply-chain checks."""
 from __future__ import annotations

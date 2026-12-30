@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-KRB-Proprietary
 # Copyright (c) 2026 Khemraj Bhattarai
 """Verify that every Python 0.2.0 CLI flag, setting key, SQLite column, locale, and extension manifest is mapped in docs/RUST_PARITY_MATRIX.md."""
 from __future__ import annotations

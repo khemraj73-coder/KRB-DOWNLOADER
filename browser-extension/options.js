@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-KRB-Proprietary
 // Copyright (c) 2026 Khemraj Bhattarai
 const tokenInput = document.getElementById("token");
 const status = document.getElementById("status");

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-KRB-Proprietary
 # Copyright (c) 2026 Khemraj Bhattarai
 """Verify Python 0.2.0 -> Rust 2.x migration schema compatibility, browser-extension JS syntax, and live loopback contract."""
 from __future__ import annotations
