@@ -91,3 +91,7 @@ The owner (Khemraj Bhattarai) approved daily improvement releases and, if requir
 4. **Icon is code, not a copy:** `web/icons/icon.svg` is original artwork; `scripts/make_icons.py` rasterizes it (Playwright is a dev-only tool) to every size. Desktop `.ico/.icns` now use it; the owner logo stays inside the app UI.
 5. **No Pages workflow yet:** enabling GitHub Pages is a repo-settings change, which is out of scope without the owner; the static zip is released instead.
 
+
+## 2026-12-30 (0.5.0)
+- Owner mandate: auto-update popup and direct app files in Releases. Chose stdlib urllib (no new dependency), 6 s timeout, background thread, only the public releases/latest endpoint; `update_checks` default flipped to true (nothing sent beyond the User-Agent). Assets trusted only from this repo's github.com release URLs.
+- Release assets: .exe/.dmg/.deb direct; tar.gz and zips dropped. AppImage deferred (needs a pinned appimagetool download).

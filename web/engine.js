@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Khemraj Bhattarai
 // KRB DOWNLOADER web engine: pure helpers + a resumable fetch-stream downloader. No telemetry.
-export const WEB_VERSION = "0.4.0";
+export const WEB_VERSION = "0.5.0";
 
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
 

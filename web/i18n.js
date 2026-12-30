@@ -12,6 +12,7 @@ export const STRINGS = {
     disclaimer: "आफूलाई अनुमति भएका फाइल मात्र डाउनलोड गर्नुहोस्। प्रतिलिपि अधिकार र वेबसाइटका नियम मान्नुहोस्।",
     privacy: "कुनै telemetry, विज्ञापन वा खाता छैन। इतिहासमा लिङ्कको query भाग राखिँदैन।", install: "एप इन्स्टल गर्नुहोस्", clear: "इतिहास खाली गर्नुहोस्",
     folder: "सुरक्षित गर्ने ठाउँ छान्नुहोस्", folderNote: "ब्राउजरले अनुमति दिए सिधै फाइलमा लेखिन्छ, नत्र डाउनलोड सकिएपछि सुरक्षित गर्न सकिन्छ।",
+    updateReady: "नयाँ संस्करण तयार छ", updateReload: "रिलोड गर्नुहोस्", updateLater: "पछि", offline: "इन्टरनेट छैन — जोडिएपछि आफैं हुन्छ। सबै मुख्य काम चलिरहन्छन्।", online: "इन्टरनेट फेरि जोडियो।",
     maker: "KRB · Khemraj Bhattarai", added: "थपियो", http: "सर्भर त्रुटि", range_mismatch: "सर्भरले रेन्ज मिलाएन", size_mismatch: "साइज मिलेन"
   },
   en: {
@@ -25,6 +26,7 @@ export const STRINGS = {
     disclaimer: "Download only files you are authorised to access. Respect copyright and website terms.",
     privacy: "No telemetry, ads or accounts. History never keeps a link's query string.", install: "Install app", clear: "Clear history",
     folder: "Choose where to save", folderNote: "When the browser allows it the file is written straight to disk; otherwise you save it when the download finishes.",
+    updateReady: "A new version is ready", updateReload: "Reload", updateLater: "Later", offline: "No internet. It will resume by itself when connected. Everything else keeps working.", online: "Back online.",
     maker: "KRB · Khemraj Bhattarai", added: "Added", http: "Server error", range_mismatch: "Server range mismatch", size_mismatch: "Size mismatch"
   }
 };

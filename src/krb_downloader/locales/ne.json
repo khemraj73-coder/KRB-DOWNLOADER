@@ -60,5 +60,14 @@
   "settings_schedule_help": "स्थानीय समय YYYY-MM-DD HH:MM ढाँचामा राख्नुहोस्। रोक्ने समय पुगेपछि नयाँ डाउनलोड सुरु हुँदैन; चलिरहेका डाउनलोड भने जारी रहन्छन्।",
   "invalid_schedule": "कृपया मान्य सुरु र रोक्ने समय राख्नुहोस्। रोक्ने समय सुरु हुने समयभन्दा पछिको हुनुपर्छ।",
   "reduce_motion": "चाल (एनिमेसन) घटाउनुहोस्",
-  "brand_line": "KRB · खेमराज भट्टराई"
+  "brand_line": "KRB · खेमराज भट्टराई",
+  "update_title": "नयाँ संस्करण उपलब्ध",
+  "update_available": "KRB DOWNLOADER {version} तयार छ।",
+  "update_now": "अहिले अपडेट गर्नुहोस्",
+  "update_later": "पछि",
+  "update_skip": "यो संस्करण छोड्नुहोस्",
+  "update_no_notes": "सुधार र बग फिक्स।",
+  "update_downloading": "इन्स्टलर डाउनलोड हुँदैछ…",
+  "update_failed": "डाउनलोड भएन। Release पेज खोल्दैछु।",
+  "offline_note": "इन्टरनेट छैन — जोडिएपछि आफैं हुन्छ।"
 }

@@ -31,6 +31,7 @@ from krb_downloader.integrations.loopback import start_loopback_server
 from krb_downloader.themes import load_theme
 from krb_downloader.ui.depth import attach_hover_depth
 from krb_downloader.ui.links import download_metadata
+from krb_downloader.ui.update_dialog import UpdateController
 
 ICON_DIR = Path(__file__).resolve().parents[1] / "assets" / "icons"
 
@@ -96,6 +97,8 @@ class DownloaderApp(ctk.CTk):
             self.after(1000, self._poll_clipboard)
         if self.settings.get("first_run", True):
             self.after(500, self._first_run_wizard)
+        self.updates = UpdateController(self)
+        self.updates.start()
 
     def tr(self, key: str) -> str:
         return self.translator.gettext(key)

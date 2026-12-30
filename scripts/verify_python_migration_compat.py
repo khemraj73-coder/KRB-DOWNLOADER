@@ -42,6 +42,7 @@ PYTHON_TO_RUST_SETTINGS_MAP: dict[str, str] = {
     "schedule_stop_at": "mapped_preferences",
     "first_run": "mapped_preferences_onboarding_completed",
     "update_checks": "documented_signed_update_default_off",
+    "update_skip_version": "python_only_update_popup_preference",
 }
 
 
