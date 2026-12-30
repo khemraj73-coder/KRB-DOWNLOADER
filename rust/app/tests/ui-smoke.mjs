@@ -38,6 +38,7 @@ const mock = ({ lang, firstRun }) => {
     cookie_count: () => 0,
     history: () => jobs.filter((j) => j.state === "completed").map((j) => ({ ...j, total_bytes: j.total, downloaded_bytes: j.downloaded, created_at: "2026-12-30 10:00:00", completed_at: "2026-12-30 10:01:00" })),
     check_url: (a) => a.url,
+    handoff_status: () => false,
   };
   window.__TAURI__ = {
     core: { invoke: async (cmd, args) => { const h = handlers[cmd]; if (!h) throw new Error(`unmocked ${cmd}`); return h(args || {}); } },

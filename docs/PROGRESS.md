@@ -13,9 +13,11 @@ Python v0.5.x remains the stable release until parity.
 - History in the **same** `history.sqlite3` as v0.x (+ `path`, `sha256`), secret-bearing URLs never stored; settings in the **same** `settings.json`, unknown keys preserved; one-time `backup-v0/`.
 - Proxy (http/https/socks5), per-site headers, Netscape `cookies.txt` import, categories (+ per-category folders), clipboard capture (opt-in), batch add.
 - Update check: GitHub Releases, semver incl. pre-release, skip version, per-OS/arch installer pick, installer verified against `SHA256SUMS` before the OS installer opens it; offline = silent.
+- Browser-extension handoff on 127.0.0.1:8765, wire-compatible with v0.x and `browser-extension/` (exact origin, fresh random token, Host check, CORS, size/URL validation) — integration-tested.
+- Live speed graph; shortcuts Ctrl/Cmd+N (new), Ctrl/Cmd+, (settings), Ctrl/Cmd+1–4 (tabs).
 - CLI `krb-downloader-cli` (HTTP/HTTPS, resume with `--filename`, `--sha256`, `--header`, `--proxy`, `--limit`).
 - Tauri 2 app: Downloads / History / Settings / About (premium, animated version, branding), update popup (Update now / Later / Skip), first-run folder picker, ne (default) / en / hi, dark/light/system, reduced motion, offline notice, bundled Devanagari font (OFL), no CDN.
-- Tests: 27 unit + 11 engine integration (local Range server with fault injection) + 6 queue integration; i18n key/placeholder test; Playwright smoke 4 sizes × 4 tabs × online/offline (no overflow, no console errors).
+- Tests: 28 unit + 11 engine integration (local Range server with fault injection) + 6 queue integration + 1 handoff contract; i18n key/placeholder test; Playwright smoke 4 sizes × 4 tabs × online/offline (no overflow, no console errors).
 - CI `rust.yml`: fmt, clippy, tests (Linux/Windows/macOS), cargo/npm audit, installers (NSIS .exe, .msi, .dmg, .AppImage, .deb) with Linux launch smoke test, Android APK best-effort. `rust-release.yml`: pre-release tags `v*-*`, SHA256SUMS, direct files only.
 
 ### Remaining for parity / v1.0.0
@@ -23,8 +25,6 @@ Python v0.5.x remains the stable release until parity.
 | --- | --- |
 | FTP/FTPS adapter | not started in Rust (Python has it; PR #2 has a starting point) |
 | Plain HLS adapter | not started in Rust (Python has it; PR #2 has a starting point) |
-| Browser-extension loopback handoff | not started in Rust |
-| Speed graph, keyboard shortcuts (Ctrl+N/Ctrl+Q) | not started |
 | Tauri signed updater | needs owner secret `TAURI_SIGNING_PRIVATE_KEY` (see MIGRATION_RUST.md) |
 | Android APK | CI best-effort job; storage permissions/download folder on Android need device testing |
 | iOS | needs Apple signing (paid) → unsigned build only, not attempted |

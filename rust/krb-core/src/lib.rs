@@ -12,6 +12,7 @@ pub mod error;
 pub mod history;
 pub mod legacy;
 pub mod limiter;
+pub mod loopback;
 pub mod manager;
 pub mod retry;
 pub mod schedule;

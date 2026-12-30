@@ -24,6 +24,7 @@ struct AppState {
     data_dir: PathBuf,
     migrated: Vec<String>,
     update_control: Mutex<Option<Control>>,
+    handoff: Mutex<Option<krb_core::loopback::Handle>>,
 }
 
 type Cmd<T> = Result<T, String>;
@@ -315,6 +316,59 @@ fn cancel_update(state: State<'_, AppState>) {
     }
 }
 
+/// Pair the browser extension: start the 127.0.0.1 handoff server for one exact
+/// extension origin with a fresh token, copy the token to the clipboard.
+#[tauri::command]
+async fn start_handoff(app: AppHandle, state: State<'_, AppState>, origin: String) -> Cmd<String> {
+    let origin = krb_core::loopback::validate_origin(&origin).map_err(err)?;
+    let old = state.handoff.lock().unwrap().take();
+    if let Some(old) = old {
+        old.stop();
+        drop(old);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let token = krb_core::loopback::new_token().map_err(err)?;
+    let manager = state.manager.clone();
+    let enqueue: krb_core::loopback::Enqueue = Arc::new(move |url, filename| {
+        manager
+            .add(JobSpec {
+                url,
+                filename,
+                ..Default::default()
+            })
+            .map(|j| j.id)
+            .map_err(|e| e.to_string())
+    });
+    let handle = krb_core::loopback::start(
+        token.clone(),
+        origin.clone(),
+        krb_core::loopback::DEFAULT_PORT,
+        enqueue,
+    )
+    .await
+    .map_err(err)?;
+    *state.handoff.lock().unwrap() = Some(handle);
+    let mut s = state.manager.settings();
+    s.extra
+        .insert("extension_origin".into(), serde_json::Value::String(origin));
+    let _ = s.save(&state.data_dir.join("settings.json"));
+    let _ = state.manager.apply_settings(s);
+    app.clipboard().write_text(token.clone()).map_err(err)?;
+    Ok(token)
+}
+
+#[tauri::command]
+fn stop_handoff(state: State<'_, AppState>) {
+    if let Some(h) = state.handoff.lock().unwrap().take() {
+        h.stop();
+    }
+}
+
+#[tauri::command]
+fn handoff_status(state: State<'_, AppState>) -> bool {
+    state.handoff.lock().unwrap().is_some()
+}
+
 /// Validate one URL for the "add" form without starting anything.
 #[tauri::command]
 fn check_url(url: String) -> Cmd<String> {
@@ -449,6 +503,7 @@ pub fn run() {
                 data_dir,
                 migrated,
                 update_control: Mutex::new(None),
+                handoff: Mutex::new(None),
             });
             Ok(())
         })
@@ -473,6 +528,9 @@ pub fn run() {
             skip_update,
             install_update,
             cancel_update,
+            start_handoff,
+            stop_handoff,
+            handoff_status,
             check_url
         ])
         .run(tauri::generate_context!())

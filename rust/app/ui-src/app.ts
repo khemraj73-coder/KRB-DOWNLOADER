@@ -448,6 +448,23 @@ async function boot(): Promise<void> {
     catch (e) { toast(String(e)); }
     void refreshCookies();
   };
+  $<HTMLInputElement>("h_origin").value = String(settings.extension_origin ?? "");
+  const handoffUi = async () => {
+    const on = await invoke<boolean>("handoff_status");
+    $<HTMLButtonElement>("h_stop").disabled = !on;
+  };
+  $("h_start").onclick = async () => {
+    try {
+      await invoke<string>("start_handoff", { origin: $<HTMLInputElement>("h_origin").value });
+      setMsg("h_msg", t("handoff_ready"), "ok");
+    } catch (e) {
+      const msg = String(e);
+      setMsg("h_msg", msg.includes("origin") ? t("invalid_origin") : msg, "err");
+    }
+    void handoffUi();
+  };
+  $("h_stop").onclick = async () => { await invoke("stop_handoff"); setMsg("h_msg", ""); void handoffUi(); };
+  void handoffUi();
   $("cookiesForget").onclick = () => void invoke("forget_cookies").then(refreshCookies);
   document.querySelectorAll<HTMLButtonElement>("[data-link]").forEach((b) => b.onclick = () => void invoke("open_link", { url: b.dataset.link }));
   $("checkUpd").onclick = () => void checkUpdate(true);

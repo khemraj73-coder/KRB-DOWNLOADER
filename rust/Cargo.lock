@@ -2077,6 +2077,7 @@ version = "0.9.0-beta.1"
 dependencies = [
  "chrono",
  "futures-util",
+ "getrandom 0.2.17",
  "percent-encoding",
  "reqwest 0.12.28",
  "rusqlite",
