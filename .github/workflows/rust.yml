@@ -113,7 +113,7 @@ jobs:
         include:
           - name: windows
             os: windows-latest
-            bundles: nsis,msi
+            bundles: nsis
           - name: macos
             os: macos-latest
             bundles: dmg
@@ -154,7 +154,8 @@ jobs:
         shell: bash
         run: |
           export HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME"
-          xvfb-run -a timeout 15 rust/target/release/krb-downloader > smoke.log 2>&1; code=$?
+          code=0
+          xvfb-run -a timeout 15 rust/target/release/krb-downloader > smoke.log 2>&1 || code=$?
           cat smoke.log
           # 124 = still running when timeout stopped it, i.e. it started and did not crash.
           test "$code" = "124"

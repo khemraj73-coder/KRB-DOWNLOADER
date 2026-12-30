@@ -25,6 +25,7 @@ Python v0.5.x remains the stable release until parity.
 ### Remaining for parity / v1.0.0
 | Item | Status |
 | --- | --- |
+| MSI installer | disabled for pre-releases (WiX needs numeric versions); returns with 1.0.0 |
 | FTP/FTPS adapter | not started in Rust (Python has it; PR #2 has a starting point) |
 | Tauri signed updater | needs owner secret `TAURI_SIGNING_PRIVATE_KEY` (see MIGRATION_RUST.md) |
 | Android APK | CI best-effort job; storage permissions/download folder on Android need device testing |
