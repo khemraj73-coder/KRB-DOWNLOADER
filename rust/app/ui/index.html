@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="ne">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <title>KRB DOWNLOADER</title>
+  <link rel="icon" href="icon.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-theme="dark">
+  <div class="aurora" aria-hidden="true"></div>
+  <header class="topbar">
+    <div class="brand">
+      <img src="icon.png" alt="" width="36" height="36" class="logo">
+      <div class="brand-text">
+        <strong data-i18n="app_title">KRB DOWNLOADER</strong>
+        <span class="sub" data-i18n="brand_line">KRB · Khemraj Bhattarai</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span id="net" class="chip" hidden data-i18n="offline_note"></span>
+      <span id="speedTotal" class="chip mono" aria-live="polite"></span>
+      <button id="themeBtn" class="icon-btn" type="button" aria-label="Theme" data-i18n-title="theme">◐</button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button role="tab" data-tab="downloads" aria-selected="true"><span class="ti">⇣</span><span data-i18n="nav_downloads"></span></button>
+    <button role="tab" data-tab="history"><span class="ti">↺</span><span data-i18n="nav_history"></span></button>
+    <button role="tab" data-tab="settings"><span class="ti">⚙</span><span data-i18n="nav_settings"></span></button>
+    <button role="tab" data-tab="about"><span class="ti">✦</span><span data-i18n="nav_about"></span></button>
+  </nav>
+
+  <main id="main">
+    <!-- Downloads -->
+    <section id="tab-downloads" class="tab" role="tabpanel">
+      <form id="addForm" class="card glass add" autocomplete="off">
+        <h2 data-i18n="add_title"></h2>
+        <div class="row">
+          <input id="url" type="url" inputmode="url" required data-i18n-ph="url" aria-label="URL">
+          <button class="btn primary" type="submit" data-i18n="start"></button>
+        </div>
+        <details>
+          <summary data-i18n="advanced"></summary>
+          <div class="grid2">
+            <label><span data-i18n="filename_optional"></span><input id="fname" type="text"></label>
+            <label><span data-i18n="destination"></span>
+              <span class="row"><input id="dir" type="text"><button class="btn" type="button" id="browse" data-i18n="browse"></button></span>
+            </label>
+            <label><span data-i18n="sha256_optional"></span><input id="sha" type="text" spellcheck="false" class="mono"></label>
+            <label><span data-i18n="headers_optional"></span><textarea id="hdrs" rows="2" spellcheck="false" class="mono"></textarea></label>
+          </div>
+          <label class="check"><input id="paused" type="checkbox"><span data-i18n="add_paused"></span></label>
+        </details>
+        <details>
+          <summary data-i18n="add_many"></summary>
+          <textarea id="many" rows="4" data-i18n-ph="add_many_hint" class="mono"></textarea>
+          <button class="btn" type="button" id="addMany" data-i18n="add_many"></button>
+        </details>
+        <p id="formMsg" class="msg" role="status"></p>
+      </form>
+
+      <div class="toolbar">
+        <span id="activeCount" class="muted"></span>
+        <span class="spacer"></span>
+        <button class="btn ghost" type="button" data-bulk="pause_all" data-i18n="pause_all"></button>
+        <button class="btn ghost" type="button" data-bulk="resume_all" data-i18n="resume_all"></button>
+        <button class="btn ghost" type="button" data-bulk="clear_finished" data-i18n="clear_finished"></button>
+      </div>
+      <ul id="jobs" class="jobs" aria-live="polite"></ul>
+      <div id="empty" class="empty card glass">
+        <div class="empty-art" aria-hidden="true">⇣</div>
+        <h3 data-i18n="empty_title"></h3>
+        <p class="muted" data-i18n="empty_text"></p>
+        <p class="muted small" data-i18n="disclaimer"></p>
+      </div>
+    </section>
+
+    <!-- History -->
+    <section id="tab-history" class="tab" role="tabpanel" hidden>
+      <div class="toolbar">
+        <input id="hsearch" type="search" data-i18n-ph="history_search">
+        <button class="btn ghost" type="button" id="hclear" data-i18n="clear_history"></button>
+      </div>
+      <ul id="hist" class="jobs"></ul>
+      <p id="hempty" class="muted center" data-i18n="history_empty" hidden></p>
+    </section>
+
+    <!-- Settings -->
+    <section id="tab-settings" class="tab" role="tabpanel" hidden>
+      <form id="setForm" class="card glass settings">
+        <h2 data-i18n="settings_general"></h2>
+        <div class="grid2">
+          <label><span data-i18n="language"></span>
+            <select id="s_language"><option value="ne">नेपाली</option><option value="en">English</option><option value="hi">हिन्दी</option></select></label>
+          <label><span data-i18n="theme"></span>
+            <select id="s_theme"><option value="dark" data-i18n="theme_dark"></option><option value="light" data-i18n="theme_light"></option><option value="system" data-i18n="theme_system"></option></select></label>
+          <label class="span2"><span data-i18n="download_dir"></span>
+            <span class="row"><input id="s_download_directory" type="text"><button class="btn" type="button" id="s_browse" data-i18n="browse"></button></span></label>
+          <label><span data-i18n="settings_max_concurrent"></span><input id="s_max_concurrent" type="number" min="1" max="16"></label>
+          <label><span data-i18n="settings_segments"></span><input id="s_segments" type="number" min="1" max="32"></label>
+          <label><span data-i18n="settings_speed_limit"></span><input id="s_speed_limit_bps" type="number" min="0" step="1024"></label>
+          <label><span data-i18n="settings_retries"></span><input id="s_retries" type="number" min="0" max="20"></label>
+          <label><span data-i18n="settings_schedule_start"></span><input id="s_schedule_start_at" type="datetime-local"></label>
+          <label><span data-i18n="settings_schedule_stop"></span><input id="s_schedule_stop_at" type="datetime-local"></label>
+        </div>
+        <p class="muted small" data-i18n="settings_schedule_help"></p>
+        <label class="check"><input id="s_clipboard_monitor" type="checkbox"><span data-i18n="clipboard_monitor"></span></label>
+        <label class="check"><input id="s_category_subfolders" type="checkbox"><span data-i18n="settings_category_folders"></span></label>
+        <label class="check"><input id="s_notify_on_complete" type="checkbox"><span data-i18n="settings_notify"></span></label>
+        <label class="check"><input id="s_update_checks" type="checkbox"><span data-i18n="settings_update_checks"></span></label>
+        <label class="check"><input id="s_reduce_motion" type="checkbox"><span data-i18n="reduce_motion"></span></label>
+
+        <h2 data-i18n="settings_network"></h2>
+        <div class="grid2">
+          <label><span data-i18n="settings_proxy"></span><input id="s_proxy" type="text" spellcheck="false" class="mono"><small class="muted" data-i18n="settings_proxy_help"></small></label>
+          <label><span data-i18n="settings_timeout"></span><input id="s_timeout_secs" type="number" min="5" max="300"></label>
+          <label class="span2"><span data-i18n="settings_user_agent"></span><input id="s_user_agent" type="text" spellcheck="false" class="mono"></label>
+          <label class="span2"><span data-i18n="settings_site_headers"></span><textarea id="s_site_headers" rows="3" spellcheck="false" class="mono"></textarea><small class="muted" data-i18n="settings_site_headers_help"></small></label>
+        </div>
+
+        <h2 data-i18n="cookies_title"></h2>
+        <p class="muted small" data-i18n="cookies_help"></p>
+        <div class="row wrap">
+          <button class="btn" type="button" id="cookiesImport" data-i18n="cookies_import"></button>
+          <button class="btn ghost" type="button" id="cookiesForget" data-i18n="cookies_forget"></button>
+          <span id="cookiesInfo" class="muted"></span>
+        </div>
+
+        <div class="row end sticky-save">
+          <span id="setMsg" class="msg" role="status"></span>
+          <button class="btn primary" type="submit" data-i18n="save_settings"></button>
+        </div>
+      </form>
+    </section>
+
+    <!-- About -->
+    <section id="tab-about" class="tab" role="tabpanel" hidden>
+      <div class="about">
+        <div class="hero card glass tilt">
+          <img src="icon.png" alt="KRB DOWNLOADER" class="hero-logo" width="112" height="112">
+          <h1 data-i18n="app_title"></h1>
+          <p class="version"><span data-i18n="version_label"></span> <span id="aboutVersion" class="mono ver">0.0.0</span></p>
+          <p class="lead" data-i18n="tagline"></p>
+          <button class="btn primary" type="button" id="checkUpd" data-i18n="check_updates"></button>
+          <p id="updMsg" class="msg" role="status"></p>
+        </div>
+        <div class="card glass">
+          <h2 data-i18n="features_title"></h2>
+          <ul class="features">
+            <li class="tilt" data-i18n="feat_segments"></li>
+            <li class="tilt" data-i18n="feat_resume"></li>
+            <li class="tilt" data-i18n="feat_verify"></li>
+            <li class="tilt" data-i18n="feat_queue"></li>
+            <li class="tilt" data-i18n="feat_cookies"></li>
+            <li class="tilt" data-i18n="feat_private"></li>
+          </ul>
+        </div>
+        <div class="card glass dev">
+          <h2 data-i18n="developer"></h2>
+          <p class="dev-name">Khemraj Bhattarai · KRB</p>
+          <p class="dev-role">Developer • Builder • Innovator</p>
+          <p class="muted" data-i18n="brand_bio"></p>
+          <p class="motto" data-i18n="tagline_brand"></p>
+          <div class="row wrap">
+            <button class="btn" type="button" data-link="mailto:Khemraj73@gmail.com">✉ Khemraj73@gmail.com</button>
+            <button class="btn" type="button" data-link="https://github.com/khemraj73-coder">GitHub @Khemraj73-coder</button>
+            <button class="btn" type="button" data-link="https://github.com/khemraj73-coder/KRB-DOWNLOADER" data-i18n="repository"></button>
+          </div>
+        </div>
+        <div class="card glass">
+          <h2 data-i18n="license_label"></h2>
+          <p class="muted" data-i18n="license_text"></p>
+          <p class="muted small" data-i18n="privacy_note"></p>
+          <p class="muted small" data-i18n="about_summary"></p>
+          <p id="dataDir" class="muted small mono"></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Update popup -->
+  <dialog id="updDlg" class="glass dlg" aria-labelledby="updTitle">
+    <h2 id="updTitle" data-i18n="update_title"></h2>
+    <p id="updVer" class="lead"></p>
+    <h3 data-i18n="release_notes"></h3>
+    <pre id="updNotes" class="notes"></pre>
+    <p class="muted small" data-i18n="update_verified_note"></p>
+    <progress id="updProg" max="1" value="0" hidden></progress>
+    <div class="row end wrap">
+      <button class="btn ghost" type="button" id="updSkip" data-i18n="update_skip"></button>
+      <button class="btn" type="button" id="updLater" data-i18n="update_later"></button>
+      <button class="btn primary" type="button" id="updNow" data-i18n="update_now"></button>
+    </div>
+  </dialog>
+
+  <!-- First run -->
+  <dialog id="welcome" class="glass dlg">
+    <h2 data-i18n="welcome_title"></h2>
+    <p data-i18n="welcome_text"></p>
+    <label><span data-i18n="download_dir"></span>
+      <span class="row"><input id="w_dir" type="text"><button class="btn" type="button" id="w_browse" data-i18n="browse"></button></span></label>
+    <div class="row end"><button class="btn primary" type="button" id="w_go" data-i18n="continue_setup"></button></div>
+  </dialog>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

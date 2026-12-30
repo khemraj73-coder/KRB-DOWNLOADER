@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0-beta.1 - Rust + Tauri 2 edition preview (branch `rust/tauri2`, not released yet)
+
+- Added: `rust/krb-core` engine — multi-connection segmented downloads, pause/resume across restarts, retry with backoff, SHA-256 verification, global speed limit, queue + scheduler, proxy, cookies.txt import, per-site headers, categories, SQLite history shared with v0.x, update check with SHA256SUMS verification; headless `krb-downloader-cli`.
+- Added: `rust/app` Tauri 2 desktop app (TypeScript UI, ne/en/hi, dark/light/system, responsive 360 px→desktop, offline with bundled Devanagari font, premium About, update popup).
+- Added: `rust.yml` CI (fmt, clippy, tests on 3 OS, cargo/npm audit, Playwright UI smoke, installers .exe/.msi/.dmg/.AppImage/.deb, Linux launch smoke, Android APK best-effort) and `rust-release.yml` for pre-release tags.
+- Changed: licence is now source-available proprietary (Copyright (c) 2026 Khemraj Bhattarai, all rights reserved). Releases up to and including v0.5.0 remain under the MIT License.
+- Docs: `docs/MIGRATION_RUST.md` (architecture, data migration, rollback), Rust checkpoint in `docs/PROGRESS.md`.
+
 ## 0.5.0 - 2026-12-30
 
 - Added: automatic update check (desktop). On start (after the window is up, never blocking) and every 6 h the app asks the public GitHub Releases API for a newer version; a popup (ne/en/hi) offers "Update now", "Later" or "Skip this version". Windows downloads and runs the installer; macOS/Linux open the direct .dmg/.deb. No account, no telemetry; silent when offline (retry with back-off). Setting `update_checks` is now on by default; `update_skip_version` added.

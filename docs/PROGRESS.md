@@ -1,8 +1,38 @@
 # Project progress
 
-Last updated: 2026-12-29
+Last updated: 2026-12-30
 
-## Overall status
+## Rust + Tauri 2 edition — checkpoint 2026-12-30 (branch `rust/tauri2`)
+
+Owner-approved rewrite. Plan, data migration and rollback: [MIGRATION_RUST.md](MIGRATION_RUST.md).
+Python v0.5.x remains the stable release until parity.
+
+### Done and verified (local `cargo test`/`clippy -D warnings`, UI smoke; CI on the PR)
+- `krb-core` engine: Range probe, multi-connection segments, `.krbpart` + `.krbstate.json` resume across restarts (URL hash only), ETag/size change detection, retry with backoff + Retry-After, fail-fast 4xx, SHA-256 always computed and verified when given, global token-bucket speed limit, cancel cleanup, safe filenames + `name (1).ext` conflicts, Content-Disposition (incl. `filename*`), redirects.
+- Queue manager: max concurrent, FIFO, pause/resume/cancel/retry/remove, pause-all/resume-all/clear-finished, `queue.json` persistence (interrupted jobs continue), scheduler window, live settings, events.
+- History in the **same** `history.sqlite3` as v0.x (+ `path`, `sha256`), secret-bearing URLs never stored; settings in the **same** `settings.json`, unknown keys preserved; one-time `backup-v0/`.
+- Proxy (http/https/socks5), per-site headers, Netscape `cookies.txt` import, categories (+ per-category folders), clipboard capture (opt-in), batch add.
+- Update check: GitHub Releases, semver incl. pre-release, skip version, per-OS/arch installer pick, installer verified against `SHA256SUMS` before the OS installer opens it; offline = silent.
+- CLI `krb-downloader-cli` (HTTP/HTTPS, resume with `--filename`, `--sha256`, `--header`, `--proxy`, `--limit`).
+- Tauri 2 app: Downloads / History / Settings / About (premium, animated version, branding), update popup (Update now / Later / Skip), first-run folder picker, ne (default) / en / hi, dark/light/system, reduced motion, offline notice, bundled Devanagari font (OFL), no CDN.
+- Tests: 27 unit + 11 engine integration (local Range server with fault injection) + 6 queue integration; i18n key/placeholder test; Playwright smoke 4 sizes × 4 tabs × online/offline (no overflow, no console errors).
+- CI `rust.yml`: fmt, clippy, tests (Linux/Windows/macOS), cargo/npm audit, installers (NSIS .exe, .msi, .dmg, .AppImage, .deb) with Linux launch smoke test, Android APK best-effort. `rust-release.yml`: pre-release tags `v*-*`, SHA256SUMS, direct files only.
+
+### Remaining for parity / v1.0.0
+| Item | Status |
+| --- | --- |
+| FTP/FTPS adapter | not started in Rust (Python has it; PR #2 has a starting point) |
+| Plain HLS adapter | not started in Rust (Python has it; PR #2 has a starting point) |
+| Browser-extension loopback handoff | not started in Rust |
+| Speed graph, keyboard shortcuts (Ctrl+N/Ctrl+Q) | not started |
+| Tauri signed updater | needs owner secret `TAURI_SIGNING_PRIVATE_KEY` (see MIGRATION_RUST.md) |
+| Android APK | CI best-effort job; storage permissions/download folder on Android need device testing |
+| iOS | needs Apple signing (paid) → unsigned build only, not attempted |
+| Web PWA | stays the Python-era `web/` app |
+| Manual QA on real Windows/macOS/Android | pending |
+| Move Python app to `legacy/`, bump 1.0.0 | at cut-over |
+
+## Overall status (Python v0.x)
 
 <em>Pre-release; not v1.0.</em> The repository contains a working implementation path for the HTTP/HTTPS engine, queue, Nepali-first desktop shell, FTP/FTPS and finite plain-HLS adapters, optional browser link handoff, and Windows packaging. `v0.2.0` was released on `2026-12-20` (commit `5796224`). Do not publish a v1.0 release until current-head CI, Windows manual QA, installer verification, and the human security/licence review are complete.
 

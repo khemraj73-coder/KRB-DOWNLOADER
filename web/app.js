@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-KRB-Proprietary
 // Copyright (c) 2026 Khemraj Bhattarai
 import { Download, WEB_VERSION, filenameFromUrl, formatBytes, formatEta, parseUrl, redactUrl, safeFilename } from "./engine.js";
 import { t } from "./i18n.js";

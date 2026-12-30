@@ -1,0 +1,49 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "KRB DOWNLOADER",
+  "mainBinaryName": "krb-downloader",
+  "identifier": "com.khemraj.krbdownloader",
+  "build": {
+    "frontendDist": "ui",
+    "beforeBuildCommand": "npm run build:ui",
+    "beforeDevCommand": "npm run build:ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "KRB DOWNLOADER",
+        "width": 1100,
+        "height": 740,
+        "minWidth": 360,
+        "minHeight": 520,
+        "center": true,
+        "resizable": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src ipc: http://ipc.localhost; font-src 'self' data:",
+      "freezePrototype": true
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "msi", "dmg", "appimage", "deb"],
+    "publisher": "Khemraj Bhattarai",
+    "copyright": "Copyright (c) 2026 Khemraj Bhattarai. All rights reserved.",
+    "category": "Utility",
+    "shortDescription": "Fast, private, resumable download manager",
+    "longDescription": "KRB DOWNLOADER by Khemraj Bhattarai · KRB — multi-connection, resumable, verified downloads. Works offline, no telemetry.",
+    "homepage": "https://github.com/khemraj73-coder/KRB-DOWNLOADER",
+    "license": "LicenseRef-KRB-Proprietary",
+    "licenseFile": "../../LICENSE",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "windows": {
+      "nsis": { "installMode": "currentUser", "languages": ["English"], "displayLanguageSelector": false },
+      "wix": { "language": "en-US" }
+    },
+    "linux": { "deb": { "section": "net" } },
+    "macOS": { "minimumSystemVersion": "10.15" }
+  }
+}

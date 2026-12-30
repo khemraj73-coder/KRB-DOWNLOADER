@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-KRB-Proprietary
 // Copyright (c) 2026 Khemraj Bhattarai
 // Run with: node web/engine.test.mjs  (plain assert, no dependencies)
 import assert from "node:assert/strict";

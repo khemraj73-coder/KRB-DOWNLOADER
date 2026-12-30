@@ -1,0 +1,214 @@
+name: Rust edition CI
+# Lint, test and package the Rust + Tauri 2 edition (rust/). Least privilege: read-only.
+permissions:
+  contents: read
+on:
+  push:
+    branches: [main, "rust/**"]
+    paths: ["rust/**", ".github/workflows/rust.yml", ".github/workflows/rust-release.yml"]
+  pull_request:
+    paths: ["rust/**", ".github/workflows/rust.yml", ".github/workflows/rust-release.yml"]
+  workflow_dispatch:
+  workflow_call:
+concurrency:
+  group: rust-ci-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_call' }}
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+jobs:
+  lint-test:
+    name: fmt · clippy · tests (linux)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal -c rustfmt,clippy && rustup default stable
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: rust-lint-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: rust-lint-${{ runner.os }}-
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: UI build + i18n test
+        working-directory: rust/app
+        run: |
+          npm ci
+          npm run build:ui
+          npm run test:ui
+      - name: UI smoke (Playwright, 360/412/768/1366 px, online + offline)
+        working-directory: rust/app
+        run: |
+          npx playwright install --with-deps chromium
+          SHOTS=ui-shots npm run test:ui-smoke
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ui-screenshots
+          path: rust/app/ui-shots
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: cargo fmt
+        working-directory: rust
+        run: cargo fmt --all -- --check
+      - name: cargo clippy
+        working-directory: rust
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: cargo test
+        working-directory: rust
+        run: cargo test --locked --workspace
+
+  core-tests:
+    name: engine tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: cargo test -p krb-core
+        working-directory: rust
+        run: cargo test --locked -p krb-core
+
+  audit:
+    name: dependency audit
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: cargo audit (RustSec)
+        working-directory: rust
+        run: |
+          cargo install cargo-audit --locked --quiet
+          cargo audit --deny unsound --deny yanked
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: npm audit (build tooling)
+        working-directory: rust/app
+        run: |
+          npm ci
+          npm audit --audit-level=high
+
+  bundle:
+    name: installers (${{ matrix.name }})
+    needs: lint-test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows
+            os: windows-latest
+            bundles: nsis,msi
+          - name: macos
+            os: macos-latest
+            bundles: dmg
+          - name: linux
+            os: ubuntu-22.04
+            bundles: appimage,deb
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf xvfb
+      - name: Rust toolchain
+        shell: bash
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: rust-bundle-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: rust-bundle-${{ runner.os }}-
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Build installers
+        working-directory: rust/app
+        shell: bash
+        run: |
+          npm ci
+          npx tauri build --ci --bundles ${{ matrix.bundles }}
+      - name: Smoke test (launch the Linux build for 15 s)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          export HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME"
+          xvfb-run -a timeout 15 rust/target/release/krb-downloader > smoke.log 2>&1; code=$?
+          cat smoke.log
+          # 124 = still running when timeout stopped it, i.e. it started and did not crash.
+          test "$code" = "124"
+          test -f "$HOME/.local/share/KRB DOWNLOADER/settings.json" -o -f "$HOME/.local/share/KRB DOWNLOADER/history.sqlite3"
+      - name: Collect direct installer files
+        shell: bash
+        run: |
+          mkdir -p dist
+          find rust/target/release/bundle -maxdepth 2 -type f \( -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' \) -exec cp {} dist/ \;
+          ls -la dist
+          test -n "$(ls -A dist)"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-${{ matrix.name }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  android:
+    name: android apk (best effort)
+    needs: lint-test
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Rust toolchain + Android targets
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+      - name: Build APK
+        working-directory: rust/app
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          npm ci
+          npx tauri android init --ci
+          npx tauri android build --ci --apk --target aarch64 armv7
+      - name: Sign APK with a throw-away key (sideload only; not a store build)
+        run: |
+          set -e
+          apk=$(find rust/app/gen/android -name '*-unsigned.apk' | head -n1)
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)
+          keytool -genkeypair -keystore ci.jks -storepass android -keypass android -alias krb -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=KRB DOWNLOADER CI"
+          mkdir -p dist
+          "$bt/zipalign" -f 4 "$apk" aligned.apk
+          "$bt/apksigner" sign --ks ci.jks --ks-pass pass:android --out "dist/KRB-DOWNLOADER_${GITHUB_REF_NAME//\//-}_android-universal.apk" aligned.apk
+          "$bt/apksigner" verify dist/*.apk
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installers-android
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 14

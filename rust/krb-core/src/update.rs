@@ -99,7 +99,7 @@ pub struct GhRelease {
     pub assets: Vec<GhAsset>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct UpdateInfo {
     pub version: String,
     pub notes: String,

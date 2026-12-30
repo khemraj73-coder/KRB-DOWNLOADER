@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-KRB-Proprietary
 // Copyright (c) 2026 Khemraj Bhattarai
 // Offline shell only: downloads themselves are never intercepted or cached.
 const CACHE = "krb-web-0.5.0";

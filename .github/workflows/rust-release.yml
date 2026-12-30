@@ -1,0 +1,56 @@
+name: Rust edition release
+# Builds and publishes the Rust + Tauri edition for tags like v0.9.0-beta.1.
+# Stable v0.x Python tags (no "-") stay with release.yml until the v1.0.0 cut-over.
+permissions:
+  contents: read
+on:
+  push:
+    tags: ["v*-*"]
+concurrency:
+  group: rust-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify-version:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Tag must match the workspace version
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' rust/Cargo.toml | head -n1)
+          test "v$v" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME != v$v"; exit 1; }
+          test -f "rust/release-notes/$GITHUB_REF_NAME.md"
+
+  build:
+    needs: verify-version
+    uses: ./.github/workflows/rust.yml
+
+  publish:
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: installers-*
+          path: dist
+          merge-multiple: true
+      - name: Checksums (direct files only, no zip)
+        working-directory: dist
+        run: |
+          ls -la
+          test -n "$(ls *.exe 2>/dev/null)" && test -n "$(ls *.deb 2>/dev/null)" && test -n "$(ls *.AppImage 2>/dev/null)"
+          if ls *.zip >/dev/null 2>&1; then echo "zip files are not allowed as release assets"; exit 1; fi
+          sha256sum * > SHA256SUMS
+          cat SHA256SUMS
+      - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
+        with:
+          name: KRB DOWNLOADER ${{ github.ref_name }} (Rust edition preview)
+          body_path: rust/release-notes/${{ github.ref_name }}.md
+          prerelease: true
+          make_latest: false
+          files: dist/*
+          fail_on_unmatched_files: true
