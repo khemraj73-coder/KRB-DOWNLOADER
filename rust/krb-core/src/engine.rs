@@ -113,6 +113,10 @@ impl Control {
     fn subscribe(&self) -> watch::Receiver<Signal> {
         self.tx.subscribe()
     }
+    /// Watch pause/cancel requests (used by protocol adapters such as HLS).
+    pub fn subscribe_signal(&self) -> watch::Receiver<Signal> {
+        self.tx.subscribe()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -201,7 +205,8 @@ fn url_hash(url: &Url) -> String {
     hex(&Sha256::digest(url.as_str().as_bytes()))
 }
 
-fn header_map(headers: &[(String, String)]) -> Result<HeaderMap> {
+/// Validated request headers.
+pub fn header_map(headers: &[(String, String)]) -> Result<HeaderMap> {
     let mut map = HeaderMap::new();
     for (k, v) in headers {
         validate_header(k, v)?;
@@ -302,6 +307,16 @@ impl Downloader {
                     let status = resp.status();
                     if status == StatusCode::PARTIAL_CONTENT || status.is_success() {
                         let h = resp.headers();
+                        let enc = h
+                            .get("content-encoding")
+                            .and_then(|v| v.to_str().ok())
+                            .unwrap_or("identity");
+                        if !enc.trim().is_empty() && !enc.trim().eq_ignore_ascii_case("identity") {
+                            // Compressed bodies would corrupt byte ranges and the saved file.
+                            return Err(Error::Other(format!(
+                                "server sent compressed content ({enc}); refusing"
+                            )));
+                        }
                         let ranges = status == StatusCode::PARTIAL_CONTENT;
                         let total = if ranges {
                             h.get(CONTENT_RANGE)
@@ -404,6 +419,8 @@ impl Downloader {
         }
         let part = part_path(&final_path);
         let state_file = state_path(&final_path);
+        ensure_regular_or_missing(&part)?;
+        ensure_regular_or_missing(&state_file)?;
 
         // Resume only if the saved state describes the same remote file.
         let saved: Option<ResumeState> = tokio::fs::read(&state_file)
@@ -616,6 +633,31 @@ impl Downloader {
             bytes,
             sha256,
         })
+    }
+}
+
+/// Refuse pre-planted symlinks, directories or hard-linked files at our sidecar paths.
+pub fn ensure_regular_or_missing(path: &Path) -> Result<()> {
+    match std::fs::symlink_metadata(path) {
+        Err(_) => Ok(()),
+        Ok(m) if m.file_type().is_symlink() || !m.is_file() => Err(Error::Other(format!(
+            "refusing unsafe partial path {}",
+            path.display()
+        ))),
+        Ok(m) => {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                if m.nlink() > 1 {
+                    return Err(Error::Other(format!(
+                        "refusing hard-linked partial path {}",
+                        path.display()
+                    )));
+                }
+            }
+            let _ = m;
+            Ok(())
+        }
     }
 }
 

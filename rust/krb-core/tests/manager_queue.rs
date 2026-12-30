@@ -199,3 +199,22 @@ async fn category_subfolders_and_custom_names() {
     assert!(wait_for(|| m.get(&j.id).unwrap().state == JobState::Completed, 10).await);
     assert!(dl.path().join("Documents").join("notes.pdf").exists());
 }
+
+#[tokio::test]
+async fn plain_hls_is_joined_and_encrypted_hls_refused() {
+    let srv = Server::start(300_001).await;
+    let dl = tempfile::tempdir().unwrap();
+    let m = Manager::new(Settings::default(), None, dl.path().to_path_buf()).unwrap();
+    let j = m.add(spec(srv.url("/pl.m3u8"))).unwrap();
+    assert!(
+        wait_for(|| m.get(&j.id).unwrap().state == JobState::Completed, 10).await,
+        "{:?}",
+        m.get(&j.id)
+    );
+    let done = m.get(&j.id).unwrap();
+    assert_eq!(done.filename, "pl.ts");
+    assert_eq!(std::fs::read(done.path.unwrap()).unwrap(), *srv.data);
+    let e = m.add(spec(srv.url("/enc.m3u8"))).unwrap();
+    assert!(wait_for(|| m.get(&e.id).unwrap().state == JobState::Failed, 10).await);
+    assert!(m.get(&e.id).unwrap().error.unwrap().contains("Encrypted"));
+}

@@ -543,7 +543,6 @@ impl Manager {
             retries: s.retries,
             ..Backoff::default()
         };
-        let dl = Downloader::new(client, self.inner.limiter.clone(), backoff);
 
         let me = self.clone();
         let id = job.id.clone();
@@ -600,7 +599,26 @@ impl Manager {
                 me.update(&id, |j| j.state = JobState::Verifying);
             }
         });
-        let result = dl.download(req, control, sink).await;
+        let result = if crate::hls::is_hls_url(&req.url) {
+            match crate::engine::header_map(&req.headers) {
+                Ok(headers) => {
+                    let hreq = crate::hls::HlsRequest {
+                        url: req.url,
+                        dir: req.dir,
+                        filename: req.filename,
+                        final_path: req.final_path,
+                        headers,
+                    };
+                    crate::hls::download(&client, &self.inner.limiter, backoff, hreq, control, sink)
+                        .await
+                }
+                Err(e) => Err(e),
+            }
+        } else {
+            Downloader::new(client, self.inner.limiter.clone(), backoff)
+                .download(req, control, sink)
+                .await
+        };
         self.finish(&job.id, result);
     }
 

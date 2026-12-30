@@ -162,12 +162,37 @@ async fn handle(
                 ))
                 .await;
         }
+        "/pl.m3u8" => {
+            let body = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nseg0.ts\n#EXTINF:4,\nseg1.ts\n#EXTINF:4,\nseg2.ts\n#EXT-X-ENDLIST\n";
+            return sock
+                .write_all(&simple(
+                    "200 OK",
+                    "Content-Type: application/vnd.apple.mpegurl\r\n",
+                    body.as_bytes(),
+                ))
+                .await;
+        }
+        "/enc.m3u8" => {
+            let body = "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXTINF:4,\nseg0.ts\n#EXT-X-ENDLIST\n";
+            return sock.write_all(&simple("200 OK", "", body.as_bytes())).await;
+        }
+        p if p.starts_with("/seg") && p.ends_with(".ts") => {
+            let n: usize = p[4..p.len() - 3].parse().unwrap_or(0);
+            let third = data.len() / 3;
+            let end = if n == 2 { data.len() } else { (n + 1) * third };
+            return sock
+                .write_all(&simple("200 OK", "", &data[n * third..end]))
+                .await;
+        }
         _ => {}
     }
     let supports_ranges = path != "/noranges.bin";
     let total = data.len() as u64;
     let etag_v = etag.lock().unwrap().clone();
     let mut extra = format!("ETag: {etag_v}\r\nAccept-Ranges: bytes\r\n");
+    if path == "/gzip.bin" {
+        extra.push_str("Content-Encoding: gzip\r\n");
+    }
     if path == "/cd" {
         extra.push_str("Content-Disposition: attachment; filename=\"report final.pdf\"\r\n");
     }

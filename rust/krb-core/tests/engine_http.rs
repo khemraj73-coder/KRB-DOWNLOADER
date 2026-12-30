@@ -346,3 +346,31 @@ async fn custom_headers_are_sent() {
         Err(Error::Status(403))
     ));
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn refuses_symlinked_partial_file() {
+    let srv = Server::start(1000).await;
+    let dir = tempfile::tempdir().unwrap();
+    let victim = dir.path().join("victim.txt");
+    std::fs::write(&victim, b"keep me").unwrap();
+    let final_path = dir.path().join("file.bin");
+    std::os::unix::fs::symlink(&victim, part_path(&final_path)).unwrap();
+    let mut r = req(&srv.url("/file.bin"), dir.path(), 1);
+    r.final_path = Some(final_path);
+    let (s, _) = sink();
+    assert!(downloader(0).download(r, Control::new(), s).await.is_err());
+    assert_eq!(std::fs::read(&victim).unwrap(), b"keep me");
+}
+
+#[tokio::test]
+async fn refuses_unrequested_compression() {
+    let srv = Server::start(1000).await;
+    let dir = tempfile::tempdir().unwrap();
+    let (s, _) = sink();
+    let err = downloader(0)
+        .download(req(&srv.url("/gzip.bin"), dir.path(), 1), Control::new(), s)
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("compressed"), "{err}");
+}

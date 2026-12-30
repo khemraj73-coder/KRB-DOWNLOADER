@@ -10,6 +10,7 @@ pub mod cookies;
 pub mod engine;
 pub mod error;
 pub mod history;
+pub mod hls;
 pub mod legacy;
 pub mod limiter;
 pub mod loopback;
