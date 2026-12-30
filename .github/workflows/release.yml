@@ -185,7 +185,7 @@ jobs:
           mkdir -p release
           cp artifacts/KRB-DOWNLOADER-Windows/Output/KRB-DOWNLOADER-Setup.exe release/
           cp artifacts/KRB-DOWNLOADER-Windows/Output/dependency-inventory.json release/
-          find artifacts/KRB-DOWNLOADER-Linux artifacts/KRB-DOWNLOADER-macOS -type f \( -name '*.deb' -o -name '*.whl' -o -name '*.dmg' \) -exec cp {} release/ \;
+          find artifacts -type f \( -name '*.deb' -o -name '*.whl' -o -name '*.dmg' \) -exec cp {} release/ \;
           cd release
           if [ ! -f KRB-DOWNLOADER-macOS-arm64.dmg ]; then echo "::warning::macOS build unavailable for this release"; fi
           sha256sum KRB-DOWNLOADER-Setup.exe KRB-DOWNLOADER-*-amd64.deb krb_downloader-*.whl $(ls KRB-DOWNLOADER-macOS-arm64.dmg 2>/dev/null) > SHA256SUMS.txt
