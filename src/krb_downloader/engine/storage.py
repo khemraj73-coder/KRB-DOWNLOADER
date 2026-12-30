@@ -22,7 +22,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "segments": 8,
     "speed_limit_bps": 0,
     "download_directory": "",
-    "update_checks": False,
+    "update_checks": True,
+    "update_skip_version": "",
     "clipboard_monitor": False,
     "reduce_motion": False,
     "first_run": True,
@@ -209,6 +210,8 @@ def load_settings(path: Path | str) -> dict[str, Any]:
     except ValueError:
         settings["schedule_start_at"] = ""
         settings["schedule_stop_at"] = ""
+    if not isinstance(settings.get("update_skip_version"), str):
+        settings["update_skip_version"] = ""
     for key in ("update_checks", "clipboard_monitor", "first_run"):
         if not isinstance(settings.get(key), bool):
             settings[key] = DEFAULT_SETTINGS[key]

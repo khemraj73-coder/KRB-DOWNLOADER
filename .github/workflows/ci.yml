@@ -157,14 +157,14 @@ jobs:
           python -m pip check
       - run: python -m krb_downloader --version
       - run: python freeze.py build_exe
-      - name: Verify bundle and package Linux archive and wheel
+      - name: Verify bundle and package Linux .deb and wheel
         run: |
           set -euo pipefail
           for item in krb-downloader lib/krb_downloader/locales/ne.json lib/krb_downloader/themes/dark.json lib/krb_downloader/assets/icons/krb-logo-256.png; do
             test -e "build/KRB-DOWNLOADER/$item" || { echo "Missing $item"; exit 1; }
           done
           mkdir -p Output
-          tar -C build -czf Output/KRB-DOWNLOADER-Linux-x86_64.tar.gz KRB-DOWNLOADER
+          bash scripts/package_linux_deb.sh
           python -m pip wheel --no-deps --no-build-isolation . -w Output
           python -m zipfile -l Output/krb_downloader-*.whl | grep -q "krb_downloader/locales/ne.json"
           ls -la Output
@@ -174,7 +174,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
           path: |
-            Output/KRB-DOWNLOADER-Linux-x86_64.tar.gz
+            Output/KRB-DOWNLOADER-*-amd64.deb
             Output/krb_downloader-*.whl
 
   macos-build:
@@ -192,18 +192,19 @@ jobs:
           python -m pip check
       - run: python -m krb_downloader --version
       - run: python freeze.py bdist_mac
-      - name: Verify and zip unsigned macOS app
+      - name: Verify and package unsigned macOS .dmg
         run: |
           set -euo pipefail
           app="$(find build -maxdepth 1 -name '*.app' -type d | head -n 1)"
           test -n "$app" || { echo "No .app bundle produced"; exit 1; }
           test -f "$app/Contents/Info.plist"
           mkdir -p Output
-          ditto -c -k --keepParent "$app" Output/KRB-DOWNLOADER-macOS-arm64.zip
+          hdiutil create -volname "KRB DOWNLOADER" -srcfolder "$app" -ov -format UDZO Output/KRB-DOWNLOADER-macOS-arm64.dmg
+          test -s Output/KRB-DOWNLOADER-macOS-arm64.dmg
           ls -la Output
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: KRB-DOWNLOADER-macOS-CI
           if-no-files-found: error
           retention-days: 14
-          path: Output/KRB-DOWNLOADER-macOS-arm64.zip
+          path: Output/KRB-DOWNLOADER-macOS-arm64.dmg

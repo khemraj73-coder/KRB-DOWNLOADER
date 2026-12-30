@@ -13,13 +13,14 @@ The current GitHub Actions run is the authority for automated status. A previous
 | Platform | Status | Release file | Notes |
 |---|---|---|---|
 | Windows | पूर्ण / Full | `KRB-DOWNLOADER-Setup.exe` | cx_Freeze + Inno Setup, built in CI since 0.2.0 |
-| macOS | आंशिक / Partial | `KRB-DOWNLOADER-macOS-arm64.zip` | New in 0.3.0: unsigned Apple Silicon `.app`; not yet launched on a real Mac; Intel build pending |
-| Linux | आंशिक / Partial | `KRB-DOWNLOADER-Linux-x86_64.tar.gz`, wheel | New in 0.3.0: frozen bundle needs system Tk; no `.deb`/AppImage yet; GUI not yet launched in CI |
-| Web | आंशिक / Partial → usable | `KRB-DOWNLOADER-Web.zip` (`web/`) | New in 0.4.0: PWA with fetch-stream download, pause/resume (Range), history, ne/en, 3D tilt. Limited by CORS on cross-origin servers. GitHub Pages deploy needs Pages enabled in repo settings (owner action) |
+| macOS | आंशिक / Partial | `KRB-DOWNLOADER-macOS-arm64.dmg` | New in 0.3.0: unsigned Apple Silicon `.app`; not yet launched on a real Mac; Intel build pending |
+| Linux | आंशिक / Partial | `KRB-DOWNLOADER-<ver>-amd64.deb`, wheel | New in 0.3.0: frozen bundle needs system Tk; `.deb` since 0.5.0, AppImage pending; GUI not yet launched in CI |
+| Web | आंशिक / Partial → usable | `web/` PWA (zip removed in 0.5.0; Pages link pending) | New in 0.4.0: PWA with fetch-stream download, pause/resume (Range), history, ne/en, 3D tilt. Limited by CORS on cross-origin servers. GitHub Pages deploy needs Pages enabled in repo settings (owner action) |
 | Android | छैन / None | — | Planned: Capacitor APK around the web UI |
 | iOS | छैन / None | — | Planned: Capacitor unsigned IPA |
 
 ### अर्को कदम / Next steps
+0. (0.5.0 done) Desktop update popup, web update/offline toasts, direct .dmg/.deb. Still open from MANDATE_2026-12-30: Linux AppImage; Windows portable .exe; Capacitor Android .apk (+update popup) and iOS .ipa; GitHub Pages (owner must enable); Playwright smoke in CI; Python app: dialog fit audit (about/settings use fixed geometry) and startup-time measurement.
 1. (Done in 0.4.0) `web/` PWA + zip attached to release. Still to do for Web: Playwright smoke test in CI; queue persistence across reloads; optional GitHub Pages workflow once Pages is enabled.
 2. Next: wrap `web/` with Capacitor (`mobile/` folder) for Android (debug-signed APK built in CI using `web/icons/android-foreground-1024.png`) and iOS (unsigned IPA on macOS runner using `web/icons/ios-1024.png`); use native HTTP plugin so CORS no longer limits mobile.
 3. Linux: add an AppImage or `.deb` and an xvfb GUI smoke launch in CI; macOS: add an Intel (`macos-15-intel`) build and a launch smoke test.

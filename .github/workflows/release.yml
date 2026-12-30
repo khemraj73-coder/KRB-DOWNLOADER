@@ -111,19 +111,17 @@ jobs:
           test "$GITHUB_REF_NAME" = "v$app_version" || { echo "Tag $GITHUB_REF_NAME does not match v$app_version"; exit 1; }
       - run: python -m krb_downloader --version
       - run: python freeze.py build_exe
-      - name: Verify bundle and package Linux archive and wheel
+      - name: Verify bundle and package Linux .deb and wheel
         run: |
           set -euo pipefail
           for item in krb-downloader lib/krb_downloader/locales/ne.json lib/krb_downloader/themes/dark.json lib/krb_downloader/assets/icons/krb-logo-256.png; do
             test -e "build/KRB-DOWNLOADER/$item" || { echo "Missing $item"; exit 1; }
           done
           mkdir -p Output
-          tar -C build -czf Output/KRB-DOWNLOADER-Linux-x86_64.tar.gz KRB-DOWNLOADER
+          bash scripts/package_linux_deb.sh
           python -m pip wheel --no-deps --no-build-isolation . -w Output
           python -m zipfile -l Output/krb_downloader-*.whl | grep -q "krb_downloader/locales/ne.json"
           node web/engine.test.mjs
-          (cd web && python -m zipfile -c ../Output/KRB-DOWNLOADER-Web.zip index.html style.css app.js engine.js i18n.js sw.js manifest.webmanifest icons)
-          python -m zipfile -l Output/KRB-DOWNLOADER-Web.zip | grep -q "icons/icon-maskable-512.png"
           ls -la Output
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -131,9 +129,8 @@ jobs:
           if-no-files-found: error
           retention-days: 90
           path: |
-            Output/KRB-DOWNLOADER-Linux-x86_64.tar.gz
+            Output/KRB-DOWNLOADER-*-amd64.deb
             Output/krb_downloader-*.whl
-            Output/KRB-DOWNLOADER-Web.zip
 
   macos:
     runs-on: macos-latest
@@ -155,21 +152,22 @@ jobs:
           test "$GITHUB_REF_NAME" = "v$app_version" || { echo "Tag $GITHUB_REF_NAME does not match v$app_version"; exit 1; }
       - run: python -m krb_downloader --version
       - run: python freeze.py bdist_mac
-      - name: Verify and zip unsigned macOS app
+      - name: Verify and package unsigned macOS .dmg
         run: |
           set -euo pipefail
           app="$(find build -maxdepth 1 -name '*.app' -type d | head -n 1)"
           test -n "$app" || { echo "No .app bundle produced"; exit 1; }
           test -f "$app/Contents/Info.plist"
           mkdir -p Output
-          ditto -c -k --keepParent "$app" Output/KRB-DOWNLOADER-macOS-arm64.zip
+          hdiutil create -volname "KRB DOWNLOADER" -srcfolder "$app" -ov -format UDZO Output/KRB-DOWNLOADER-macOS-arm64.dmg
+          test -s Output/KRB-DOWNLOADER-macOS-arm64.dmg
           ls -la Output
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: KRB-DOWNLOADER-macOS
           if-no-files-found: error
           retention-days: 90
-          path: Output/KRB-DOWNLOADER-macOS-arm64.zip
+          path: Output/KRB-DOWNLOADER-macOS-arm64.dmg
 
   publish:
     # Publish even when the hosted macOS runner is unavailable; Windows and Linux are required.
@@ -187,10 +185,10 @@ jobs:
           mkdir -p release
           cp artifacts/KRB-DOWNLOADER-Windows/Output/KRB-DOWNLOADER-Setup.exe release/
           cp artifacts/KRB-DOWNLOADER-Windows/Output/dependency-inventory.json release/
-          find artifacts/KRB-DOWNLOADER-Linux artifacts/KRB-DOWNLOADER-macOS -type f \( -name '*.tar.gz' -o -name '*.whl' -o -name '*.zip' \) -exec cp {} release/ \;
+          find artifacts/KRB-DOWNLOADER-Linux artifacts/KRB-DOWNLOADER-macOS -type f \( -name '*.deb' -o -name '*.whl' -o -name '*.dmg' \) -exec cp {} release/ \;
           cd release
-          if [ ! -f KRB-DOWNLOADER-macOS-arm64.zip ]; then echo "::warning::macOS build unavailable for this release"; fi
-          sha256sum KRB-DOWNLOADER-Setup.exe KRB-DOWNLOADER-Linux-x86_64.tar.gz KRB-DOWNLOADER-Web.zip krb_downloader-*.whl $(ls KRB-DOWNLOADER-macOS-arm64.zip 2>/dev/null) > SHA256SUMS.txt
+          if [ ! -f KRB-DOWNLOADER-macOS-arm64.dmg ]; then echo "::warning::macOS build unavailable for this release"; fi
+          sha256sum KRB-DOWNLOADER-Setup.exe KRB-DOWNLOADER-*-amd64.deb krb_downloader-*.whl $(ls KRB-DOWNLOADER-macOS-arm64.dmg 2>/dev/null) > SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
           ls -la
       - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
@@ -200,7 +198,7 @@ jobs:
           files: |
             release/KRB-DOWNLOADER-*
             release/KRB-DOWNLOADER-Setup.exe
-            release/KRB-DOWNLOADER-Linux-x86_64.tar.gz
+            release/KRB-DOWNLOADER-*-amd64.deb
             release/krb_downloader-*.whl
             release/SHA256SUMS.txt
             release/dependency-inventory.json

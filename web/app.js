@@ -137,6 +137,33 @@ $("install").addEventListener("click", async () => { if (!deferredInstall) retur
 
 attachTilt(document.querySelector("section.panel"));
 applyTheme(); applyLang();
-if ("serviceWorker" in navigator && location.protocol !== "file:") navigator.serviceWorker.register("sw.js").catch(() => {});
+/* ---- calm toast: update-ready popup and offline/online notice (no reload, no error dialogs) ---- */
+let toastTimer = 0;
+function toast(text, { action, onAction, sticky } = {}) {
+  clearTimeout(toastTimer); $("toastText").textContent = text; $("toastClose").textContent = tr("updateLater");
+  const act = $("toastAct"); act.hidden = !action; if (action) { act.textContent = action; act.onclick = onAction; }
+  $("toast").hidden = false; if (!sticky) toastTimer = setTimeout(() => { $("toast").hidden = true; }, 5000);
+}
+$("toastClose").addEventListener("click", () => { $("toast").hidden = true; });
+window.addEventListener("offline", () => toast(tr("offline"), { sticky: true }));
+window.addEventListener("online", () => toast(tr("online")));
+if (!navigator.onLine) toast(tr("offline"), { sticky: true });
+function offerReload(worker) {
+  toast(tr("updateReady"), { action: tr("updateReload"), sticky: true, onAction: () => worker.postMessage("SKIP_WAITING") });
+}
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  let reloading = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController && !reloading) { reloading = true; location.reload(); } });
+  navigator.serviceWorker.register("sw.js").then((reg) => {
+    if (reg.waiting && hadController) offerReload(reg.waiting);
+    reg.addEventListener("updatefound", () => {
+      const w = reg.installing; if (!w) return;
+      w.addEventListener("statechange", () => { if (w.state === "installed" && navigator.serviceWorker.controller) offerReload(w); });
+    });
+    // re-check for a new release every 6 hours while open (silent when offline)
+    setInterval(() => { if (navigator.onLine) reg.update().catch(() => {}); }, 6 * 3600 * 1000);
+  }).catch(() => {});
+}
 // Test hook (read-only status for automated checks).
 window.__krb = { version: WEB_VERSION, items: () => [...state.items.values()].map((i) => ({ name: i.dl.filename, status: i.dl.status, received: i.dl.received, total: i.dl.total })) };

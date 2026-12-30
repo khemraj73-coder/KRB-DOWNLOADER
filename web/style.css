@@ -49,6 +49,8 @@ button.ghost{background:transparent;box-shadow:none}
 .error{color:var(--bad);min-height:1.4em;margin:6px 0 0}
 footer{margin-top:28px;color:var(--muted);font-size:.8rem;text-align:center}footer a{color:var(--accent)}
 .maker{font-weight:650}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:max(14px,env(safe-area-inset-bottom));z-index:50;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;width:min(560px,calc(100vw - 24px));padding:12px 14px;border-radius:14px;background:var(--surface);color:var(--text);border:1px solid var(--accent);box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.toast span:first-child{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
 [hidden]{display:none!important}
 .reduce *,.reduce *::before,.reduce *::after{animation:none!important;transition:none!important}
 .reduce .tilt{transform:none!important}
