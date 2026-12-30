@@ -133,6 +133,8 @@ summary { cursor: pointer; color: var(--muted); padding: 4px 0; }
 /* Toolbar + jobs */
 .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0 12px; }
 .toolbar input[type=search] { flex: 1 1 220px; width: auto; }
+#spark { width: 160px; height: 32px; flex: none; }
+#spark[hidden] { display: none; }
 .jobs { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
 .job { padding: 14px 16px; border-radius: var(--radius); display: grid; gap: 8px; }
 .job-head { display: flex; gap: 10px; align-items: baseline; }

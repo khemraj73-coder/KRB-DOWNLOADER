@@ -185,7 +185,32 @@ function renderJobs(): void {
     $("activeCount").textContent = active.length ? t("active_count", { n: active.length }) : "";
     const speed = active.reduce((a, j) => a + j.speed_bps, 0);
     $("speedTotal").textContent = speed ? `⇣ ${bytes(speed)}/s` : "";
+    pushSpeed(speed, active.length > 0);
   });
+}
+
+// ---------- speed graph (last 60 samples, ~1/s) ----------
+const samples: number[] = [];
+let lastSample = 0;
+function pushSpeed(speed: number, active: boolean): void {
+  const now = Date.now();
+  if (now - lastSample >= 1000) { samples.push(speed); if (samples.length > 60) samples.shift(); lastSample = now; }
+  const c = $<HTMLCanvasElement>("spark");
+  c.hidden = !active && samples.every((v) => v === 0);
+  if (c.hidden) return;
+  const g = c.getContext("2d");
+  if (!g) return;
+  const max = Math.max(1, ...samples);
+  g.clearRect(0, 0, c.width, c.height);
+  g.beginPath();
+  samples.forEach((v, i) => {
+    const x = (i / 59) * c.width;
+    const y = c.height - 2 - (v / max) * (c.height - 4);
+    if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+  });
+  g.strokeStyle = getComputedStyle(document.body).getPropertyValue("--accent").trim() || "#ff7a3d";
+  g.lineWidth = 2;
+  g.stroke();
 }
 
 // ---------- add ----------
@@ -432,6 +457,15 @@ async function boot(): Promise<void> {
     if (pendingUpdate) await invoke("skip_update", { version: pendingUpdate.version });
     $<HTMLDialogElement>("updDlg").close();
   };
+  // Keyboard: Ctrl/Cmd+N new download, Ctrl/Cmd+, settings, Ctrl/Cmd+1..4 tabs.
+  document.addEventListener("keydown", (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const tabs = ["downloads", "history", "settings", "about"];
+    if (e.key === "n" || e.key === "N") { e.preventDefault(); showTab("downloads"); $<HTMLInputElement>("url").focus(); }
+    else if (e.key === ",") { e.preventDefault(); showTab("settings"); }
+    else if (/^[1-4]$/.test(e.key)) { e.preventDefault(); showTab(tabs[Number(e.key) - 1]); }
+  });
+  setInterval(() => { if ([...jobs.values()].some((j) => j.state === "downloading")) renderJobs(); }, 1000);
   window.addEventListener("online", netChanged);
   window.addEventListener("offline", netChanged);
 
