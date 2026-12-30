@@ -20,3 +20,10 @@ data/
 Thumbs.db
 .env
 .env.*
+
+# Rust / Tauri edition
+rust/target/
+rust/app/node_modules/
+rust/app/gen/
+rust/app/ui/app.js
+rust/app/ui/i18n.js

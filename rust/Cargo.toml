@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = ["krb-core"]
+
+[workspace.package]
+version = "0.9.0-beta.1"
+edition = "2021"
+rust-version = "1.82"
+authors = ["Khemraj Bhattarai <Khemraj73@gmail.com>"]
+license-file = "../LICENSE"
+repository = "https://github.com/khemraj73-coder/KRB-DOWNLOADER"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+opt-level = "s"
+strip = true
+panic = "abort"
