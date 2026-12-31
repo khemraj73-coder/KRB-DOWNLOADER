@@ -1,0 +1,63 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/krb-core",
+    "crates/krb-storage",
+    "crates/krb-engine",
+    "crates/krb-media",
+    "crates/krb-cli",
+    "apps/desktop/src-tauri",
+]
+
+[workspace.package]
+version = "2.2.0"
+edition = "2021"
+rust-version = "1.85"
+authors = ["Khemraj Bhattarai <Khemraj73@gmail.com>"]
+license = "MIT"
+repository = "https://github.com/khemraj73-coder/KRB-DOWNLOADER"
+
+[workspace.dependencies]
+tokio = { version = "1.43", features = ["rt-multi-thread", "macros", "fs", "io-util", "net", "sync", "time", "process", "signal"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+url = { version = "2.5", features = ["serde"] }
+uuid = { version = "1.12", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+sha2 = "0.10"
+hex = "0.4"
+rand = "0.8"
+rusqlite = { version = "0.32", features = ["bundled", "backup", "chrono"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "gzip", "http2"] }
+futures-util = "0.3"
+async-trait = "0.1"
+clap = { version = "4.5", features = ["derive"] }
+dirs = "5.0"
+suppaftp = { version = "6.0", default-features = false, features = ["async-rustls"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+axum = "0.7"
+subtle = "2.6"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
+futures-rustls = "0.26"
+futures-lite = "2"
+
+krb-core = { path = "crates/krb-core" }
+krb-storage = { path = "crates/krb-storage" }
+krb-engine = { path = "crates/krb-engine" }
+krb-media = { path = "crates/krb-media" }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.release-small]
+inherits = "release"
+opt-level = "s"
+lto = "fat"

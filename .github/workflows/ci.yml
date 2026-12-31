@@ -1,210 +1,41 @@
 name: CI
+
 on:
   push:
+    branches: [main, develop]
   pull_request:
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+  rust-check:
+    name: Rust Check (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.13", "3.14", "3.15"]
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          python-version: ${{ matrix.python-version }}
-      - name: Install package and verify dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,gui]"
-          python -m pip check
-      - run: python -m pytest
-      - run: python -m ruff check .
-      - run: python scripts/check_licenses.py
-      - run: python scripts/check_docs.py
-      - run: python scripts/check_workflows.py
-      - run: python scripts/check_parity_matrix.py
-      - name: Validate browser extension JavaScript syntax
-        run: |
-          node --check browser-extension/background.js
-          node --check browser-extension/options.js
-      - name: Verify CLI entry point
-        run: |
-          python -m krb_downloader --version
-          python -m krb_downloader --help
-
-  headless-install:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Verify zero-dependency headless CLI, engine and wheel build
-        run: |
-          python -m pip install --upgrade pip "setuptools>=77" wheel
-          python -m pip install --no-deps .
-          python -c "import importlib.util; assert importlib.util.find_spec('customtkinter') is None, 'customtkinter must not be installed in headless job'"
-          python -c "import krb_downloader.cli, krb_downloader.engine.downloader, krb_downloader.engine.manager, krb_downloader.protocols.ftp, krb_downloader.protocols.hls, krb_downloader.integrations.loopback"
-          krb-downloader --version
-          krb-downloader --help
-          python -m pip wheel --no-deps --no-build-isolation . -w dist
-
-  windows-build:
-    runs-on: windows-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Install package and verify dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,gui,build]"
-          python -m pip check
-      - name: Run Windows pytest suite
-        shell: pwsh
-        run: |
-          $output = python -m pytest -v --tb=short 2>&1 | Out-String
-          Write-Host $output
-          if ($LASTEXITCODE -ne 0) {
-            $lines = ($output -split "`r?`n" | Where-Object { $_ -match "FAILED|ERROR|AssertionError|Error:" }) -join " | "
-            if (-not $lines) { $lines = ($output -split "`r?`n" | Select-Object -Last 8) -join " | " }
-            Write-Output "::error::Windows pytest failed: $($lines.Substring(0, [Math]::Min(600, $lines.Length)))"
-            exit $LASTEXITCODE
-          }
-      - run: python -m ruff check .
-      - run: python scripts/check_licenses.py
-      - run: python scripts/check_docs.py
-      - run: python scripts/check_workflows.py
-      - run: python -m krb_downloader --version
-      - run: python -m krb_downloader --help
-      - run: python freeze.py build_exe
-      - name: Verify bundled resources and generate dependency inventory
-        shell: pwsh
-        run: |
-          $required = @(
-            "build\KRB-DOWNLOADER\KRB DOWNLOADER.exe",
-            "build\KRB-DOWNLOADER\lib\krb_downloader\locales\en.json",
-            "build\KRB-DOWNLOADER\lib\krb_downloader\locales\ne.json",
-            "build\KRB-DOWNLOADER\lib\krb_downloader\locales\hi.json",
-            "build\KRB-DOWNLOADER\lib\krb_downloader\themes\dark.json",
-            "build\KRB-DOWNLOADER\lib\krb_downloader\themes\light.json"
-          )
-          foreach ($item in $required) {
-            if (-not (Test-Path $item)) {
-              throw "Missing required bundled resource: $item"
-            }
-          }
-          python scripts/audit_dependencies.py --strict-licenses --output Output/dependency-inventory.json
-      - run: choco install innosetup --yes --no-progress
-      - name: Export application version
-        run: python -c "from krb_downloader._meta import __version__; print('KRB_APP_VERSION=' + __version__)" >> $env:GITHUB_ENV
-      - run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\krb_downloader.iss'
-      - name: Verify installer and generate checksum manifest
-        shell: pwsh
-        run: |
-          $installer = "Output\KRB-DOWNLOADER-Setup.exe"
-          if (-not (Test-Path $installer)) {
-            throw "Expected installer was not produced: $installer"
-          }
-          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
-          "$hash  KRB-DOWNLOADER-Setup.exe" | Set-Content -Encoding ascii Output\SHA256SUMS.txt
-          $verified = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
-          $recorded = (Get-Content Output\SHA256SUMS.txt -Raw).Split(" ")[0].Trim().ToLower()
-          if ($verified -ne $recorded) {
-            throw "Generated checksum manifest does not match installer SHA-256."
-          }
-          $size = (Get-Item $installer).Length
-          "Verified installer: KRB-DOWNLOADER-Setup.exe ($size bytes)`nSHA-256: $hash" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: KRB-DOWNLOADER-Windows-CI
-          if-no-files-found: error
-          retention-days: 14
-          path: |
-            build/KRB-DOWNLOADER/**
-            Output/KRB-DOWNLOADER-Setup.exe
-            Output/SHA256SUMS.txt
-            Output/dependency-inventory.json
-
-  linux-build:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Install Tk runtime
+          components: rustfmt, clippy
+      - name: Install Linux Tauri dependencies
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends tk8.6 tcl8.6 patchelf
-      - name: Install package and verify dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,gui,build]"
-          python -m pip check
-      - run: python -m krb_downloader --version
-      - run: python freeze.py build_exe
-      - name: Verify bundle and package Linux .deb and wheel
-        run: |
-          set -euo pipefail
-          for item in krb-downloader lib/krb_downloader/locales/ne.json lib/krb_downloader/themes/dark.json lib/krb_downloader/assets/icons/krb-logo-256.png; do
-            test -e "build/KRB-DOWNLOADER/$item" || { echo "Missing $item"; exit 1; }
-          done
-          mkdir -p Output
-          bash scripts/package_linux_deb.sh
-          python -m pip wheel --no-deps --no-build-isolation . -w Output
-          python -m zipfile -l Output/krb_downloader-*.whl | grep -q "krb_downloader/locales/ne.json"
-          ls -la Output
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: KRB-DOWNLOADER-Linux-CI
-          if-no-files-found: error
-          retention-days: 14
-          path: |
-            Output/KRB-DOWNLOADER-*-amd64.deb
-            Output/krb_downloader-*.whl
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf ffmpeg
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace --exclude krb-downloader-desktop
 
-  macos-build:
-    runs-on: macos-latest
-    timeout-minutes: 30
+  web-test:
+    name: Web PWA Unit Tests
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          python-version: "3.12"
-      - name: Install package and verify dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,gui,build]"
-          python -m pip check
-      - run: python -m krb_downloader --version
-      - run: python freeze.py bdist_mac
-      - name: Verify and package unsigned macOS .dmg
-        run: |
-          set -euo pipefail
-          app="$(find build -maxdepth 1 -name '*.app' -type d | head -n 1)"
-          test -n "$app" || { echo "No .app bundle produced"; exit 1; }
-          test -f "$app/Contents/Info.plist"
-          mkdir -p Output
-          hdiutil create -volname "KRB DOWNLOADER" -srcfolder "$app" -ov -format UDZO Output/KRB-DOWNLOADER-macOS-arm64.dmg
-          test -s Output/KRB-DOWNLOADER-macOS-arm64.dmg
-          ls -la Output
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: KRB-DOWNLOADER-macOS-CI
-          if-no-files-found: error
-          retention-days: 14
-          path: Output/KRB-DOWNLOADER-macOS-arm64.dmg
+          node-version: '20'
+      - run: node --test apps/web/src/engine.test.mjs

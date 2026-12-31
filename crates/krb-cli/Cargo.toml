@@ -1,0 +1,24 @@
+[package]
+name = "krb-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "krb-downloader"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+krb-core.workspace = true
+krb-engine.workspace = true
+krb-media.workspace = true
+krb-storage.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
