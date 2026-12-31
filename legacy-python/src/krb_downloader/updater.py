@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-KRB-Proprietary
+# SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Khemraj Bhattarai
 """Release update check: one anonymous GET to the public GitHub Releases API.
 

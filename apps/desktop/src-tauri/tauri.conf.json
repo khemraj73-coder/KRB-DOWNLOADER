@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "KRB DOWNLOADER — Khemraj Bhattarai · KRB",
+        "title": "KRB DOWNLOADER — KRB",
         "width": 1240,
         "height": 800,
         "minWidth": 900,
@@ -35,8 +35,8 @@
       "icons/krb.ico"
     ],
     "category": "Utility",
-    "shortDescription": "Lightweight native download manager and multimedia player by Khemraj Bhattarai · KRB",
+    "shortDescription": "Lightweight native download manager and multimedia player by KRB",
     "publisher": "Khemraj Bhattarai",
-    "copyright": "Copyright (c) 2026 Khemraj Bhattarai. All rights reserved."
+    "copyright": "Copyright (c) 2026 Khemraj Bhattarai — KRB"
   }
 }

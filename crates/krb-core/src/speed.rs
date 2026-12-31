@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-KRB-Proprietary
-// Copyright (c) 2026 Khemraj Bhattarai. All rights reserved.
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Khemraj Bhattarai — KRB
 
 //! Sliding-window and exponential moving average (EMA) speed meter plus
 //! rolling 60-second history buffer for the live speed graph (parity with Python

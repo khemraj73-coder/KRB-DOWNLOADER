@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-KRB-Proprietary
-// Copyright (c) 2026 Khemraj Bhattarai. All rights reserved.
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Khemraj Bhattarai — KRB
 
 use crate::error::{KrbError, KrbResult};
 use crate::model::ConflictPolicy;
@@ -23,10 +23,17 @@ const WINDOWS_RESERVED: &[&str] = &[
 pub fn validate_download_url(raw: &str, allow_plain_ftp: bool) -> KrbResult<Url> {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.len() > MAX_URL_LEN {
-        return Err(KrbError::InvalidUrl("URL is empty or exceeds 8192 characters".into()));
+        return Err(KrbError::InvalidUrl(
+            "URL is empty or exceeds 8192 characters".into(),
+        ));
     }
-    if trimmed.chars().any(|c| (c as u32) < 32 || (c as u32) == 127) {
-        return Err(KrbError::SecurityViolation("URL contains control characters".into()));
+    if trimmed
+        .chars()
+        .any(|c| (c as u32) < 32 || (c as u32) == 127)
+    {
+        return Err(KrbError::SecurityViolation(
+            "URL contains control characters".into(),
+        ));
     }
     let parsed = Url::parse(trimmed).map_err(|e| KrbError::InvalidUrl(e.to_string()))?;
     if !parsed.username().is_empty() || parsed.password().is_some() {
@@ -44,7 +51,9 @@ pub fn validate_download_url(raw: &str, allow_plain_ftp: bool) -> KrbResult<Url>
             ))
         }
         other => {
-            return Err(KrbError::Unsupported(format!("Unsupported URL scheme: {other}")));
+            return Err(KrbError::Unsupported(format!(
+                "Unsupported URL scheme: {other}"
+            )));
         }
     }
     if parsed.host_str().is_none() {
@@ -102,7 +111,9 @@ pub fn validate_proxy_url(raw: &str) -> KrbResult<Url> {
     }
     match parsed.scheme().to_ascii_lowercase().as_str() {
         "http" | "https" | "socks5" | "socks5h" => Ok(parsed),
-        other => Err(KrbError::Unsupported(format!("Unsupported proxy scheme: {other}"))),
+        other => Err(KrbError::Unsupported(format!(
+            "Unsupported proxy scheme: {other}"
+        ))),
     }
 }
 
@@ -115,7 +126,10 @@ pub fn is_history_safe_url(raw: &str) -> bool {
         return false;
     };
     let scheme = parsed.scheme().to_ascii_lowercase();
-    (scheme == "http" || scheme == "https")
+    // ftp/ftps included so queued FTP jobs survive restart restore; plain
+    // FTP still requires explicit opt-in at enqueue time, and credential-
+    // or query-bearing URLs are never persisted regardless of scheme.
+    matches!(scheme.as_str(), "http" | "https" | "ftp" | "ftps")
         && parsed.host_str().is_some()
         && parsed.username().is_empty()
         && parsed.password().is_none()
@@ -145,8 +159,7 @@ pub fn safe_filename(input: &str) -> String {
     let mut cleaned: String = base
         .chars()
         .map(|c| {
-            if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
-                || (c as u32) < 32
+            if matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') || (c as u32) < 32
             {
                 '_'
             } else {
@@ -159,7 +172,11 @@ pub fn safe_filename(input: &str) -> String {
         cleaned = "download.bin".into();
     }
     if cleaned.len() > 180 {
-        cleaned.truncate(180);
+        let mut end = 180;
+        while !cleaned.is_char_boundary(end) {
+            end -= 1;
+        }
+        cleaned.truncate(end);
     }
     let stem = cleaned.split('.').next().unwrap_or("").to_ascii_uppercase();
     if WINDOWS_RESERVED.contains(&stem.as_str()) {
@@ -176,7 +193,9 @@ pub fn safe_join(base_dir: &Path, filename: &str) -> KrbResult<PathBuf> {
         .components()
         .any(|c| !matches!(c, Component::Normal(_)))
     {
-        return Err(KrbError::SecurityViolation("Filename attempts path traversal".into()));
+        return Err(KrbError::SecurityViolation(
+            "Filename attempts path traversal".into(),
+        ));
     }
     Ok(base_dir.join(candidate))
 }

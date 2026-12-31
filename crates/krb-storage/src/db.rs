@@ -1,9 +1,11 @@
-// SPDX-License-Identifier: LicenseRef-KRB-Proprietary
-// Copyright (c) 2026 Khemraj Bhattarai. All rights reserved.
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Khemraj Bhattarai — KRB
 
 use chrono::{DateTime, Utc};
 use krb_core::error::{KrbError, KrbResult};
-use krb_core::model::{DownloadItem, DownloadState, MediaItem, Playlist, ProtocolKind, QueuePriority};
+use krb_core::model::{
+    DownloadItem, DownloadState, MediaItem, Playlist, ProtocolKind, QueuePriority,
+};
 use krb_core::security::is_history_safe_url;
 use rusqlite::{params, Connection};
 use std::path::{Path, PathBuf};
@@ -46,7 +48,10 @@ impl Database {
     }
 
     fn migrate(&self) -> KrbResult<()> {
-        let conn = self.conn.lock().map_err(|e| KrbError::Database(e.to_string()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| KrbError::Database(e.to_string()))?;
         let current: i32 = conn
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(|e| KrbError::Database(e.to_string()))?;
@@ -124,7 +129,10 @@ impl Database {
         if let Some(parent) = dest.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        let conn = self.conn.lock().map_err(|e| KrbError::Database(e.to_string()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| KrbError::Database(e.to_string()))?;
         let mut dst = Connection::open(dest).map_err(|e| KrbError::Database(e.to_string()))?;
         let backup = rusqlite::backup::Backup::new(&conn, &mut dst)
             .map_err(|e| KrbError::Database(e.to_string()))?;
@@ -141,7 +149,10 @@ impl Database {
                     .into(),
             ));
         }
-        let conn = self.conn.lock().map_err(|e| KrbError::Database(e.to_string()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| KrbError::Database(e.to_string()))?;
         conn.execute(
             "INSERT INTO downloads (
                 id, url, filename, destination_dir, category, protocol, state, priority,
@@ -149,11 +160,18 @@ impl Database {
                 error, created_at, completed_at
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
              ON CONFLICT(id) DO UPDATE SET
+                url = excluded.url,
+                filename = excluded.filename,
+                destination_dir = excluded.destination_dir,
+                category = excluded.category,
+                protocol = excluded.protocol,
                 state = excluded.state,
+                priority = excluded.priority,
                 total_bytes = excluded.total_bytes,
                 downloaded_bytes = excluded.downloaded_bytes,
                 etag = excluded.etag,
                 last_modified = excluded.last_modified,
+                expected_sha256 = excluded.expected_sha256,
                 error = excluded.error,
                 completed_at = COALESCE(excluded.completed_at, downloads.completed_at)",
             params![
@@ -181,7 +199,10 @@ impl Database {
 
     pub fn list_downloads(&self, limit: usize) -> KrbResult<Vec<DownloadItem>> {
         let clamped = limit.clamp(1, 10_000) as i64;
-        let conn = self.conn.lock().map_err(|e| KrbError::Database(e.to_string()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| KrbError::Database(e.to_string()))?;
         let mut stmt = conn
             .prepare(
                 "SELECT id, url, filename, destination_dir, category, protocol, state, priority,
@@ -250,7 +271,10 @@ impl Database {
     }
 
     pub fn upsert_media(&self, item: &MediaItem) -> KrbResult<()> {
-        let conn = self.conn.lock().map_err(|e| KrbError::Database(e.to_string()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| KrbError::Database(e.to_string()))?;
         conn.execute(
             "INSERT INTO media_library (
                 id, path, title, media_type, duration_seconds, width, height,
@@ -289,7 +313,10 @@ impl Database {
     }
 
     pub fn update_playback_position(&self, media_id: &str, position_seconds: f64) -> KrbResult<()> {
-        let conn = self.conn.lock().map_err(|e| KrbError::Database(e.to_string()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| KrbError::Database(e.to_string()))?;
         conn.execute(
             "UPDATE media_library SET last_position_seconds = ?1, last_played_at = ?2 WHERE id = ?3",
             params![position_seconds.max(0.0), Utc::now().to_rfc3339(), media_id],
@@ -299,7 +326,10 @@ impl Database {
     }
 
     pub fn list_media(&self) -> KrbResult<Vec<MediaItem>> {
-        let conn = self.conn.lock().map_err(|e| KrbError::Database(e.to_string()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| KrbError::Database(e.to_string()))?;
         let mut stmt = conn
             .prepare(
                 "SELECT id, path, title, media_type, duration_seconds, width, height,
@@ -346,7 +376,10 @@ impl Database {
 
     pub fn save_playlist(&self, playlist: &Playlist) -> KrbResult<()> {
         let json = serde_json::to_string(&playlist.item_ids)?;
-        let conn = self.conn.lock().map_err(|e| KrbError::Database(e.to_string()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| KrbError::Database(e.to_string()))?;
         conn.execute(
             "INSERT INTO playlists (id, name, item_ids_json, created_at)
              VALUES (?1, ?2, ?3, ?4)
@@ -358,9 +391,110 @@ impl Database {
     }
 
     pub fn delete_download(&self, id: &str) -> KrbResult<()> {
-        let conn = self.conn.lock().map_err(|e| KrbError::Database(e.to_string()))?;
+        let conn = self
+            .conn
+            .lock()
+            .map_err(|e| KrbError::Database(e.to_string()))?;
         conn.execute("DELETE FROM downloads WHERE id = ?1", params![id])
             .map_err(|e| KrbError::Database(e.to_string()))?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use krb_core::model::MediaItem;
+
+    fn temp_db(name: &str) -> (Database, PathBuf) {
+        let dir =
+            std::env::temp_dir().join(format!("krb-storage-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("history.db");
+        (Database::open(&path).unwrap(), dir)
+    }
+
+    #[test]
+    fn paused_and_downloading_state_survives_reopen() {
+        let (db, dir) = temp_db("reopen");
+        let mut paused = DownloadItem::new(
+            "https://example.org/movie.mp4".into(),
+            "movie.mp4".into(),
+            "/tmp".into(),
+            "Video".into(),
+        );
+        paused.state = DownloadState::Paused;
+        paused.priority = QueuePriority::High;
+        paused.downloaded_bytes = 1234;
+        paused.etag = Some("\"abc\"".into());
+        db.upsert_download(&paused).unwrap();
+        let mut ftp = DownloadItem::new(
+            "ftps://files.example.org/a.zip".into(),
+            "a.zip".into(),
+            "/tmp".into(),
+            "Archives".into(),
+        );
+        ftp.state = DownloadState::Downloading;
+        ftp.protocol = ProtocolKind::Ftps;
+        db.upsert_download(&ftp).unwrap();
+        drop(db);
+
+        let db = Database::open(dir.join("history.db")).unwrap();
+        let items = db.list_downloads(10).unwrap();
+        let got_paused = items.iter().find(|i| i.id == paused.id).unwrap();
+        assert_eq!(got_paused.state, DownloadState::Paused);
+        assert_eq!(got_paused.priority, QueuePriority::High);
+        assert_eq!(got_paused.downloaded_bytes, 1234);
+        assert_eq!(got_paused.etag.as_deref(), Some("\"abc\""));
+        let got_ftp = items.iter().find(|i| i.id == ftp.id).unwrap();
+        assert_eq!(got_ftp.state, DownloadState::Downloading);
+        assert_eq!(got_ftp.protocol, ProtocolKind::Ftps);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn upsert_updates_priority_and_state_on_conflict() {
+        let (db, dir) = temp_db("upsert");
+        let mut item = DownloadItem::new(
+            "https://example.org/a.bin".into(),
+            "a.bin".into(),
+            "/tmp".into(),
+            "Other".into(),
+        );
+        db.upsert_download(&item).unwrap();
+        item.state = DownloadState::Paused;
+        item.priority = QueuePriority::Low;
+        db.upsert_download(&item).unwrap();
+        let items = db.list_downloads(10).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].state, DownloadState::Paused);
+        assert_eq!(items[0].priority, QueuePriority::Low);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn media_upsert_dedupes_by_path() {
+        let (db, dir) = temp_db("media");
+        let media = MediaItem {
+            id: "m1".into(),
+            path: "/tmp/movie.mp4".into(),
+            title: "movie".into(),
+            media_type: "Video".into(),
+            duration_seconds: None,
+            width: None,
+            height: None,
+            video_codec: None,
+            audio_codec: None,
+            size_bytes: 42,
+            thumbnail_path: None,
+            last_position_seconds: 0.0,
+            favorite: false,
+            added_at: Utc::now(),
+            last_played_at: None,
+        };
+        db.upsert_media(&media).unwrap();
+        db.upsert_media(&media).unwrap();
+        assert_eq!(db.list_media().unwrap().len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

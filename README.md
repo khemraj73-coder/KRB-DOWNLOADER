@@ -1,6 +1,12 @@
-# KRB-DOWNLOADER v2.0.0
+# KRB-DOWNLOADER v2.2.0
 
-**Khemraj Bhattarai · KRB — Developer • Builder • Innovator** (`Khemraj73@gmail.com`)
+**KRB**
+Developer • Builder • Innovator
+
+**Khemraj Bhattarai**
+Founder & Independent Software Developer
+
+*Building Innovative Digital Experiences*
 
 A lightweight, secure, cross-platform download manager and integrated multimedia player ecosystem rebuilt from Python to **Rust + Tauri 2 + Svelte 5 + TypeScript**.
 

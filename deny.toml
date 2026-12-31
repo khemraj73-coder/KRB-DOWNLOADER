@@ -22,10 +22,6 @@ allow = [
 ]
 confidence-threshold = 0.8
 
-[licenses.private]
-# Workspace crates are proprietary and unpublished.
-ignore = true
-
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"

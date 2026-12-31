@@ -42,7 +42,7 @@ export interface MediaItem {
 
 export interface AppSettings {
   language: 'ne' | 'en' | 'hi';
-  theme: 'dark' | 'light' | 'system';
+  theme: 'dark'|'light'|'system'|'midnight'|'arctic'|'ocean'|'emerald'|'aurora'|'sunset'|'graphite'|'glass';
   accent_color: string;
   max_concurrent: number;
   segments: number;
@@ -53,6 +53,14 @@ export interface AppSettings {
   auto_categorize: boolean;
   auto_add_to_library: boolean;
   browser_handoff_enabled: boolean;
+  update_checks: boolean;
+  first_run: boolean;
+  shutdown_when_done: boolean;
+  buffer_size_kib: number;
+  max_retries: number;
+  browser_handoff_port: number;
+  schedule_start_at: string | null;
+  schedule_stop_at: string | null;
 }
 
 export function formatBytes(bytes: number): string {

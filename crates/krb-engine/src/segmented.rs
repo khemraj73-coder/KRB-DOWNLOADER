@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-KRB-Proprietary
-// Copyright (c) 2026 Khemraj Bhattarai. All rights reserved.
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Khemraj Bhattarai — KRB
 
 //! Segmented HTTP/HTTPS download engine with:
 //! - Automatic Range capability probing & fallback to single-stream
@@ -72,7 +72,11 @@ pub async fn probe_remote(
     custom_headers: &[(String, String)],
 ) -> KrbResult<RemoteProbe> {
     let headers = build_headers(url, url, custom_headers)?;
-    let resp = client.head(url.clone()).headers(headers.clone()).send().await;
+    let resp = client
+        .head(url.clone())
+        .headers(headers.clone())
+        .send()
+        .await;
 
     if let Ok(r) = resp {
         if r.status().is_success() {
@@ -376,7 +380,11 @@ where
         let status = resp.status().as_u16();
         if status != 206 {
             if RetryPolicy::is_retryable_status(status) && attempt < retry_policy.max_retries {
-                let ra = parse_retry_after(resp.headers().get("retry-after").and_then(|v| v.to_str().ok()));
+                let ra = parse_retry_after(
+                    resp.headers()
+                        .get("retry-after")
+                        .and_then(|v| v.to_str().ok()),
+                );
                 let delay = retry_policy.backoff_delay(attempt, ra);
                 attempt += 1;
                 tokio::select! {
@@ -449,7 +457,10 @@ async fn download_single_stream(
     on_progress: Arc<dyn Fn(u64, Option<u64>) + Send + Sync>,
 ) -> KrbResult<()> {
     let mut existing = if supports_range {
-        tokio::fs::metadata(part_path).await.map(|m| m.len()).unwrap_or(0)
+        tokio::fs::metadata(part_path)
+            .await
+            .map(|m| m.len())
+            .unwrap_or(0)
     } else {
         0
     };
@@ -483,7 +494,11 @@ async fn download_single_stream(
             if RetryPolicy::is_retryable_status(status.as_u16())
                 && attempt < retry_policy.max_retries
             {
-                let ra = parse_retry_after(resp.headers().get("retry-after").and_then(|v| v.to_str().ok()));
+                let ra = parse_retry_after(
+                    resp.headers()
+                        .get("retry-after")
+                        .and_then(|v| v.to_str().ok()),
+                );
                 let delay = retry_policy.backoff_delay(attempt, ra);
                 attempt += 1;
                 tokio::select! {

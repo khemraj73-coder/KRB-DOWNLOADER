@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-KRB-Proprietary
-// Copyright (c) 2026 Khemraj Bhattarai. All rights reserved.
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Khemraj Bhattarai — KRB
 
 //! Read-only migration from legacy Python v0.5 SQLite (`history.db`, `user_version = 2`)
 //! and `settings.json`. Never mutates the original Python files.
@@ -92,9 +92,7 @@ pub fn migrate_python_data(
 
     let legacy_db_path = python_data_dir.join("history.db");
     if legacy_db_path.exists() {
-        let backup_path = target_db
-            .path()
-            .with_extension("pre-migration-backup.db");
+        let backup_path = target_db.path().with_extension("pre-migration-backup.db");
         let _ = target_db.backup_to(&backup_path);
         backup_created = Some(backup_path.to_string_lossy().to_string());
 
@@ -132,7 +130,8 @@ pub fn migrate_python_data(
                 skipped_unsafe_urls += 1;
                 continue;
             }
-            let mut item = DownloadItem::new(url, filename, settings.download_directory.clone(), category);
+            let mut item =
+                DownloadItem::new(url, filename, settings.download_directory.clone(), category);
             item.id = id;
             item.state = DownloadState::from_db_str(&state_s);
             item.total_bytes = total.map(|v| v.max(0) as u64);

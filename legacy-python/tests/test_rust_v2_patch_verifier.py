@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-KRB-Proprietary
+# SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Khemraj Bhattarai
 """Deterministic verification tests for scripts/verify_rust_patches.py and patches 06-07."""
 from __future__ import annotations

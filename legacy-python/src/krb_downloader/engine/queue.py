@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-KRB-Proprietary
+# SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Khemraj Bhattarai
 """Thread-safe queue primitives, scheduling and cooperative bandwidth limiting."""
 from __future__ import annotations

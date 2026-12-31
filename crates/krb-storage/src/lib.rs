@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-KRB-Proprietary
-// Copyright (c) 2026 Khemraj Bhattarai. All rights reserved.
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Khemraj Bhattarai — KRB
 
 //! Persistent storage backed by SQLite (WAL, secure_delete, versioned migrations)
 //! plus atomic JSON settings and safe read-only migration from Python v0.5 data.
