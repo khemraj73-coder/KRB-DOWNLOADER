@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-KRB-Proprietary
-// Copyright (c) 2026 Khemraj Bhattarai. All rights reserved.
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Khemraj Bhattarai — KRB
 // Pure ESM browser-safe download utilities shared across Web PWA & tests.
 
 const WINDOWS_RESERVED = new Set([

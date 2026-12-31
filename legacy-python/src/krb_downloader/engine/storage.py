@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-KRB-Proprietary
+# SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Khemraj Bhattarai
 """Local SQLite download history and atomic JSON settings."""
 from __future__ import annotations

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-KRB-Proprietary
-// Copyright (c) 2026 Khemraj Bhattarai. All rights reserved.
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Khemraj Bhattarai — KRB
 
 //! Finite, unencrypted HLS/M3U8 playlist parser and segment downloader.
 //! Explicitly refuses encrypted/DRM (`#EXT-X-KEY` != NONE) and live playlists.
@@ -9,6 +9,7 @@ use krb_core::security::{refuse_symlink, safe_join};
 use reqwest::Client;
 use std::path::{Path, PathBuf};
 use tokio::io::AsyncWriteExt;
+use tokio_util::sync::CancellationToken;
 use url::Url;
 
 #[derive(Debug, Clone)]
@@ -19,7 +20,9 @@ pub struct HlsPlaylist {
 /// Parse an M3U8 media playlist strictly enforcing finite & unencrypted rules.
 pub fn parse_m3u8(base_url: &Url, content: &str) -> KrbResult<HlsPlaylist> {
     if !content.trim_start().starts_with("#EXTM3U") {
-        return Err(KrbError::InvalidUrl("Playlist does not start with #EXTM3U".into()));
+        return Err(KrbError::InvalidUrl(
+            "Playlist does not start with #EXTM3U".into(),
+        ));
     }
     let mut has_endlist = false;
     let mut segment_urls = Vec::new();
@@ -63,12 +66,15 @@ pub fn parse_m3u8(base_url: &Url, content: &str) -> KrbResult<HlsPlaylist> {
         ));
     }
     if segment_urls.is_empty() {
-        return Err(KrbError::InvalidUrl("HLS playlist contains no segments".into()));
+        return Err(KrbError::InvalidUrl(
+            "HLS playlist contains no segments".into(),
+        ));
     }
     Ok(HlsPlaylist { segment_urls })
 }
 
 /// Download all segments of a finite, unencrypted HLS playlist sequentially into a `.ts` file.
+/// `on_segment(done_segments, total_segments, downloaded_bytes)`.
 pub async fn download_hls<F>(
     client: &Client,
     playlist_url: &Url,
@@ -77,7 +83,29 @@ pub async fn download_hls<F>(
     on_segment: F,
 ) -> KrbResult<PathBuf>
 where
-    F: Fn(usize, usize) + Send + Sync,
+    F: Fn(usize, usize, u64) + Send + Sync,
+{
+    download_hls_cancellable(
+        client,
+        playlist_url,
+        dest_dir,
+        filename,
+        CancellationToken::new(),
+        on_segment,
+    )
+    .await
+}
+
+pub async fn download_hls_cancellable<F>(
+    client: &Client,
+    playlist_url: &Url,
+    dest_dir: &Path,
+    filename: &str,
+    cancel: CancellationToken,
+    on_segment: F,
+) -> KrbResult<PathBuf>
+where
+    F: Fn(usize, usize, u64) + Send + Sync,
 {
     let text = client
         .get(playlist_url.clone())
@@ -100,7 +128,11 @@ where
     refuse_symlink(&part_path)?;
 
     let mut out = tokio::fs::File::create(&part_path).await?;
+    let mut downloaded: u64 = 0;
     for (idx, seg_url) in playlist.segment_urls.iter().enumerate() {
+        if cancel.is_cancelled() {
+            return Err(KrbError::Cancelled);
+        }
         let bytes = client
             .get(seg_url.clone())
             .send()
@@ -112,10 +144,39 @@ where
             .await
             .map_err(|e| KrbError::Network(e.to_string()))?;
         out.write_all(&bytes).await?;
-        on_segment(idx + 1, total);
+        downloaded += bytes.len() as u64;
+        on_segment(idx + 1, total, downloaded);
     }
     out.flush().await?;
     out.sync_all().await?;
     tokio::fs::rename(&part_path, &final_path).await?;
     Ok(final_path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_finite_unencrypted_playlist() {
+        let base = Url::parse("https://example.org/v/list.m3u8").unwrap();
+        let pl = parse_m3u8(
+            &base,
+            "#EXTM3U\n#EXTINF:4,\nseg1.ts\n#EXTINF:4,\nseg2.ts\n#EXT-X-ENDLIST\n",
+        )
+        .unwrap();
+        assert_eq!(pl.segment_urls.len(), 2);
+        assert_eq!(pl.segment_urls[0].as_str(), "https://example.org/v/seg1.ts");
+    }
+
+    #[test]
+    fn refuses_live_and_encrypted_playlists() {
+        let base = Url::parse("https://example.org/v/list.m3u8").unwrap();
+        assert!(parse_m3u8(&base, "#EXTM3U\nseg1.ts\n").is_err());
+        assert!(parse_m3u8(
+            &base,
+            "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\nseg1.ts\n#EXT-X-ENDLIST\n"
+        )
+        .is_err());
+    }
 }

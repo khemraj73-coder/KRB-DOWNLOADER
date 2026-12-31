@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-KRB-Proprietary
-// Copyright (c) 2026 Khemraj Bhattarai. All rights reserved.
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Khemraj Bhattarai — KRB
 
 use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
@@ -21,9 +21,18 @@ pub enum UiTheme {
     Dark,
     Light,
     System,
+    Midnight,
+    Arctic,
+    Ocean,
+    Emerald,
+    Aurora,
+    Sunset,
+    Graphite,
+    Glass,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct AppSettings {
     pub language: UiLanguage,
     pub theme: UiTheme,
@@ -120,7 +129,10 @@ pub fn is_valid_schedule_pair(start: Option<&str>, stop: Option<&str>) -> bool {
             .or_else(|_| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M"))
             .ok()
     };
-    match (start.filter(|s| !s.is_empty()), stop.filter(|s| !s.is_empty())) {
+    match (
+        start.filter(|s| !s.is_empty()),
+        stop.filter(|s| !s.is_empty()),
+    ) {
         (None, None) => true,
         (Some(s), None) => parse(s).is_some(),
         (None, Some(e)) => parse(e).is_some(),
@@ -128,5 +140,39 @@ pub fn is_valid_schedule_pair(start: Option<&str>, stop: Option<&str>) -> bool {
             (Some(st), Some(et)) => et > st,
             _ => false,
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn theme_names_round_trip_and_legacy_values_still_parse() {
+        for (json, want) in [
+            ("\"dark\"", UiTheme::Dark),
+            ("\"light\"", UiTheme::Light),
+            ("\"midnight\"", UiTheme::Midnight),
+            ("\"arctic\"", UiTheme::Arctic),
+            ("\"ocean\"", UiTheme::Ocean),
+            ("\"emerald\"", UiTheme::Emerald),
+            ("\"aurora\"", UiTheme::Aurora),
+            ("\"sunset\"", UiTheme::Sunset),
+            ("\"graphite\"", UiTheme::Graphite),
+            ("\"glass\"", UiTheme::Glass),
+        ] {
+            assert_eq!(serde_json::from_str::<UiTheme>(json).unwrap(), want);
+        }
+    }
+    #[test]
+    fn clamp_bounds_settings() {
+        let mut s = AppSettings::default();
+        s.max_concurrent = 99;
+        s.segments = 0;
+        s.max_retries = 99;
+        s.schedule_start_at = Some("2027-01-02 10:00".into());
+        s.schedule_stop_at = Some("2027-01-01 10:00".into());
+        s.clamp();
+        assert_eq!((s.max_concurrent, s.segments, s.max_retries), (16, 1, 20));
+        assert!(s.schedule_start_at.is_none() && s.schedule_stop_at.is_none());
     }
 }

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-KRB-Proprietary
-// Copyright (c) 2026 Khemraj Bhattarai. All rights reserved.
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Khemraj Bhattarai — KRB
 
 use std::path::Path;
 
@@ -14,17 +14,15 @@ pub fn categorise(filename: &str) -> &'static str {
             "pdf" | "doc" | "docx" | "odt" | "txt" | "rtf" | "xls" | "xlsx" | "ppt" | "pptx"
             | "csv" | "md" | "epub",
         ) => "Documents",
-        Some("jpg" | "jpeg" | "png" | "gif" | "webp" | "svg" | "bmp" | "tiff" | "avif") => {
-            "Images"
-        }
+        Some("jpg" | "jpeg" | "png" | "gif" | "webp" | "svg" | "bmp" | "tiff" | "avif") => "Images",
         Some("mp4" | "mkv" | "mov" | "avi" | "webm" | "mpeg" | "mpg" | "ts" | "m4v" | "flv") => {
             "Video"
         }
         Some("mp3" | "wav" | "flac" | "m4a" | "ogg" | "opus" | "aac" | "wma") => "Audio",
         Some("zip" | "7z" | "rar" | "tar" | "gz" | "bz2" | "xz" | "zst") => "Archives",
-        Some("exe" | "msi" | "msix" | "dmg" | "pkg" | "deb" | "rpm" | "appimage" | "apk" | "aab") => {
-            "Programs"
-        }
+        Some(
+            "exe" | "msi" | "msix" | "dmg" | "pkg" | "deb" | "rpm" | "appimage" | "apk" | "aab",
+        ) => "Programs",
         Some("srt" | "ass" | "ssa" | "vtt") => "Subtitles",
         _ => "Other",
     }

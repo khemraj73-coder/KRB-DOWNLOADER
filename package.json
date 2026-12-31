@@ -2,7 +2,7 @@
   "name": "krb-downloader-workspace",
   "private": true,
   "version": "2.2.0",
-  "description": "KRB-DOWNLOADER v2.0.0 cross-platform download manager and media player ecosystem by Khemraj Bhattarai · KRB",
+  "description": "KRB-DOWNLOADER v2.2.0 cross-platform download manager and media player ecosystem by KRB",
   "workspaces": [
     "apps/desktop",
     "apps/web"

@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-KRB-Proprietary
-// Copyright (c) 2026 Khemraj Bhattarai. All rights reserved.
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Khemraj Bhattarai — KRB
 
 use clap::{Parser, Subcommand, ValueEnum};
 use krb_core::bandwidth::TokenBucket;
@@ -44,7 +44,11 @@ impl From<CliConflict> for ConflictPolicy {
 }
 
 #[derive(Parser)]
-#[command(name = "krb-downloader", version, about = "KRB-DOWNLOADER v2.1 native Rust CLI")]
+#[command(
+    name = "krb-downloader",
+    version,
+    about = "KRB-DOWNLOADER v2.2.0 native Rust CLI"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -87,6 +91,14 @@ enum Commands {
     Backup {
         #[arg(short, long)]
         dest: PathBuf,
+    },
+    /// Check GitHub for a newer KRB DOWNLOADER release (check-only; never auto-installs).
+    CheckUpdate,
+    /// Detect downloadable URLs in text (clipboard-monitor helper).
+    DetectUrls {
+        text: String,
+        #[arg(long)]
+        allow_plain_ftp: bool,
     },
     /// Show recent download history from the local SQLite database.
     History {
@@ -142,8 +154,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .to_string()
             });
             let safe_name = safe_filename(&raw_name);
-            let Some(resolved_path) =
-                resolve_conflict_path(&output, &safe_name, conflict.into())?
+            let Some(resolved_path) = resolve_conflict_path(&output, &safe_name, conflict.into())?
             else {
                 println!("Skipped (file exists): {safe_name}");
                 return Ok(());
@@ -155,8 +166,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
             match resolved_protocol {
                 CliProtocol::Ftp | CliProtocol::Ftps => {
-                    let path =
-                        download_ftp(&url, &output, &target_name, allow_plain_ftp).await?;
+                    let path = download_ftp(&url, &output, &target_name, allow_plain_ftp).await?;
                     println!("Completed: {}", path.display());
                 }
                 CliProtocol::Hls => {
@@ -165,11 +175,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                         custom_headers: parsed_headers,
                         ..Default::default()
                     })?;
-                    let path =
-                        download_hls(&client, &parsed, &output, &target_name, |done, total| {
+                    let path = download_hls(
+                        &client,
+                        &parsed,
+                        &output,
+                        &target_name,
+                        |done, total, _bytes| {
                             print!("\rSegments: {done}/{total}");
-                        })
-                        .await?;
+                        },
+                    )
+                    .await?;
                     println!("\nCompleted HLS: {}", path.display());
                 }
                 _ => {
@@ -221,6 +236,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let db = Database::open(&db_path)?;
             db.backup_to(&dest)?;
             println!("Backup saved: {}", dest.display());
+        }
+        Commands::CheckUpdate => match krb_engine::update_check::check_for_update_current().await {
+            Some(info) => println!("{}", serde_json::to_string_pretty(&info)?),
+            None => println!("KRB DOWNLOADER is up to date (or update check unavailable)."),
+        },
+        Commands::DetectUrls {
+            text,
+            allow_plain_ftp,
+        } => {
+            for url in krb_core::clipboard::detect_download_urls(&text, allow_plain_ftp) {
+                println!("{url}");
+            }
         }
         Commands::History { limit } => {
             let db = Database::open(&db_path)?;

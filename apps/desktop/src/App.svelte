@@ -30,7 +30,7 @@
   let legacyDir = $state('');
   let backupPath = $state('');
 
-  let settings = $state<AppSettings & { schedule_start_at?: string; schedule_stop_at?: string }>({
+  let settings = $state<AppSettings>({
     language: 'ne',
     theme: 'dark',
     accent_color: '#38bdf8',
@@ -43,8 +43,14 @@
     auto_categorize: true,
     auto_add_to_library: true,
     browser_handoff_enabled: false,
-    schedule_start_at: '',
-    schedule_stop_at: '',
+    schedule_start_at: null,
+    schedule_stop_at: null,
+    update_checks: false,
+    first_run: true,
+    shutdown_when_done: false,
+    buffer_size_kib: 64,
+    max_retries: 6,
+    browser_handoff_port: 8765,
   });
 
   const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -115,7 +121,7 @@
   async function savePreferences() {
     document.documentElement.setAttribute(
       'data-theme',
-      settings.theme === 'system' ? 'dark' : settings.theme
+      settings.theme === 'system' ? (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : settings.theme
     );
     await invokeSafe('update_settings', { newSettings: settings });
     statusMsg = t(settings.language, 'settings_saved');
@@ -192,7 +198,7 @@
       <div class="brand-mark">K</div>
       <div>
         <div style="font-weight:700;font-size:0.95rem;">{t(settings.language, 'app_title')}</div>
-        <div style="font-size:0.74rem;color:var(--text-muted);">Khemraj Bhattarai · KRB · v2.2.0</div>
+        <div style="font-size:0.74rem;color:var(--text-muted);">KRB · Developer • Builder • Innovator · v2.2.0</div>
       </div>
     </div>
 
@@ -346,6 +352,14 @@
             <option value="dark">{t(settings.language, 'dark')}</option>
             <option value="light">{t(settings.language, 'light')}</option>
             <option value="system">{t(settings.language, 'system')}</option>
+            <option value="midnight">Midnight Black</option>
+            <option value="arctic">Arctic White</option>
+            <option value="ocean">Ocean Blue</option>
+            <option value="emerald">Emerald</option>
+            <option value="aurora">Aurora</option>
+            <option value="sunset">Sunset</option>
+            <option value="graphite">Graphite</option>
+            <option value="glass">Glass Fluent</option>
           </select>
         </label>
         <label style="display:flex;justify-content:space-between;align-items:center;">
@@ -408,7 +422,9 @@
       <section class="card" style="display:grid;gap:8px;max-width:620px;">
         <strong>{t(settings.language, 'app_title')} · v2.2.0</strong>
         <p style="color:var(--text-muted);font-size:0.9rem;">{t(settings.language, 'about_summary')}</p>
-        <p style="font-size:0.86rem;">{t(settings.language, 'maintainer')}: {t(settings.language, 'brand_line')} · Khemraj73@gmail.com</p>
+        <p style="font-size:0.86rem;"><strong>KRB</strong><br />Developer • Builder • Innovator</p>
+        <p style="font-size:0.86rem;"><strong>Khemraj Bhattarai</strong><br />Founder &amp; Independent Software Developer<br />Khemraj73@gmail.com</p>
+        <p style="font-size:0.86rem;font-style:italic;">Building Innovative Digital Experiences</p>
         <p style="font-size:0.86rem;">{t(settings.language, 'license_label')}: MIT</p>
         <p style="color:var(--warn);font-size:0.82rem;">{t(settings.language, 'disclaimer')}</p>
       </section>

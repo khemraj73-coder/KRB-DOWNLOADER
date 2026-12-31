@@ -5,7 +5,7 @@
     id: string;
     url: string;
     filename: string;
-    status: 'queued' | 'completed' | 'error';
+    status: 'queued' | 'handed-to-browser' | 'error';
     bytes: number;
     error?: string;
   }
@@ -31,7 +31,7 @@
           id: crypto.randomUUID(),
           url: redactUrl(parsed.toString()),
           filename,
-          status: 'completed',
+          status: 'handed-to-browser',
           bytes: 0,
         },
         ...jobs,
@@ -46,6 +46,7 @@
 
 <main style="max-width:760px;margin:40px auto;padding:20px;font-family:system-ui,sans-serif;color:#f1f5f9;">
   <h1>KRB DOWNLOADER · Web PWA</h1>
+  <p style="color:#94a3b8;"><strong>KRB</strong> · Developer • Builder • Innovator<br />Khemraj Bhattarai · Founder &amp; Independent Software Developer<br /><em>Building Innovative Digital Experiences</em></p>
   <p style="color:#94a3b8;margin-bottom:20px;">
     Browser-sandboxed direct downloads. For multi-connection segmented downloads, FTP/FTPS, HLS, and FFmpeg tools, use the native desktop app.
   </p>

@@ -14,7 +14,7 @@ version = "2.2.0"
 edition = "2021"
 rust-version = "1.85"
 authors = ["Khemraj Bhattarai <Khemraj73@gmail.com>"]
-license = "LicenseRef-KRB-Proprietary"
+license = "MIT"
 repository = "https://github.com/khemraj73-coder/KRB-DOWNLOADER"
 
 [workspace.dependencies]
@@ -36,10 +36,14 @@ futures-util = "0.3"
 async-trait = "0.1"
 clap = { version = "4.5", features = ["derive"] }
 dirs = "5.0"
-suppaftp = { version = "6.0", default-features = false, features = ["async-rustls-ring"] }
+suppaftp = { version = "6.0", default-features = false, features = ["async-rustls"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 axum = "0.7"
 subtle = "2.6"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
+futures-rustls = "0.26"
+futures-lite = "2"
 
 krb-core = { path = "crates/krb-core" }
 krb-storage = { path = "crates/krb-storage" }

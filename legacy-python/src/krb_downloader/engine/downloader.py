@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-KRB-Proprietary
+# SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Khemraj Bhattarai
 """Segmented direct HTTP/HTTPS downloader with polite retries and safe resume."""
 from __future__ import annotations

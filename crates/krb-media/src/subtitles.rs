@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-KRB-Proprietary
-// Copyright (c) 2026 Khemraj Bhattarai. All rights reserved.
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Khemraj Bhattarai — KRB
 
 use serde::{Deserialize, Serialize};
 
@@ -40,7 +40,9 @@ pub fn parse_srt(content: &str) -> Vec<SubtitleCue> {
         let Some((start_s, end_s)) = lines[1].split_once("-->") else {
             continue;
         };
-        if let (Some(start_ms), Some(end_ms)) = (parse_srt_timestamp(start_s), parse_srt_timestamp(end_s)) {
+        if let (Some(start_ms), Some(end_ms)) =
+            (parse_srt_timestamp(start_s), parse_srt_timestamp(end_s))
+        {
             cues.push(SubtitleCue {
                 index: idx,
                 start_ms,

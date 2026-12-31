@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-KRB-Proprietary
-// Copyright (c) 2026 Khemraj Bhattarai. All rights reserved.
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Khemraj Bhattarai — KRB
 
 //! Opt-in localhost-only (`127.0.0.1`) browser extension handoff server.
 //! Enforces CSPRNG >=32-character Bearer token (constant-time compare),
@@ -57,7 +57,10 @@ async fn handle_handoff(
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    if !content_type.to_ascii_lowercase().starts_with("application/json") {
+    if !content_type
+        .to_ascii_lowercase()
+        .starts_with("application/json")
+    {
         return (
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             resp_headers,

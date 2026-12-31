@@ -1,5 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-KRB-Proprietary
-// Copyright (c) 2026 Khemraj Bhattarai. All rights reserved.
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Khemraj Bhattarai — KRB
 
 use std::sync::Arc;
 use tokio::sync::Mutex;
@@ -48,28 +48,36 @@ impl TokenBucket {
         s.last_refill = Instant::now();
     }
 
-    /// Wait until `bytes` tokens are available. Returns immediately if unlimited.
+    /// Wait until `bytes` tokens are available. Debt model: tokens may go
+    /// negative so a chunk larger than capacity can never deadlock.
     pub async fn consume(&self, bytes: u64) {
-        loop {
-            let sleep_for = {
-                let mut s = self.inner.lock().await;
-                if s.rate_bps == 0 {
-                    return;
-                }
-                let now = Instant::now();
-                let elapsed = now.duration_since(s.last_refill).as_secs_f64();
-                s.last_refill = now;
-                s.tokens = (s.tokens + elapsed * s.rate_bps as f64).min(s.capacity);
+        let wait = {
+            let mut s = self.inner.lock().await;
+            if s.rate_bps == 0 {
+                return;
+            }
+            let now = Instant::now();
+            let elapsed = now.duration_since(s.last_refill).as_secs_f64();
+            s.last_refill = now;
+            s.tokens = (s.tokens + elapsed * s.rate_bps as f64).min(s.capacity);
+            s.tokens -= bytes as f64;
+            if s.tokens >= 0.0 {
+                return;
+            }
+            Duration::from_secs_f64(-s.tokens / s.rate_bps as f64)
+        };
+        tokio::time::sleep(wait).await;
+    }
+}
 
-                let needed = bytes as f64;
-                if s.tokens >= needed {
-                    s.tokens -= needed;
-                    return;
-                }
-                let deficit = needed - s.tokens;
-                Duration::from_secs_f64(deficit / s.rate_bps as f64)
-            };
-            tokio::time::sleep(sleep_for.min(Duration::from_millis(250))).await;
-        }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[tokio::test]
+    async fn chunk_larger_than_capacity_does_not_deadlock() {
+        let bucket = TokenBucket::new(1_000_000);
+        tokio::time::timeout(Duration::from_secs(2), bucket.consume(2_000_000))
+            .await
+            .expect("consume must complete");
     }
 }

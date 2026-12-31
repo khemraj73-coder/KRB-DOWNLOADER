@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-KRB-Proprietary
+# SPDX-License-Identifier: MIT
 # Copyright (c) 2026 Khemraj Bhattarai
 """Deterministic tests for scripts/check_parity_matrix.py and docs/RUST_PARITY_MATRIX.md."""
 from __future__ import annotations
