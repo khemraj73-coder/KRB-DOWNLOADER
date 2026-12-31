@@ -1,0 +1,13 @@
+{
+  "name": "Dark",
+  "appearance": "dark",
+  "colors": {
+    "background": "#111827",
+    "surface": "#1F2937",
+    "text": "#F9FAFB",
+    "muted": "#9CA3AF",
+    "accent": "#16A34A",
+    "accent_hover": "#15803D",
+    "border": "#374151"
+  }
+}

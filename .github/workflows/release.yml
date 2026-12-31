@@ -1,204 +1,60 @@
 name: Release
-permissions:
-  contents: write
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
+
 on:
   push:
-    tags: ["v*"]
+    tags:
+      - 'v*'
   workflow_dispatch:
-jobs:
-  build:
-    runs-on: windows-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Install package and verify dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,gui,build]"
-          python -m pip check
-      - name: Verify tag matches application version
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
-        run: |
-          $appVersion = python -c "from krb_downloader._meta import __version__; print(__version__)"
-          $expectedTag = "v$appVersion"
-          if ($env:GITHUB_REF_NAME -ne $expectedTag) {
-            throw "Release tag '$env:GITHUB_REF_NAME' does not match application version '$expectedTag'."
-          }
-      - run: python -m pytest
-      - run: python -m ruff check .
-      - run: python scripts/check_licenses.py
-      - run: python scripts/check_docs.py
-      - run: python scripts/check_workflows.py
-      - run: python -m krb_downloader --version
-      - run: python -m krb_downloader --help
-      - run: python freeze.py build_exe
-      - name: Verify bundled resources and generate dependency inventory
-        shell: pwsh
-        run: |
-          $required = @(
-            "build\KRB-DOWNLOADER\KRB DOWNLOADER.exe",
-            "build\KRB-DOWNLOADER\lib\krb_downloader\locales\en.json",
-            "build\KRB-DOWNLOADER\lib\krb_downloader\locales\ne.json",
-            "build\KRB-DOWNLOADER\lib\krb_downloader\locales\hi.json",
-            "build\KRB-DOWNLOADER\lib\krb_downloader\themes\dark.json",
-            "build\KRB-DOWNLOADER\lib\krb_downloader\themes\light.json"
-          )
-          foreach ($item in $required) {
-            if (-not (Test-Path $item)) {
-              throw "Missing required bundled resource: $item"
-            }
-          }
-          python scripts/audit_dependencies.py --strict-licenses --output Output/dependency-inventory.json
-      - run: choco install innosetup --yes --no-progress
-      - name: Export application version
-        run: python -c "from krb_downloader._meta import __version__; print('KRB_APP_VERSION=' + __version__)" >> $env:GITHUB_ENV
-      - run: '& "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer\krb_downloader.iss'
-      - name: Verify installer and generate checksum manifest
-        shell: pwsh
-        run: |
-          $installer = "Output\KRB-DOWNLOADER-Setup.exe"
-          if (-not (Test-Path $installer)) {
-            throw "Expected installer was not produced: $installer"
-          }
-          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
-          "$hash  KRB-DOWNLOADER-Setup.exe" | Set-Content -Encoding ascii Output\SHA256SUMS.txt
-          $verified = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLower()
-          $recorded = (Get-Content Output\SHA256SUMS.txt -Raw).Split(" ")[0].Trim().ToLower()
-          if ($verified -ne $recorded) {
-            throw "Generated checksum manifest does not match installer SHA-256."
-          }
-          $size = (Get-Item $installer).Length
-          "Verified installer: KRB-DOWNLOADER-Setup.exe ($size bytes)`nSHA-256: $hash" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: KRB-DOWNLOADER-Windows
-          if-no-files-found: error
-          retention-days: 90
-          path: |
-            build/KRB-DOWNLOADER/**
-            Output/KRB-DOWNLOADER-Setup.exe
-            Output/SHA256SUMS.txt
-            Output/dependency-inventory.json
 
-  linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+permissions:
+  contents: write
+
+jobs:
+  build-desktop:
+    name: Build Desktop (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-x64
+            os: windows-latest
+            args: --target x86_64-pc-windows-msvc
+          - platform: macos-arm64
+            os: macos-latest
+            args: --target aarch64-apple-darwin
+          - platform: linux-x64
+            os: ubuntu-latest
+            args: --target x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
         with:
-          python-version: "3.12"
-      - name: Install Tk runtime
+          node-version: '20'
+      - name: Install Linux Tauri dependencies
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends tk8.6 tcl8.6 patchelf
-      - name: Install package and verify dependencies
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,gui,build]"
-          python -m pip check
-      - name: Verify tag matches application version
-        if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          app_version="$(python -c 'from krb_downloader._meta import __version__; print(__version__)')"
-          test "$GITHUB_REF_NAME" = "v$app_version" || { echo "Tag $GITHUB_REF_NAME does not match v$app_version"; exit 1; }
-      - run: python -m krb_downloader --version
-      - run: python freeze.py build_exe
-      - name: Verify bundle and package Linux .deb and wheel
-        run: |
-          set -euo pipefail
-          for item in krb-downloader lib/krb_downloader/locales/ne.json lib/krb_downloader/themes/dark.json lib/krb_downloader/assets/icons/krb-logo-256.png; do
-            test -e "build/KRB-DOWNLOADER/$item" || { echo "Missing $item"; exit 1; }
-          done
-          mkdir -p Output
-          bash scripts/package_linux_deb.sh
-          python -m pip wheel --no-deps --no-build-isolation . -w Output
-          python -m zipfile -l Output/krb_downloader-*.whl | grep -q "krb_downloader/locales/ne.json"
-          node web/engine.test.mjs
-          ls -la Output
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - run: npm --workspace=apps/desktop ci || npm --workspace=apps/desktop install
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          name: KRB-DOWNLOADER-Linux
-          if-no-files-found: error
-          retention-days: 90
-          path: |
-            Output/KRB-DOWNLOADER-*-amd64.deb
-            Output/krb_downloader-*.whl
-
-  macos:
-    runs-on: macos-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.12"
-      - name: Install package and verify dependencies
+          projectPath: apps/desktop
+          tagName: ${{ github.ref_name }}
+          releaseName: 'KRB-DOWNLOADER ${{ github.ref_name }}'
+          releaseDraft: true
+          args: ${{ matrix.args }}
+      - name: Build native CLI binary
+        run: cargo build --release -p krb-cli ${{ matrix.args }}
+      - name: Generate SHA-256 checksums
+        shell: bash
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,gui,build]"
-          python -m pip check
-      - name: Verify tag matches application version
-        if: startsWith(github.ref, 'refs/tags/')
-        run: |
-          app_version="$(python -c 'from krb_downloader._meta import __version__; print(__version__)')"
-          test "$GITHUB_REF_NAME" = "v$app_version" || { echo "Tag $GITHUB_REF_NAME does not match v$app_version"; exit 1; }
-      - run: python -m krb_downloader --version
-      - run: python freeze.py bdist_mac
-      - name: Verify and package unsigned macOS .dmg
-        run: |
-          set -euo pipefail
-          app="$(find build -maxdepth 1 -name '*.app' -type d | head -n 1)"
-          test -n "$app" || { echo "No .app bundle produced"; exit 1; }
-          test -f "$app/Contents/Info.plist"
-          mkdir -p Output
-          hdiutil create -volname "KRB DOWNLOADER" -srcfolder "$app" -ov -format UDZO Output/KRB-DOWNLOADER-macOS-arm64.dmg
-          test -s Output/KRB-DOWNLOADER-macOS-arm64.dmg
-          ls -la Output
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          mkdir -p dist-checksums
+          find apps/desktop/src-tauri/target -type f \( -name "*.exe" -o -name "*.msi" -o -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" -o -name "*.rpm" \) -exec sha256sum {} + > "dist-checksums/SHA256SUMS-${{ matrix.platform }}.txt" || true
+      - uses: actions/upload-artifact@v4
         with:
-          name: KRB-DOWNLOADER-macOS
-          if-no-files-found: error
-          retention-days: 90
-          path: Output/KRB-DOWNLOADER-macOS-arm64.dmg
-
-  publish:
-    # Publish even when the hosted macOS runner is unavailable; Windows and Linux are required.
-    if: ${{ always() && startsWith(github.ref, 'refs/tags/') && needs.build.result == 'success' && needs.linux.result == 'success' }}
-    needs: [build, linux, macos]
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: artifacts
-      - name: Collect release files and checksum manifest
-        run: |
-          set -euo pipefail
-          mkdir -p release
-          cp artifacts/KRB-DOWNLOADER-Windows/Output/KRB-DOWNLOADER-Setup.exe release/
-          cp artifacts/KRB-DOWNLOADER-Windows/Output/dependency-inventory.json release/
-          find artifacts -type f \( -name '*.deb' -o -name '*.whl' -o -name '*.dmg' \) -exec cp {} release/ \;
-          cd release
-          if [ ! -f KRB-DOWNLOADER-macOS-arm64.dmg ]; then echo "::warning::macOS build unavailable for this release"; fi
-          sha256sum KRB-DOWNLOADER-Setup.exe KRB-DOWNLOADER-*-amd64.deb krb_downloader-*.whl $(ls KRB-DOWNLOADER-macOS-arm64.dmg 2>/dev/null) > SHA256SUMS.txt
-          sha256sum -c SHA256SUMS.txt
-          ls -la
-      - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
-        with:
-          generate_release_notes: true
-          fail_on_unmatched_files: true
-          files: |
-            release/KRB-DOWNLOADER-*
-            release/KRB-DOWNLOADER-Setup.exe
-            release/KRB-DOWNLOADER-*-amd64.deb
-            release/krb_downloader-*.whl
-            release/SHA256SUMS.txt
-            release/dependency-inventory.json
+          name: checksums-${{ matrix.platform }}
+          path: dist-checksums/

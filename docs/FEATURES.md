@@ -1,17 +1,7 @@
-# Feature inventory
+# Features
 
-## Implemented core
-- Direct HTTP/HTTPS downloads, bounded 1–32 range workers, strict range validation and single-stream fallback.
-- Validator-backed partial resume, atomic sidecar state, safe redirects, Retry-After/429, SHA-256, custom headers, proxy support and truthful progress/speed/ETA.
-- Priority queue, bounded concurrency, pause/resume/cancel, graceful shutdown recovery, global speed limiter and local start/stop schedule.
-- Extension-based categories, SQLite history with migrations and sensitive URL purge, atomic JSON settings and portable mode.
-- Nepali-first CustomTkinter app, English/Hindi, dark/light themes, queue cards, progress bars, graph, first-run flow, settings, About, keyboard shortcuts and opt-in clipboard confirmation.
-- Optional FTP/verified FTPS and finite unencrypted HLS; unsupported/DRM features are refused.
-- Optional authenticated loopback browser handoff for explicitly selected direct links.
-- CLI, cx_Freeze executable build, Inno Setup installer and Windows CI/release workflow.
-
-## Deferred enhancements
-System tray, native notifications, drag/drop, simple/advanced modes, editable category rules, per-download speed limits, dynamic segment work stealing and full accessibility certification.
-
-## Release status
-Pre-release. See docs/PROGRESS.md and docs/RELEASE_CHECKLIST.md. Automated CI and manual Windows/browser/security/licence review are required before v1.0.
+- **Download Engine**: HTTP, HTTPS, FTP (explicit opt-in), verified FTPS, finite unencrypted HLS/M3U8, custom headers, proxy validation, pause/resume/cancel, priority queue, duplicate detection, speed limiter (`TokenBucket`), streaming SHA-256 verification, exponential backoff with jitter.
+- **Security & Privacy**: Credential redaction, Windows reserved-name filename sanitization, symlink refusal, HTTPS-to-HTTP redirect downgrade refusal, cross-origin sensitive header stripping, opt-in `127.0.0.1` CSPRNG Bearer token browser handoff.
+- **Media Player & Tools**: Dark-cinema Svelte 5 player (`play`/`pause`, frame stepping, playback speed `0.5x–2.0x`, A-B repeat, loop, subtitle delay control, PiP, screenshot capture), `ffprobe` metadata inspection, cancellable `ffmpeg` conversion/trimming/audio extraction/thumbnails, SRT parsing & sync.
+- **Localization & Themes**: Nepali (`ne`), English (`en`), Hindi (`hi`); Dark, Light, and System themes; `prefers-reduced-motion` support.
+- **Backward Compatibility**: Read-only migration from legacy Python v0.5 `history.db` and `settings.json`.

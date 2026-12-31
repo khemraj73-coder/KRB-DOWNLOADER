@@ -1,0 +1,20 @@
+{
+  "name": "krb-downloader-workspace",
+  "private": true,
+  "version": "2.2.0",
+  "description": "KRB-DOWNLOADER v2.0.0 cross-platform download manager and media player ecosystem by Khemraj Bhattarai · KRB",
+  "workspaces": [
+    "apps/desktop",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev:desktop": "npm --workspace=apps/desktop run tauri dev",
+    "build:desktop": "npm --workspace=apps/desktop run tauri build",
+    "dev:web": "npm --workspace=apps/web run dev",
+    "build:web": "npm --workspace=apps/web run build",
+    "test:web": "node --test apps/web/src/engine.test.mjs",
+    "check:rust": "cargo check --workspace --all-targets",
+    "test:rust": "cargo test --workspace",
+    "lint:rust": "cargo clippy --workspace --all-targets -- -D warnings"
+  }
+}
