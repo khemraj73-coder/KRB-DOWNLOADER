@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Khemraj Bhattarai — KRB
 
 use krb_core::config::{resolve_data_dir, AppSettings};
-use krb_core::model::{DownloadItem, MediaItem, QueuePriority};
+use krb_core::model::{DownloadItem, DownloadState, MediaItem, QueuePriority};
 use krb_core::security::validate_extension_origin;
 use krb_core::update::UpdateInfo;
 use krb_engine::client::ClientOptions;
@@ -11,9 +11,14 @@ use krb_engine::{DownloadEngine, EnqueueOptions};
 use krb_media::ffmpeg::{ConversionRequest, FfmpegJob};
 use krb_media::probe::{probe_media, MediaMetadata};
 use krb_storage::{load_settings, migrate_python_data, save_settings, Database, MigrationReport};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tauri::{Emitter, Manager, State};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{Emitter, Manager, State, WindowEvent};
+use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_notification::NotificationExt;
 use tokio::sync::{mpsc, RwLock};
 use tokio_util::sync::CancellationToken;
 
@@ -218,6 +223,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
             let data_dir = resolve_data_dir(None);
             let settings_path = data_dir.join("settings.json");
@@ -249,18 +255,118 @@ pub fn run() {
                 });
             }
 
+            let settings_arc = Arc::new(RwLock::new(settings));
+
+            // System tray: show window / quit. Closing the window hides
+            // to tray so downloads keep running (Python parity).
+            {
+                let show =
+                    MenuItem::with_id(app, "show", "Show KRB DOWNLOADER", true, None::<&str>)?;
+                let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+                let menu = Menu::with_items(app, &[&show, &quit])?;
+                let mut tray = TrayIconBuilder::with_id("krb-main-tray")
+                    .tooltip("KRB DOWNLOADER")
+                    .menu(&menu)
+                    .show_menu_on_left_click(false)
+                    .on_menu_event(|app, event| match event.id.as_ref() {
+                        "show" => {
+                            if let Some(w) = app.get_webview_window("main") {
+                                let _ = w.show();
+                                let _ = w.set_focus();
+                            }
+                        }
+                        "quit" => app.exit(0),
+                        _ => {}
+                    })
+                    .on_tray_icon_event(|tray, event| {
+                        if let TrayIconEvent::Click {
+                            button: MouseButton::Left,
+                            button_state: MouseButtonState::Up,
+                            ..
+                        } = event
+                        {
+                            let app = tray.app_handle();
+                            if let Some(w) = app.get_webview_window("main") {
+                                let _ = w.show();
+                                let _ = w.set_focus();
+                            }
+                        }
+                    });
+                if let Some(icon) = app.default_window_icon().cloned() {
+                    tray = tray.icon(icon);
+                }
+                let _ = tray.build(app)?;
+            }
+            if let Some(window) = app.get_webview_window("main") {
+                let w = window.clone();
+                window.on_window_event(move |event| {
+                    if let WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        let _ = w.hide();
+                    }
+                });
+            }
+
+            // Progress events -> UI + completion/failure notifications.
             let mut rx = engine.subscribe();
             let handle = app.handle().clone();
+            let notify_db = db.clone();
             tauri::async_runtime::spawn(async move {
+                let mut notified: HashSet<String> = HashSet::new();
                 while let Ok(evt) = rx.recv().await {
-                    let _ = handle.emit("download-progress", evt);
+                    let terminal =
+                        matches!(evt.state, DownloadState::Completed | DownloadState::Failed);
+                    let _ = handle.emit("download-progress", evt.clone());
+                    if terminal && notified.insert(evt.id.clone()) {
+                        let name = notify_db
+                            .list_downloads(500)
+                            .ok()
+                            .and_then(|items| items.into_iter().find(|i| i.id == evt.id))
+                            .map(|i| i.filename)
+                            .unwrap_or_else(|| "Download".to_string());
+                        let (title, body) = if evt.state == DownloadState::Completed {
+                            ("Download complete", name)
+                        } else {
+                            ("Download failed", evt.error.clone().unwrap_or(name))
+                        };
+                        let _ = handle
+                            .notification()
+                            .builder()
+                            .title(title)
+                            .body(body)
+                            .show();
+                    }
                 }
             });
+
+            // Clipboard monitor: poll OS clipboard only while the user
+            // enabled it in settings; emit each newly copied URL once.
+            {
+                let handle = app.handle().clone();
+                let settings_arc = settings_arc.clone();
+                tauri::async_runtime::spawn(async move {
+                    let mut last_text = String::new();
+                    loop {
+                        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                        if !settings_arc.read().await.clipboard_monitor {
+                            continue;
+                        }
+                        if let Ok(text) = handle.clipboard().read_text() {
+                            if text != last_text {
+                                last_text = text.clone();
+                                for url in krb_core::clipboard::detect_download_urls(&text, false) {
+                                    let _ = handle.emit("clipboard-download-url", url);
+                                }
+                            }
+                        }
+                    }
+                });
+            }
 
             app.manage(AppState {
                 db,
                 engine,
-                settings: Arc::new(RwLock::new(settings)),
+                settings: settings_arc,
                 settings_path,
             });
             Ok(())

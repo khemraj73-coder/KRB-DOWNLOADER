@@ -34,27 +34,11 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-.app-shell {
-  display: grid;
-  grid-template-columns: 230px 1fr;
-  min-height: 100vh;
-}
+.app-shell { display:flex; flex-direction:column; gap:10px; min-height:100vh; padding:20px; }
 
-.sidebar {
-  background: var(--surface);
-  border-right: 1px solid var(--border);
-  padding: 20px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
+.sidebar { background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:14px 20px; display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px 18px;
-}
+.brand { display:flex; align-items:center; gap:10px; padding:4px 16px 4px 0; margin-right:auto; }
 
 .brand-mark {
   width: 34px;
@@ -68,7 +52,6 @@ body {
 }
 
 .nav-btn {
-  width: 100%;
   text-align: left;
   background: transparent;
   border: 1px solid transparent;
@@ -87,7 +70,7 @@ body {
   color: var(--accent);
 }
 
-.main { padding: 24px 28px; display: flex; flex-direction: column; gap: 20px; }
+.main { display:flex; flex-direction:column; gap:12px; flex:1; overflow-y:auto; }
 
 .card {
   background: var(--surface);
