@@ -6,6 +6,7 @@
   "permissions": [
     "core:default",
     "dialog:allow-open",
-    "notification:default"
+    "notification:default",
+    "clipboard-manager:allow-read-text"
   ]
 }

@@ -39,6 +39,24 @@ frontend builds. Evidence is recorded in `docs/FINAL_REPORT.md`.
   priority + plain-FTP opt-in are desktop command parameters. FTP/HLS
   transfers are cooperatively cancellable (per chunk / per segment).
 
+## Wired in completion run (2026-12-31)
+- System tray (Show/Quit, left-click restore), close-to-tray so downloads
+  keep running, completion/failure OS notifications (deduped), and OS
+  clipboard polling (2s, only when `clipboard_monitor` is enabled) that
+  prompts before enqueueing a copied download URL.
+- Original Python interface restored as default: single window 920x700
+  (min 740x560), header/toolbar (Add, Browser handoff, Settings,
+  clipboard toggle, language नेपाली/English/हिन्दी, theme, About), speed
+  graph, download cards with pause/resume/cancel, footer disclaimer,
+  first-run wizard, folder browse, Ctrl+N. Extra Rust features (player,
+  library, converter, 8 themes) remain as additional toolbar views.
+- Release: existing `.github/workflows/release.yml` builds desktop
+  Windows x64 / macOS arm64 / Linux x64 (NSIS/MSI/DMG/AppImage/DEB/RPM
+  per tauri.conf) on `v*` tag or manual dispatch, draft release +
+  checksums. The GitHub App used here cannot edit workflow files, so
+  Android/iOS/Web jobs could not be added to that workflow from here;
+  see `docs/RELEASE.md`.
+
 ## Known gaps (do not claim otherwise)
 - Only history-safe URLs (no credentials/query/fragment) are persisted, so
   query-signed jobs cannot be restored after restart. Custom headers and
@@ -49,7 +67,6 @@ frontend builds. Evidence is recorded in `docs/FINAL_REPORT.md`.
   compile-verified here. CI on a desktop-capable runner must verify.
 - No Tauri updater plugin, signing, notarisation, or store publication;
   update checker is check-only until releases are signed/verified.
-- Clipboard OS polling, tray, and completion notifications are not wired.
 - Android/iOS are native helper shells, not buildable full apps.
 - Web PWA hands downloads to the browser; it cannot do segmented downloads.
 - Release workflow needs SHA-pinned actions and artifact-upload fixes
